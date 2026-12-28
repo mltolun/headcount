@@ -19,13 +19,8 @@ Dependabot opens update pull requests. Merge them when CI passes. TypeScript sta
 
 Follow [Releasing](../CONTRIBUTING.md#releasing).
 
-## Before making the repository public
+## Still to do
 
-These are set on GitHub, not in the code:
-
-- [ ] Add a description and topics, such as `ai-agents`, `cloudflare-workers`, and `human-in-the-loop`.
-- [ ] Turn on **Settings → Security → Private vulnerability reporting**, which [SECURITY.md](../SECURITY.md) relies on.
-- [ ] Put a private contact on the maintainer profile, for [conduct reports](../CODE_OF_CONDUCT.md).
+- [ ] Put a private contact on the maintainer profile, for [conduct reports](../CODE_OF_CONDUCT.md). This is set on GitHub, not in the code.
 - [ ] Publish the first release ([Releasing](../CONTRIBUTING.md#releasing)). From then on, `0001_init.sql` is frozen.
-- [ ] Check that the Security workflow's code scanning runs. It is skipped while the repository is private.
 
