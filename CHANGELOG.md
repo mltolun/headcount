@@ -12,4 +12,13 @@ First public version.
 - Trust scores and autonomy recommendations from your ratings.
 - Optional signed webhook for approved actions, and alerts to Slack, Discord, or another webhook.
 - Reference notes per department, CSV exports, data retention, and demo data.
+- A **Connect** page: a token per tool, a test button, the latest events, CSV import, and setup steps also shown on the dashboard.
+- Company notes for all agents, and notes filled from text files.
+- Contact and payment details are hidden in text from connected tools, imports, and relays.
+- A Zendesk relay and an n8n workflow.
 - A setup script for Cloudflare, an OpenAPI description, and browser and accessibility tests.
+- Approvals show the whole draft and input. Screens repeat less: one notes card on Organization, autonomy on Performance, one list of schedules and signals, and the activity log in Settings. A menu button on phones.
+- Agent descriptions say what each agent can do with what it is given.
+- A glossary, a documentation index, and `npm run screenshots`.
+
+If you deployed a copy before this release, run `npm run db:migrate:remote` (migrations `0009` and `0010`) before deploying.

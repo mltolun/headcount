@@ -41,7 +41,7 @@ One Worker serves both the API and the static React app. The single Cron Trigger
 | `APP_PASSWORD` | Secret | Optional | Fixes the passcode instead |
 | `SESSION_SECRET` | Secret | Yes | HMAC key for session cookies |
 | `LLM_API_KEY` | Secret | Optional | OpenAI-compatible provider |
-| `SIGNALS_TOKEN` | Secret | Optional | Bearer token for machine callers of `POST /api/signals` |
+| `SIGNALS_TOKEN` | Secret | Optional | One shared token for `POST /api/signals`. Prefer a token per tool from the **Connect** page |
 | `ACTION_WEBHOOK_URL`, `ACTION_WEBHOOK_SECRET` | Secrets | Optional | Where approved actions are sent, and the signing key |
 | `ALERT_WEBHOOK_URL` | Secret | Optional | Slack or Discord address for alerts |
 | `LLM_ALLOWED_HOSTS` | Variable | Optional | Hosts the provider key may be sent to |
@@ -133,9 +133,11 @@ Then open `<your address>/#setup=<your SETUP_CODE>`, create your passcode, and g
 | `0005_operations.sql` | Cancelled runs, signal idempotency, action delivery, login attempts; a blank default workspace; replaces the retired default model |
 | `0006_currency.sql` | A currency for requested amounts |
 | `0007_reference_notes.sql` | Reference notes per department; no default schedule for jobs without data, on new installations |
-| `0008_owner_auth.sql` | The passcode created in the browser, stored as a hash |
+| `0008_owner_auth.sql` | The hash of the passcode created in the browser |
+| `0009_connect.sql` | Connected tools and the hashes of their tokens |
+| `0010_plain_job_descriptions.sql` | Agent descriptions that say what each agent can do: it drafts, and cannot send or browse |
 
-Migrations run once and are tracked in D1's `d1_migrations` table. To add schema changes, create the next numbered file, such as `migrations/0009_<name>.sql`. Do not edit migrations already applied to a database.
+Migrations run once and are tracked in D1's `d1_migrations` table. To add schema changes, create the next numbered file, such as `migrations/0011_<name>.sql`. There is no `0003`. Do not edit migrations already applied to a database.
 
 New installs start blank. The demo history in `seeds/demo.sql` is optional: load it with `npm run demo:local` or `npm run demo:remote`, and remove it from **Settings**. Until you remove it, it counts toward trust scores.
 
@@ -168,10 +170,11 @@ Other scripts:
 | `npm test` | Vitest: unit tests plus Worker integration tests with isolated D1 |
 | `npm run test:coverage` | The same, with a coverage report and minimums for the server and shared code |
 | `npm run unused` | Finds unused files, exports, and dependencies |
+| `npm run screenshots` | Retakes the pictures in `docs/screenshots` from demo data (needs `npx playwright install chromium` once) |
 | `npm run check:config` | Builds nothing and deploys nothing: validates the deployment configuration (run `npm run build` first) |
 | `npm run deploy` | Build and deploy to Cloudflare |
 
-The `AI` binding is remote-only, so `npm run dev` uses the `local` environment in `wrangler.jsonc`, which leaves it out and needs no Cloudflare account. Wrangler warns that `ai` and `secrets` are missing from that environment; both are expected. A `secrets` list there would stop the optional values in `.dev.vars` from loading. If you change bindings, update both places. Cron Triggers do not fire locally; use **Schedule → Tick now**. The Vitest config sets `remoteBindings: false`, so tests never contact Cloudflare.
+The `AI` binding is remote-only, so `npm run dev` uses the `local` environment in `wrangler.jsonc`, which leaves it out and needs no Cloudflare account. Wrangler warns that `ai` and `secrets` are missing from that environment; both are expected. A `secrets` list there would stop the optional values in `.dev.vars` from loading. If you change bindings, update both places. Cron Triggers do not fire locally; use **Schedule → Start due agents now**. The Vitest config sets `remoteBindings: false`, so tests never contact Cloudflare.
 
 ## Database
 
@@ -190,7 +193,7 @@ Set **Settings → Delete finished work after (days)** to remove old finished ru
 
 The in-app exports (`/api/export/runs.csv`, `/api/export/evaluations.csv`, linked from Runs, Performance, and Settings) return up to 5,000 rows as CSV and prefix text cells that start with `=`, `+`, `-`, or `@` with a quote to block spreadsheet formula injection.
 
-The `audit_log` table records sign-ins, run requests, approvals, evaluations, autonomy changes, agent and settings edits, schedule enqueues, and failures. The Dashboard shows the latest entries.
+The `audit_log` table records sign-ins, run requests, approvals, evaluations, autonomy changes, agent and settings edits, schedule enqueues, and failures. **Settings → Activity log** shows the latest entries.
 
 ## Agents, schedules, and signals
 
@@ -206,7 +209,7 @@ What an agent is given is described in [What agents know](data-integration.md#wh
 - The first check after an agent gets a schedule only works out its next time. This stops a deployment from starting a burst of late runs.
 - When `next_run_at <= now`, the scheduler creates one run and advances `next_run_at` in a single transaction (`trigger = 'schedule'`, `trigger_ref = schedule:<agentId>:<window>`). If two ticks overlap, only one claims the window. If one agent fails, the others still run and its window is retried on the next tick.
 - The scheduler can be paused workspace-wide via **Settings → Scheduled runs** (`schedule_enabled`). Manual runs and signals still work.
-- `POST /api/scheduler/tick` (the **Tick now** button) runs the same logic on demand.
+- `POST /api/scheduler/tick` (the **Start due agents now** button) runs the same logic on demand.
 - Editing an agent's schedule or timezone in the drawer recomputes its next run time; clearing the cron removes it from the scheduler. Cron expressions are standard 5-field (`minute hour day-of-month month day-of-week`); use Schedule → presets or write your own.
 
 Default schedules (UTC until you change an agent's timezone):
@@ -257,11 +260,14 @@ Send an `Idempotency-Key` header (up to 200 characters) with the event's own id.
 Authentication options:
 
 1. **Owner session cookie** — what the in-app "Send a signal" dialog uses. Same-origin check applies.
-2. **Bearer token** — set the optional `SIGNALS_TOKEN` Worker secret, at least 32 characters, and send `Authorization: Bearer <SIGNALS_TOKEN>`. Only `POST /api/signals` accepts this token; it is compared in constant time, and a wrong or missing token falls through to normal session auth (`401`). A token shorter than 32 characters is refused with `503`.
+2. **Tool token** — create one per tool on the **Connect** page, and send `Authorization: Bearer <token>`. Only its SHA-256 hash is stored, and removing the tool ends it at once. The signal's `source` is the tool's name, whatever the request says, and its `Idempotency-Key` values are separate from other tools'. Unless turned off, [personal details are hidden](data-integration.md#hiding-personal-details) and `payload` is not kept. Up to 20 tools.
+3. **Shared secret** — set the optional `SIGNALS_TOKEN` Worker secret, at least 32 characters, and send `Authorization: Bearer <SIGNALS_TOKEN>`. Only `POST /api/signals` accepts this token; it is compared in constant time, and a wrong or missing token falls through to normal session auth (`401`). A token shorter than 32 characters is refused with `503`.
+
+To add many rows without starting agents, use [**Connect → Import a CSV file**](data-integration.md#importing-a-file). It does not count toward the limit below.
 
 Response: `202 Accepted` with `{ "signal_id": "sig-…", "run_ids": ["run-…", …], "duplicate": false }`. If no enabled agent listens for the type, `run_ids` is empty.
 
-To connect a helpdesk, use [`examples/signal-relay.mjs`](../examples/signal-relay.mjs), which checks the sender and trims the ticket before forwarding it. See [the walkthrough](walkthrough.md#part-4-connect-your-helpdesk).
+To connect a helpdesk, use the [Zendesk relay](connect-zendesk.md), or start from [`examples/signal-relay.mjs`](../examples/signal-relay.mjs); both check the sender and trim the ticket before forwarding it. See [the walkthrough](walkthrough.md#part-4-connect-your-own-helpdesk).
 
 With `curl`:
 
@@ -418,7 +424,7 @@ Choose the provider in **Settings → Model provider**. The UI and API prevent s
 | `workers_ai` | `ai.binding = "AI"` in `wrangler.jsonc` | `env.AI.run(model, { messages, max_tokens, temperature })`. Use a Workers AI model id such as `@cf/openai/gpt-oss-120b`. |
 | `openai_compatible` | `LLM_API_KEY` secret and an `https://` base URL | `POST <base_url>/chat/completions` with `Authorization: Bearer <LLM_API_KEY>` and `{ model, messages, max_tokens, temperature }`. |
 
-For live providers the Worker builds a system prompt from the agent's name, job, instructions, and the department's approval policy, includes up to eight recent signals as context, and asks for strict JSON:
+For live providers the Worker builds a system prompt from the agent's name, job, instructions, and the department's approval policy, includes your company and department notes and up to eight recent signals as context, and asks for strict JSON:
 
 ```json
 {
@@ -440,7 +446,7 @@ For live providers the Worker builds a system prompt from the agent's name, job,
 
 ## API reference
 
-All `/api/*` routes except `/api/health`, `/api/auth/*`, and bearer-authenticated `POST /api/signals` require a valid `hc_session` cookie. State-changing cookie requests with a mismatched `Origin` header are rejected with `403`. Errors are JSON `{ "error": "message", "code"?: "…" }` with an appropriate status (`400`, `401`, `403`, `404`, `409`, `413`, `429`, `503`). The full description, with all fields and limits, is in [openapi.json](openapi.json).
+All `/api/*` routes except `/api/health`, `/api/auth/*`, and token-authenticated `POST /api/signals` require a valid `hc_session` cookie. State-changing cookie requests with a mismatched `Origin` header are rejected with `403`. Errors are JSON `{ "error": "message", "code"?: "…" }` with an appropriate status (`400`, `401`, `403`, `404`, `409`, `413`, `429`, `503`). The full description, with all fields and limits, is in [openapi.json](openapi.json).
 
 | Method & path | Purpose |
 | --- | --- |
@@ -467,8 +473,12 @@ All `/api/*` routes except `/api/health`, `/api/auth/*`, and bearer-authenticate
 | `POST /api/scheduler/tick` | Runs the scheduler now; returns `{ initialized, due, recovered, errors, runIds, skipped?, server_time }` |
 | `GET /api/performance?window=7\|30\|90&days=7\|14\|30` | Totals, per-department metrics + recommendation + trend, company trend |
 | `GET /api/settings` | Settings plus integration meta and month-to-date spend |
-| `PATCH /api/settings` | Subset of `{ org_name, owner_name, provider, model, base_url, timezone, schedule_enabled, monthly_budget_usd, daily_run_limit, price_in_usd, price_out_usd, strict_gates, retention_days, max_amount }` |
-| `POST /api/signals` | Ingest a signal (session or `SIGNALS_TOKEN` bearer) |
+| `PATCH /api/settings` | Subset of `{ org_name, owner_name, provider, model, base_url, timezone, schedule_enabled, monthly_budget_usd, daily_run_limit, price_in_usd, price_out_usd, strict_gates, retention_days, max_amount, company_notes }` |
+| `POST /api/signals` | Ingest a signal (session, tool token, or `SIGNALS_TOKEN`) |
+| `POST /api/signals/import` | Body `{ type, items: [{ title, body?, subject?, n? }], mask? }`, up to 100 items; starts no runs. `n` tells identical rows apart |
+| `GET /api/connect` | Setup checklist, connected tools, and the newest signals |
+| `POST /api/sources` | Body `{ name, mask? }`; returns the tool's token once (`201`) |
+| `DELETE /api/sources/:id` | Removes a tool and its token |
 | `GET /api/export/runs.csv?window=` | CSV of runs (optional window in days, up to 5,000 rows) |
 | `GET /api/export/evaluations.csv` | CSV of evaluations (up to 5,000 rows) |
 
@@ -509,12 +519,13 @@ To roll back the code, run `npx wrangler rollback`. Migrations only add to the d
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| A tool gets `401` or `503` from `/api/signals` | Wrong or short `SIGNALS_TOKEN` | See [If something fails](walkthrough.md#if-something-fails) |
+| A tool gets `401` or `503` from `/api/signals` | A removed or wrong tool token, or a wrong or short `SIGNALS_TOKEN` | See [If something fails](walkthrough.md#if-something-fails) |
 | Login page says setup is not finished (`503`) | `SESSION_SECRET` missing or short, or `APP_PASSWORD` set and short | `npm run setup`, or `npm run init:local` on your own computer |
 | Login page asks for a setup link | No passcode yet, and no `SETUP_CODE` | `npm run passcode:reset` |
 | `401` on every API call right after login | Visiting via `http://` on a non-localhost host (cookie is `Secure` on https only), or clock skew | Use `https://` in production; use `localhost`/`127.0.0.1` locally |
 | Runs stay `queued` | A retry is pending, or the queue consumer is not deployed or has a different name | Check `wrangler.jsonc` producer/consumer/DLQ names; check `wrangler tail`; on Cloudflare, ensure the queue exists |
 | "Failed to start the remote proxy session" | Started with the remote-only `AI` binding and no Cloudflare login | Use `npm run dev`, or run `npx wrangler login` before `npm run dev:ai` |
+| **Connect** shows an error after an upgrade | Migration `0009` has not run | `npm run db:migrate:remote` |
 | The console is empty | New installs start blank | Send a signal, run an agent, or load the demo with `npm run demo:local` |
 | A live run fails with a budget or daily limit message | The limit in Settings was reached | Raise it, or wait for the next day or month (UTC) |
 | A live run says the model was deprecated | The provider retired it | Choose a current model in Settings |

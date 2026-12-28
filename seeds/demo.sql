@@ -246,3 +246,5 @@ INSERT INTO audit_log (actor, action, entity_type, entity_id, detail, created_at
 INSERT INTO audit_log (actor, action, entity_type, entity_id, detail, created_at) VALUES ('system', 'schedule.initialized', 'workspace', NULL, 'Set the next run for 16 demo agents', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1445 minutes'));
 
 UPDATE approvals SET currency = 'USD' WHERE id LIKE 'apr-seed-%' AND amount_cents IS NOT NULL;
+
+UPDATE agents SET last_run_at = (SELECT MAX(finished_at) FROM runs WHERE runs.agent_id = agents.id);

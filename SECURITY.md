@@ -49,10 +49,12 @@ Headcount is designed for **one owner** per deployment.
 
 ### Machine access to signals
 
+- Tokens made on the **Connect** page are 256 random bits. Only their SHA-256 hash is stored, they are shown once, and they open `POST /api/signals` and nothing else. **They stay valid when sessions end, including after a passcode reset.** After a suspected exposure, review **Connect** and remove any tool you did not add or no longer trust.
+- Text from those tools and from imports has [contact and payment details hidden](docs/data-integration.md#hiding-personal-details) by pattern. It is not a guarantee, and does not detect names or addresses.
 - `POST /api/signals` normally requires the owner session. If the optional `SIGNALS_TOKEN` secret is configured (at least 32 characters, or it is refused), the same route also accepts `Authorization: Bearer <token>` so webhooks can deliver signals without a browser session.
 - The bearer token is compared to the secret with a constant-time digest comparison, only on `POST /api/signals`, and only when the secret is set. An absent or incorrect token falls through to the normal session check and returns `401`.
 - Bearer callers skip the browser `Origin` check by design (non-browser clients do not send `Origin`). Protect the token like an API key: send it only over HTTPS, store it in the calling system's secret store, and rotate it by updating the Worker secret and every sender together.
-- Each agent is shown only the recent signal types its job needs, plus your notes for its department. Do not put secrets in the notes; they are sent to the model provider.
+- Each agent is shown only the recent signal types its job needs, plus your company notes and your notes for its department. Do not put secrets in the notes; they are sent to the model provider.
 - Signals can inject arbitrary text into agent prompts. They cannot execute code or carry out actions, because only an approval you give can leave Headcount. Injected text can still influence what a live model writes or requests, so read approvals carefully. The API accepts 60 signals per minute, 64,000 characters per request, and 16,000 characters of `payload`; add Cloudflare rate limiting if the endpoint is public.
 
 ### Request and browser hardening
@@ -99,7 +101,7 @@ Headcount is designed for **one owner** per deployment.
 
 - [ ] The passcode is long and unique; `SESSION_SECRET` is a random 32+ byte value.
 - [ ] Cloudflare Access or a WAF/IP rule limits who can reach the Worker.
-- [ ] `SIGNALS_TOKEN` is set (if you use webhooks) and only sent over HTTPS.
+- [ ] Each connected tool has its own token, sent only over HTTPS, and unused tools are removed.
 - [ ] `LLM_API_KEY` is a restricted key with a spend limit at the provider.
 - [ ] Demo data is removed or intentionally kept, and a backup has been taken.
 - [ ] The monthly budget, daily limit, model prices, and retention period suit you.

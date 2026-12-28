@@ -1,0 +1,17 @@
+name: Question
+description: Ask how something works or how to set it up
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: Please look at the [documentation index](../blob/main/docs/README.md) first. Do not paste passcodes, tokens, or customer data.
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like to know?
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What have you read or tried?

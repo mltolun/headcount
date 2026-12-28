@@ -1,5 +1,6 @@
 import { AGENT_PROFILES } from '@shared/agents';
 import { SIGNAL_TYPES, type SignalType } from '@shared/catalog';
+import type { ImportItem } from '@shared/csv';
 import type { DeliveryStatus, Evaluation, Run, RunTrigger, Settings, Verdict } from '@shared/types';
 import { sendAlerts } from './alerts';
 import { nextCronRun } from './cron';
@@ -15,6 +16,7 @@ import {
   nowIso,
   parseJson,
   shouldSpotCheck,
+  sha256,
 } from './lib';
 import { MAX_TOKENS, callLlm } from './llm';
 import { getAgent, getApproval, getDepartment, getEvaluation, getRun, type AgentRow } from './repo';
@@ -634,9 +636,12 @@ export interface SignalInput {
   payload?: Record<string, unknown>;
   /** A sender's own id for this event. Repeats return the first result instead of starting new runs. */
   idempotencyKey?: string | null;
+  /** Keeps one sender's ids apart from another's. */
+  keyScope?: string;
 }
 
 export const SIGNALS_PER_MINUTE = 60;
+const IMPORT_SOURCE = 'import';
 const MAX_PAYLOAD_CHARS = 16_000;
 
 export interface SignalResult {
@@ -666,8 +671,9 @@ export async function ingestSignal(env: Env, input: SignalInput): Promise<Signal
   const payload = JSON.stringify(input.payload || {});
   if (payload.length > MAX_PAYLOAD_CHARS)
     throw new ApiError(413, `payload must be under ${MAX_PAYLOAD_CHARS.toLocaleString('en-US')} characters.`);
-  const key = input.idempotencyKey?.trim() || null;
-  if (key && key.length > 200) throw new ApiError(400, 'The idempotency key must be under 200 characters.');
+  const sent = input.idempotencyKey?.trim() || null;
+  if (sent && sent.length > 200) throw new ApiError(400, 'The idempotency key must be under 200 characters.');
+  const key = sent && input.keyScope ? `${input.keyScope}:${sent}` : sent;
   if (key) {
     const existing = await findSignal(env, key);
     if (existing) return existing;
@@ -689,11 +695,14 @@ export async function ingestSignal(env: Env, input: SignalInput): Promise<Signal
   const saved = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO signals (id, type, source, subject, title, body, payload, idempotency_key, created_at)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM signals WHERE created_at > ?) < ? ON CONFLICT DO NOTHING`,
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+         WHERE (SELECT COUNT(*) FROM signals WHERE created_at > ? AND source != '${IMPORT_SOURCE}') < ?
+         ON CONFLICT DO NOTHING`,
     ).bind(
       signalId,
       type,
-      (input.source || 'api').slice(0, 40),
+      // Imported rows do not count toward the limit, so a sender may not claim to be an import.
+      input.source === IMPORT_SOURCE ? 'api' : (input.source || 'api').slice(0, 40),
       subject,
       title,
       body,
@@ -723,9 +732,43 @@ export async function ingestSignal(env: Env, input: SignalInput): Promise<Signal
 }
 
 /** Remove everything loaded by seeds/demo.sql. Deleting runs cascades to approvals, artifacts, and evaluations. */
+export async function importSignals(
+  env: Env,
+  type: string,
+  items: ImportItem[],
+): Promise<{ imported: number; duplicates: number }> {
+  const now = Date.now();
+  const statements = await Promise.all(
+    items.map(async (item, i) => {
+      const fingerprint = JSON.stringify([type, item.subject, item.title, item.body, item.n]);
+      return env.DB.prepare(
+        `INSERT INTO signals (id, type, source, subject, title, body, idempotency_key, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+      ).bind(
+        newId('sig'),
+        type,
+        IMPORT_SOURCE,
+        item.subject,
+        item.title,
+        item.body,
+        `${IMPORT_SOURCE}:${await sha256(fingerprint)}`,
+        // A millisecond apart, so that the last row counts as the newest.
+        new Date(now - (items.length - 1 - i)).toISOString(),
+      );
+    }),
+  );
+  const saved = await env.DB.batch(statements);
+  const imported = saved.filter((r) => r.meta.changes).length;
+  if (imported) await audit(env, 'owner', 'signals.imported', 'signal', null, `${imported} × ${type}`);
+  return { imported, duplicates: items.length - imported };
+}
+
 export async function clearDemoData(env: Env): Promise<void> {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM runs WHERE trigger = 'seed'"),
+    env.DB.prepare(
+      'UPDATE agents SET last_run_at = (SELECT MAX(finished_at) FROM runs WHERE runs.agent_id = agents.id)',
+    ),
     env.DB.prepare("DELETE FROM signals WHERE id LIKE 'sig-seed-%'"),
     env.DB.prepare(
       "DELETE FROM audit_log WHERE action = 'seeded' OR entity_id LIKE '%-seed-%' OR detail IN ('Scheduler armed for 14 recurring agents', 'Set the next run for 16 demo agents')",

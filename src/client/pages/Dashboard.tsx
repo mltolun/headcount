@@ -4,20 +4,19 @@ import {
   ArrowRight,
   CalendarClock,
   CircleDollarSign,
-  Clock3,
   Inbox,
   ListChecks,
   Plus,
   Sparkles,
   Star,
-  TrendingUp,
   Zap,
 } from 'lucide-react';
 import type { Agent, Department, OrgResponse, OverviewResponse } from '@shared/types';
 import { api } from '../api';
 import { OrgChart } from '../components/OrgChart';
+import { SetupCard } from '../components/SetupCard';
 import { DeptChip, EmptyState, PageError, PageLoading, StatusBadge } from '../components/ui';
-import { deptColor, formatPct, formatRelative, formatUsd, friendlyError, greeting, shortId, utcChip } from '../utils';
+import { deptColor, formatPct, formatRelative, formatUsd, friendlyError, greeting, utcChip } from '../utils';
 
 interface DashboardProps {
   tick: number;
@@ -90,7 +89,7 @@ export function Dashboard({ tick, onOpenRun, onOpenAgent, onNavigate, onRefreshS
     );
   if (!overview) return null;
 
-  const { kpis, org: orgInfo, pending_approvals: pending, recent_runs: recent, upcoming, activity } = overview;
+  const { kpis, org: orgInfo, pending_approvals: pending, recent_runs: recent, upcoming } = overview;
   const oldestPending = pending[0]?.created_at ?? null;
   const windowLabel = days === 7 ? '7 days' : days === 30 ? '30 days' : '90 days';
   const today = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
@@ -124,6 +123,8 @@ export function Dashboard({ tick, onOpenRun, onOpenAgent, onNavigate, onRefreshS
           </button>
         </div>
       </div>
+
+      <SetupCard tick={tick} onNavigate={onNavigate} />
 
       <div className="filters-bar" style={{ justifyContent: 'space-between' }}>
         <div className="pill-group" role="group" aria-label="Dashboard window">
@@ -274,7 +275,6 @@ export function Dashboard({ tick, onOpenRun, onOpenAgent, onNavigate, onRefreshS
                       </td>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         <span className="muted">{formatRelative(run.created_at)}</span>
-                        <div className="cell-sub mono">{shortId(run.id)}</div>
                       </td>
                     </tr>
                   ))}
@@ -377,52 +377,6 @@ export function Dashboard({ tick, onOpenRun, onOpenAgent, onNavigate, onRefreshS
           </section>
         </div>
       </div>
-
-      <section className="card table-card">
-        <div className="card-head" style={{ padding: '16px 18px 0', marginBottom: 10 }}>
-          <div>
-            <h2 className="card-title">Latest activity</h2>
-          </div>
-          <button type="button" className="card-link" onClick={() => onNavigate('/settings')}>
-            <TrendingUp size={13} /> Workspace settings
-          </button>
-        </div>
-        {activity.length === 0 ? (
-          <div className="empty-mini">Nothing has happened yet.</div>
-        ) : (
-          <div className="table-scroll" tabIndex={0} role="region" aria-label="Activity log">
-            <table className="hc-table">
-              <thead>
-                <tr>
-                  <th>When</th>
-                  <th>Who</th>
-                  <th>What happened</th>
-                </tr>
-              </thead>
-              <tbody>
-                {activity.map((entry) => (
-                  <tr key={entry.id}>
-                    <td style={{ whiteSpace: 'nowrap' }}>
-                      <span className="muted" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                        <Clock3 size={12} /> {formatRelative(entry.created_at)}
-                      </span>
-                    </td>
-                    <td>
-                      <span className="badge badge-neutral">{entry.actor}</span>
-                    </td>
-                    <td>
-                      <span className="mono" style={{ marginRight: 7 }}>
-                        {entry.action}
-                      </span>
-                      {entry.detail || '—'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
     </div>
   );
 }

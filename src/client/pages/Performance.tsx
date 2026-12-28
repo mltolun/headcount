@@ -273,12 +273,15 @@ export function Performance({ tick, search, onNavigate, onChanged }: Performance
         </section>
       </div>
 
-      <div className="section-label" style={{ marginTop: 8, fontSize: 11 }}>
-        Numbers by department, {windowLabel}
-      </div>
-      <Scorecards departments={data.departments} onNavigate={onNavigate} />
+      <details className="fold-section">
+        <summary className="card-title fold">Numbers by department, {windowLabel}</summary>
+        <Scorecards departments={data.departments} onNavigate={onNavigate} />
+      </details>
 
-      <Explainer departments={data.departments} />
+      <details className="fold-section">
+        <summary className="card-title fold">How the trust score works</summary>
+        <Explainer departments={data.departments} />
+      </details>
     </div>
   );
 }

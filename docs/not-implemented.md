@@ -4,7 +4,9 @@ Headcount is an alpha for one owner. This page lists what it does not do, and wh
 
 ## Integrations
 
-- **Headcount does not carry out actions itself.** By default, approving a refund, post, offer, or invoice only records your decision. If you set up the [action webhook](configuration.md#action-webhook), approved actions are sent to a system you build. There are no ready-made email, payment, helpdesk, CRM, or publishing integrations.
+- **Headcount does not carry out actions itself.** By default, approving a refund, post, offer, or invoice only records your decision. If you set up the [action webhook](configuration.md#action-webhook), approved actions are sent to a system you build. There are no ready-made email, payment, CRM, or publishing integrations. Incoming data has a [Zendesk relay](connect-zendesk.md), not yet tried against a real Zendesk account, and [no-code routes](connect-no-code.md), of which only n8n is tested.
+- **No lookups.** Headcount cannot fetch a customer's or order's history, and agents read only the 8 newest signals, so an imported file is not a searchable history.
+- **Hiding personal details is by pattern.** Names and street addresses are not detected. See [what it covers](data-integration.md#hiding-personal-details).
 - **Agent tools are labels.** Names such as `refund.request` describe a role. No tool is called, and live models cannot browse, read your accounts, or fetch competitor pages. Agents know only what is listed in [company data](data-integration.md).
 - **Simulated work is fiction.** Simulators use the customer and amount in your input where they can, and prepared examples otherwise.
 
@@ -30,7 +32,7 @@ Headcount is an alpha for one owner. This page lists what it does not do, and wh
 - **Signals are limited to 60 per minute** across all senders. This protects your budget, not your Worker's request quota; use Cloudflare rate limiting for that.
 - **Nothing is deleted unless you turn on retention** in Settings.
 - **Alerts go to one webhook,** such as Slack or Discord. There are no email or phone notifications, and nothing warns you if the every-minute check itself stops.
-- **Schedules do not fire by themselves in local development.** Use **Schedule → Tick now**.
+- **Schedules do not fire by themselves in local development.** Use **Schedule → Start due agents now**.
 - **It has had only a small load test,** on one computer with simulated work: of 70 signals sent at once, the limit accepted 60, and all 120 runs they started finished. It has not run in production over a long period.
 
 ## Project

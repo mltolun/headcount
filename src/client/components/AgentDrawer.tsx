@@ -171,9 +171,9 @@ export function AgentDrawer({
             <li>
               {department.notes
                 ? `Your ${department.name} reference notes.`
-                : `No ${department.name} reference notes yet. Add them on the department card.`}
+                : `No ${department.name} reference notes yet. Add them on the Organization page.`}
             </li>
-            <li>Your company name.</li>
+            <li>Your company name, and your company notes if you added any.</li>
           </ul>
           <p style={{ margin: '6px 0 0' }}>
             It cannot open your other systems or the web. Simulation mode makes up example work instead.

@@ -1,12 +1,27 @@
 # Company data
 
-What agents know today, and a first approach to connecting more.
+What agents know, and the ways to give them more.
+
+## Ways to share
+
+| You want to share | How | Needs |
+| --- | --- | --- |
+| Facts about the whole company | **Organization → Notes for your agents → Company notes**, typed or from a text file | Nothing else |
+| Facts for one department | **Organization → Notes for your agents → Reference notes**, next to the department, typed or from a text file | Nothing else |
+| One thing that just happened | **Send a signal**, or type it when you run an agent | Nothing else |
+| A list of charges, leads, tickets, or questions | **Connect → Import a CSV file** | A file with a header row |
+| New events from Zendesk | [The Zendesk relay](connect-zendesk.md) | A terminal, once |
+| New events from most other tools | [Zapier, Make, or n8n](connect-no-code.md) | An account with that tool |
+| New events from your own system | [`POST /api/signals`](configuration.md#signals-and-external-webhooks), or [a relay](walkthrough.md#part-4-connect-your-own-helpdesk) | Code |
+
+Data only flows in. Headcount gets no password for your tools and cannot read or change anything in them.
 
 ## What a live agent is given
 
 - Its job and instructions, and its department's approval rule.
 - Your company name.
-- Your **reference notes** for its department. Add them on the Organization page, up to 8,000 characters per department.
+- Your **company notes**, up to 4,000 characters. Every agent gets these, including those that write to customers.
+- Your **reference notes** for its department, up to 8,000 characters.
 - What you type, or the signal that started it.
 - Up to 8 recent signals of the types below, each cut to 220 characters of body.
 
@@ -22,31 +37,36 @@ Nothing else. No agent can open your systems or the web, or see earlier runs. Si
 
 The limits are there so that one customer's ticket or a card charge does not end up in a message to someone else. Agents that read several signals can still repeat what is in them, so read approvals before acting.
 
+## Importing a file
+
+The first row names the columns. One must be `title`, `subject`, `description`, `merchant`, `vendor`, `payee`, `company`, or `name`. `amount`, `currency`, and `date` are recognised; the other columns become the details. Commas, semicolons, and tabs all work, up to 2,000 rows.
+
+- Importing starts no agent and costs nothing.
+- Rows count as newest at the time you import them, even if the file is old, until later events arrive.
+- Importing the same file again adds nothing. Identical rows within one file are all kept.
+- **Agents still read only the 8 newest signals.** A file does not give an agent your full history, and no agent can total it.
+- Rows are deleted by the retention setting like other signals, counted from the day you imported them.
+
+## Hiding personal details
+
+For tools with their own token, imports, and both sample relays, Headcount replaces email addresses, phone numbers, card and bank numbers, and other runs of eight or more digits. Dates, amounts written with a currency, and numbers marked as an order, invoice, or ticket are kept.
+
+It works by pattern, so it **does not detect names or street addresses**, and can miss unusual formats or hide a harmless long number. It does not apply to the owner session or the older `SIGNALS_TOKEN` secret, which store text as sent.
+
 ## A first integration
 
 ### Recommendation
 
 Start with **one inbound feed into Support: new tickets from your helpdesk**, together with your refund policy and help articles in the Support notes.
 
-- It needs no change to Headcount. `POST /api/signals` already accepts a [`SIGNALS_TOKEN`](configuration.md#signals-and-external-webhooks) and ignores repeats of an `Idempotency-Key`.
-- It is one way. Headcount gets no credentials for your helpdesk, so it cannot read or change anything there.
+- It is one way, and repeats are ignored.
 - It covers the whole loop: a ticket arrives, a reply is drafted, you approve it, and you can judge the quality.
 
 Card charges into Finance are a good second feed. They are structured, and Expense sorter only categorizes them.
 
-### What to build
-
-A small relay that you run, for example a second Worker:
-
-1. Verify that the request really comes from your helpdesk, using its signature. Without this, anyone who finds the address can put text in front of your agents.
-2. Keep only the fields the job needs: ticket id, requester's first name, subject, and message. Leave out email addresses, phone numbers, and payment details.
-3. Send them to `/api/signals` with the ticket id as the `Idempotency-Key`.
-
-[`examples/signal-relay.mjs`](../examples/signal-relay.mjs) does all three for one signing scheme and field layout; change both to match your helpdesk. Follow [the walkthrough](walkthrough.md).
-
 ### Before turning it on
 
-- Ticket text goes to your model provider. Check that your terms with the provider and your customers allow it.
+- Ticket text goes to your model provider, and to any automation tool in between. Check that your terms with them and your customers allow it.
 - Set **Settings → Delete finished work after** to limit how long ticket text is kept.
 - Set the daily run limit and monthly budget. Each ticket starts two runs, First responder and Tagger.
 - Keep **Approve every message to customers** on.
@@ -59,9 +79,9 @@ Run it for two weeks and rate every reply. Decide in advance what is good enough
 
 | Step | Adds | Cost and risk |
 | --- | --- | --- |
-| 1. Inbound feeds (above) | Live events | Small. No credentials in Headcount |
+| 1. Inbound feeds (available) | Live events | Small. No credentials in Headcount |
 | 2. Lookup at run time, read only | Order or customer history for the one ticket in hand | Medium. Needs a stored credential, a failure path, and care that one customer's data never reaches another's reply |
-| 3. Search over documents | More help content than the notes can hold | Medium. Only worth it once 8,000 characters is too few |
+| 3. Search over documents | More help content than the notes can hold | Medium. Only worth it once the notes are too small |
 | 4. Tools the model can call | The model chooses what to read | Large. Text in a ticket could steer what it reads |
 
 Write actions should keep going through the [action webhook](configuration.md#action-webhook), after your approval.

@@ -145,7 +145,7 @@ organizationRoutes.post('/api/agents/:id/run', async (c) => {
     trigger: 'manual',
     input: typeof data.input === 'string' ? data.input : null,
   });
-  await audit(c.env, 'owner', 'run.requested', 'run', run.id, `${id} triggered manually`);
+  await audit(c.env, 'owner', 'run.requested', 'run', run.id, `${(await getAgent(c.env, id))?.name}: started by hand`);
   await dispatchRuns(c.env, [run.id]);
   return c.json({ run: (await getRun(c.env, run.id)) ?? run }, 202);
 });

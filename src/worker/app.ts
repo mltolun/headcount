@@ -4,6 +4,7 @@ import { requireAuth } from './auth';
 import { router } from './http';
 import { ApiError } from './lib';
 import { approvalRoutes } from './routes/approvals';
+import { connectRoutes } from './routes/connect';
 import { exportRoutes } from './routes/exports';
 import { insightRoutes } from './routes/insights';
 import { organizationRoutes } from './routes/organization';
@@ -42,6 +43,7 @@ for (const routes of [
   runRoutes,
   approvalRoutes,
   schedulingRoutes,
+  connectRoutes,
   settingsRoutes,
   exportRoutes,
 ])

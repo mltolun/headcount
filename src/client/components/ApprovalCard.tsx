@@ -1,6 +1,6 @@
 import { ArrowRight, Check, Clock3, Lock, ShieldCheck, X } from 'lucide-react';
 import type { Approval } from '@shared/types';
-import { deptColor, formatAmount, formatDateTime, formatRelative, kindLabel, shortId } from '../utils';
+import { deptColor, formatAmount, formatDateTime, formatRelative, kindLabel } from '../utils';
 import { ArtifactCard } from './ArtifactCard';
 import { ApprovalStatusBadge, Badge, DeliveryNote, DeptChip, Spinner } from './ui';
 
@@ -43,7 +43,6 @@ export function ApprovalCard({
               <ApprovalStatusBadge status={a.status} />
             )}
           </div>
-          <span className="mono muted">{shortId(a.run_id)}</span>
         </div>
 
         <h2 className="approval-card-title">{a.title}</h2>
@@ -67,7 +66,7 @@ export function ApprovalCard({
             {a.run_input ? (
               <>
                 <strong>Input</strong>
-                {a.run_input.length > 420 ? `${a.run_input.slice(0, 420)}…` : a.run_input}
+                {a.run_input}
               </>
             ) : (
               <>
@@ -79,7 +78,7 @@ export function ApprovalCard({
         )}
 
         {a.artifacts?.length ? (
-          <div className="approval-work" role="region" aria-label={`Work for ${a.title}`} tabIndex={0}>
+          <div className="approval-work" role="region" aria-label={`Work for ${a.title}`}>
             {a.artifacts.map((artifact) => (
               <ArtifactCard key={artifact.id} artifact={artifact} />
             ))}

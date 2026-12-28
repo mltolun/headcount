@@ -16,7 +16,12 @@ This runs on your own computer. You need no Cloudflare account and no API key.
 
 **You need** [Node.js](https://nodejs.org) 22.19 or newer (`node --version` shows yours). Headcount is developed and tested on Linux.
 
-**1. Get the code.** Clone or download this repository, then open a terminal in its folder.
+**1. Get the code.**
+
+```bash
+git clone https://github.com/mltolun/headcount.git
+cd headcount
+```
 
 **2. Install and set up.** Run these one at a time:
 
@@ -75,7 +80,7 @@ You can change each agent's instructions and schedule, pause it, or choose what 
 
 **Agents start** when you press Run now, on a schedule, or when another tool reports an event such as a new support ticket.
 
-**Agents know only what you give them:** their instructions, your reference notes, the input, and recent signals of the types their job needs. They cannot open your helpdesk, CRM, accounts, or the web. See [company data](docs/data-integration.md).
+**Agents know only what you give them:** their instructions, your company and reference notes, the input, and recent signals of the types their job needs. They cannot open your helpdesk, CRM, accounts, or the web. See [company data](docs/data-integration.md).
 
 **Risky work waits.** The server decides what needs approval, so a model cannot skip it by not asking. With a real model, every message to a customer waits for you too, unless you turn that off.
 
@@ -84,6 +89,25 @@ You can change each agent's instructions and schedule, pause it, or choose what 
 **You rate the work.** Ratings and approvals make up a trust score. When a department does well, Headcount suggests checking it less. When it does badly, it suggests checking more. Nothing changes until you agree.
 
 ![Autonomy and suggestions for each department](docs/screenshots/performance.jpg)
+
+New words here? See the [glossary](docs/glossary.md).
+
+## The screens
+
+| Screen | What you do there |
+| --- | --- |
+| **Dashboard** | See the week, what is waiting, and recent runs |
+| **Organization** | Open an agent to run or change it, and add your notes |
+| **Runs** | Read and rate any piece of work |
+| **Approvals** | Approve or reject, with the whole draft in front of you |
+| **Schedule** | See when agents run next, and what each signal starts |
+| **Performance** | Set how closely each department is checked |
+| **Connect** | Connect tools and import files |
+| **Settings** | Choose a model, set limits, and read the activity log |
+
+![The organization chart: five departments and twenty agents](docs/screenshots/organization.jpg)
+
+![A request waiting for approval, with the full draft](docs/screenshots/approvals.jpg)
 
 ## Use a real model
 
@@ -130,13 +154,22 @@ It is safe to run `npm run setup` again. The [configuration guide](docs/configur
 
 ## Connect your tools
 
-A tool can start agents by reporting a new ticket, question, lead, or charge. **[Connect your first tool](docs/walkthrough.md)** takes you through it step by step, from a test on your computer to your helpdesk.
+![The Connect page](docs/screenshots/connect.jpg)
+
+A tool can start agents by reporting a new ticket, question, lead, or charge. The **Connect** page makes a token for each tool, imports CSV files, and shows what is left to set up.
+
+- [Connect your first tool](docs/walkthrough.md): from a test on your computer to your helpdesk
+- [Zendesk](docs/connect-zendesk.md): a ready-to-deploy relay
+- [Zapier, Make, or n8n](docs/connect-no-code.md): without code
 
 ## Documentation
+
+Start with the [documentation index](docs/README.md).
 
 - [Connect your first tool](docs/walkthrough.md): step by step
 - [Configuration guide](docs/configuration.md): setup, schedules, signals, webhooks, trust scores, and troubleshooting
 - [Company data](docs/data-integration.md): what agents know, and how to connect your tools
+- [Glossary](docs/glossary.md): what the words mean
 - [What is not implemented](docs/not-implemented.md): missing features and known limits
 - [Security](SECURITY.md): how access and approvals work, and how to report a problem
 - [API description](docs/openapi.json) (OpenAPI)
@@ -145,6 +178,10 @@ A tool can start agents by reporting a new ticket, question, lead, or charge. **
 - [Changelog](CHANGELOG.md)
 
 Built with TypeScript, [Hono](https://hono.dev), and React on Cloudflare Workers, D1, and Queues.
+
+## Questions and problems
+
+[Open an issue](https://github.com/mltolun/headcount/issues/new/choose) to ask a question or report a bug. Report security problems [privately](SECURITY.md#reporting-a-vulnerability).
 
 ## License
 

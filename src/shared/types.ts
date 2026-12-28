@@ -255,6 +255,8 @@ export interface ScheduleResponse {
 }
 
 export interface Settings {
+  /** Facts sent to every agent on live runs. */
+  company_notes: string;
   org_name: string;
   owner_name: string;
   provider: Provider;
@@ -314,3 +316,26 @@ export const PROVIDER_LABEL: Record<Provider, string> = {
   workers_ai: 'Workers AI',
   openai_compatible: 'OpenAI-compatible',
 };
+
+/** A connected tool that can send signals with its own token. */
+export interface SignalSource {
+  id: string;
+  name: string;
+  /** Hide contact and payment details in what it sends. */
+  mask: boolean;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface ConnectResponse {
+  checklist: {
+    live_model: boolean;
+    facts: boolean;
+    source: boolean;
+    first_event: boolean;
+    approve_all: boolean;
+  };
+  sources: SignalSource[];
+  /** The newest signals from outside tools and the app, without imported rows or demo data. */
+  recent: { id: string; type: string; source: string; subject: string | null; title: string; created_at: string }[];
+}

@@ -4,6 +4,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
+import { mask as hide } from '../src/shared/mask.ts';
 
 /** Here the header is the hex HMAC-SHA-256 of the raw body. */
 export function verify(secret, header, body) {
@@ -11,13 +12,8 @@ export function verify(secret, header, body) {
   return timingSafeEqual(createHmac('sha256', secret).update(body).digest(), Buffer.from(header, 'hex'));
 }
 
-/** Masks addresses and long numbers. It will not catch every personal detail. */
-const mask = (text) =>
-  String(text ?? '')
-    .replace(/[^\s@<>]+@[^\s@<>]+\.[a-z]{2,}/gi, '[email]')
-    .replace(/\+?\d(?:[ -]?\d){7,}/g, '[number]');
-
 export function toSignal(ticket) {
+  const mask = (text) => hide(String(text ?? ''));
   return {
     type: 'ticket.created',
     source: 'helpdesk',

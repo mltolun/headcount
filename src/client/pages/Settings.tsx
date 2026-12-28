@@ -3,6 +3,7 @@ import type { SettingsResponse } from '@shared/types';
 import { api } from '../api';
 import { PageError, PageLoading } from '../components/ui';
 import { friendlyError } from '../utils';
+import { ActivityCard } from './settings/ActivityCard';
 import { ProviderCard } from './settings/ProviderCard';
 import { StatusColumn } from './settings/StatusColumn';
 import { WorkspaceCard } from './settings/WorkspaceCard';
@@ -73,6 +74,7 @@ export function Settings({ onChanged }: SettingsProps) {
         <div className="settings-col">
           <WorkspaceCard payload={payload} onSaved={onSaved} />
           <ProviderCard payload={payload} onSaved={onSaved} />
+          <ActivityCard />
         </div>
 
         <StatusColumn payload={payload} onSaved={onSaved} />

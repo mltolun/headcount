@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Inbox, Lock, RefreshCw, ShieldCheck } from 'lucide-react';
-import type { ApprovalListResponse, OrgResponse } from '@shared/types';
+import { Inbox, RefreshCw, ShieldCheck } from 'lucide-react';
+import type { ApprovalListResponse } from '@shared/types';
 import { api } from '../api';
 import { ApprovalCard } from '../components/ApprovalCard';
 import { EmptyState, PageError, PageLoading, Spinner } from '../components/ui';
 import { useDecision } from '../components/useDecision';
-import { deptColor, friendlyError } from '../utils';
+import { friendlyError } from '../utils';
 
 interface ApprovalsProps {
   tick: number;
@@ -24,21 +24,20 @@ export function Approvals({ tick, onOpenRun, onChanged }: ApprovalsProps) {
   const [lists, setLists] = useState<Record<Tab, ApprovalListResponse>>({ pending: EMPTY, decided: EMPTY });
   // How many rows are shown per tab, so a background refresh keeps the pages already loaded.
   const [shownCount, setShownCount] = useState<Record<Tab, number>>({ pending: PAGE, decided: PAGE });
-  const [org, setOrg] = useState<OrgResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [nonce, setNonce] = useState(0);
 
   const load = useCallback(async () => {
     try {
-      const [p, d, o] = await Promise.all([
+      const [p, d] = await Promise.all([
         api<ApprovalListResponse>(`/api/approvals?status=pending&limit=${shownCount.pending}`),
         api<ApprovalListResponse>(`/api/approvals?status=decided&limit=${shownCount.decided}`),
-        api<OrgResponse>('/api/org'),
       ]);
       setLists({ pending: p, decided: d });
-      setOrg(o);
+      setLoaded(true);
       setError(null);
     } catch (err) {
       setError(friendlyError(err));
@@ -61,8 +60,8 @@ export function Approvals({ tick, onOpenRun, onChanged }: ApprovalsProps) {
     onChanged();
   });
 
-  if (loading && !org) return <PageLoading label="Loading approvals…" />;
-  if (error && !org)
+  if (loading && !loaded) return <PageLoading label="Loading approvals…" />;
+  if (error && !loaded)
     return (
       <PageError
         message={error}
@@ -74,7 +73,6 @@ export function Approvals({ tick, onOpenRun, onChanged }: ApprovalsProps) {
     );
 
   const { items: shown, total } = lists[tab];
-  const depts = org?.departments ?? [];
 
   return (
     <div>
@@ -98,27 +96,6 @@ export function Approvals({ tick, onOpenRun, onChanged }: ApprovalsProps) {
             {loading ? <Spinner size={14} /> : <RefreshCw size={14} />} Refresh
           </button>
         </div>
-      </div>
-
-      <div className="gate-strip" aria-label="Approval gates by department">
-        {depts.map((d) => {
-          const c = deptColor(d.id);
-          const count = d.pending_approvals ?? 0;
-          return (
-            <div className="gate-chip" key={d.id}>
-              <span className="gate-chip-dot" style={{ background: c.bg, color: c.text }}>
-                {d.gate_action ? <Lock size={11} /> : <ShieldCheck size={12} />}
-              </span>
-              <span className="gate-chip-body">
-                <span className="gate-chip-name" style={{ display: 'block' }}>
-                  {d.name}
-                  {count > 0 ? ` · ${count} waiting` : ''}
-                </span>
-                <span className="gate-chip-rule">{d.approval_label}</span>
-              </span>
-            </div>
-          );
-        })}
       </div>
 
       <div className="filters-bar">

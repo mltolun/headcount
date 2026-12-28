@@ -2,6 +2,7 @@ import type {
   Agent,
   Approval,
   ApprovalListResponse,
+  ConnectResponse,
   Department,
   Evaluation,
   OrgResponse,
@@ -11,6 +12,7 @@ import type {
   RunListResponse,
   ScheduleResponse,
   SettingsResponse,
+  SignalSource,
 } from './types';
 
 interface Signal {
@@ -74,4 +76,8 @@ export interface ApiResponses {
   'GET /api/settings': SettingsResponse;
   'PATCH /api/settings': SettingsResponse;
   'POST /api/signals': Signal;
+  'POST /api/signals/import': { imported: number; duplicates: number };
+  'GET /api/connect': ConnectResponse;
+  'POST /api/sources': { source: SignalSource; token: string };
+  'DELETE /api/sources/{id}': { ok: boolean };
 }

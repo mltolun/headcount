@@ -1,3 +1,4 @@
+import { mask } from '@shared/mask';
 import type { ScheduleResponse } from '@shared/types';
 import { ingestSignal, runScheduler } from '../engine';
 import { body, router } from '../http';
@@ -47,14 +48,19 @@ schedulingRoutes.post('/api/signals', async (c) => {
     (typeof data.payload !== 'object' || data.payload === null || Array.isArray(data.payload))
   )
     throw new ApiError(400, 'payload must be an object.');
+  const source = c.get('source');
+  const clean = (text: string) => (source?.mask ? mask(text) : text);
   const result = await ingestSignal(c.env, {
     type: data.type,
-    title: data.title,
-    body: typeof data.body === 'string' ? data.body : '',
-    subject: typeof data.subject === 'string' ? data.subject : null,
-    source: typeof data.source === 'string' ? data.source : 'api',
-    payload: (data.payload as Record<string, unknown>) || {},
+    title: clean(data.title),
+    body: typeof data.body === 'string' ? clean(data.body) : '',
+    subject: typeof data.subject === 'string' ? clean(data.subject) : null,
+    // A connected tool is named by its token, not by what it claims.
+    source: source?.name ?? (typeof data.source === 'string' ? data.source : 'api'),
+    // A payload has no fixed shape to clean, so it is not kept when cleaning is on.
+    payload: source?.mask ? {} : (data.payload as Record<string, unknown>) || {},
     idempotencyKey: c.req.header('idempotency-key'),
+    keyScope: source?.id,
   });
   return c.json(
     { signal_id: result.signalId, run_ids: result.runIds, duplicate: result.duplicate },

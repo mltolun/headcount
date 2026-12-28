@@ -1,17 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  Activity,
-  CalendarClock,
-  ChevronRight,
-  Clock3,
-  Play,
-  Plus,
-  Radio,
-  RefreshCw,
-  Send,
-  Timer,
-  Zap,
-} from 'lucide-react';
+import { CalendarClock, ChevronRight, Play, Send } from 'lucide-react';
 import type { Agent, Department, OrgResponse, ScheduleResponse, SettingsResponse } from '@shared/types';
 import { api, patch, post } from '../api';
 import { Badge, DeptChip, EmptyState, PageError, PageLoading, Spinner, Switch, useToast } from '../components/ui';
@@ -36,7 +24,6 @@ export function Schedule({ tick, onOpenAgent, onChanged }: ScheduleProps) {
   const [toggling, setToggling] = useState(false);
   const [signaling, setSignaling] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
-  const [lastTick, setLastTick] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -94,7 +81,6 @@ export function Schedule({ tick, onOpenAgent, onChanged }: ScheduleProps) {
           `Set the next time for ${res.initialized} agent${res.initialized > 1 ? 's' : ''}. Nothing was due yet.`,
         );
       else toast.info('Nothing is due right now.');
-      setLastTick(new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
       await load();
       onChanged();
     } catch (err) {
@@ -163,7 +149,9 @@ export function Schedule({ tick, onOpenAgent, onChanged }: ScheduleProps) {
       rulesByType.set(ev, [...(rulesByType.get(ev) ?? []), rule]);
     }
   }
-  const activeSchedules = data.schedules.filter((s) => s.enabled).length;
+  // Soonest first; paused agents, which have no next time, last.
+  const nextAt = (s: ScheduleResponse['schedules'][number]) => (s.enabled && s.next_run_at_effective) || '9999';
+  const schedules = [...data.schedules].sort((a, b) => nextAt(a).localeCompare(nextAt(b)));
 
   return (
     <div>
@@ -175,343 +163,118 @@ export function Schedule({ tick, onOpenAgent, onChanged }: ScheduleProps) {
           </p>
         </div>
         <div className="head-actions">
-          <button type="button" className="btn btn-primary" onClick={tickNow} disabled={ticking}>
-            {ticking ? <Spinner size={15} /> : <Play size={15} />} Tick now
+          <button type="button" className="btn" onClick={tickNow} disabled={ticking}>
+            {ticking ? <Spinner size={15} /> : <Play size={15} />} Start due agents now
           </button>
         </div>
       </div>
 
-      <div className="kpi-grid four">
-        <div className={`kpi-card ${enabled ? '' : 'accent'}`}>
-          <div className="kpi-top">
-            <span className="kpi-label">Scheduler</span>
-            <span className="kpi-icon">
-              <Timer size={14} />
-            </span>
-          </div>
-          <div className="kpi-value" style={{ fontSize: 28 }}>
-            {enabled ? 'On' : 'Paused'}
-          </div>
-          <div className="kpi-sub" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Switch
-              checked={enabled}
-              onChange={(v) => void toggleSchedules(v)}
-              disabled={toggling}
-              label="Schedules enabled"
-            />
-            {enabled ? 'Checks every minute' : 'Nothing starts on schedule'}
-          </div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-top">
-            <span className="kpi-label">Scheduled agents</span>
-            <span className="kpi-icon">
-              <CalendarClock size={14} />
-            </span>
-          </div>
-          <div className="kpi-value">
-            {activeSchedules}
-            <small> / {data.schedules.length}</small>
-          </div>
-          <div className="kpi-sub">{data.schedules.length - activeSchedules} paused</div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-top">
-            <span className="kpi-label">Next run</span>
-            <span className="kpi-icon">
-              <Clock3 size={14} />
-            </span>
-          </div>
-          <div className="kpi-value" style={{ fontSize: 28 }}>
-            {data.upcoming[0] ? formatRelative(data.upcoming[0].next_run_at) : '—'}
-          </div>
-          <div className="kpi-sub">
-            {data.upcoming[0]
-              ? `${data.upcoming[0].agent_name}, ${utcChip(data.upcoming[0].next_run_at).time} UTC`
-              : 'No active schedules'}
-          </div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-top">
-            <span className="kpi-label">Agents on signals</span>
-            <span className="kpi-icon">
-              <Radio size={14} />
-            </span>
-          </div>
-          <div className="kpi-value">{data.event_rules.length}</div>
-          <div className="kpi-sub">start when something happens</div>
-        </div>
+      <div className="scheduler-bar">
+        <Switch
+          checked={enabled}
+          onChange={(v) => void toggleSchedules(v)}
+          disabled={toggling}
+          label="Schedules enabled"
+        />
+        <strong>{enabled ? 'Schedules are on' : 'Schedules are paused'}</strong>
+        <span className="muted">
+          {enabled ? 'Headcount checks every minute for agents that are due.' : 'Nothing starts on schedule.'}
+        </span>
       </div>
 
       <div className="schedule-grid">
         <section className="card card-pad">
           <div className="card-head">
-            <div>
-              <h2 className="card-title">Upcoming runs</h2>
-            </div>
-            <Badge tone="neutral">
-              <Clock3 size={11} /> UTC
-            </Badge>
+            <h2 className="card-title">Scheduled agents</h2>
           </div>
-          {data.upcoming.length === 0 ? (
+          {schedules.length === 0 ? (
             <EmptyState icon={<CalendarClock size={24} />} title="Nothing scheduled">
               Open an agent to give it a schedule.
             </EmptyState>
           ) : (
             <div className="next-list">
-              {data.upcoming.map((u) => {
-                const chip = utcChip(u.next_run_at);
-                const c = deptColor(u.department_id);
+              {schedules.map((s) => {
+                const at = s.enabled ? s.next_run_at_effective : null;
+                const chip = at ? utcChip(at) : null;
                 return (
-                  <div className="next-item" key={`${u.agent_id}-${u.next_run_at}`}>
-                    <div className="next-date" style={{ background: c.soft }}>
-                      <strong>{chip.weekday}</strong>
-                      <span>{chip.date}</span>
+                  <div className="next-item" key={s.id}>
+                    <div className="next-date" style={{ background: deptColor(String(s.department_id)).soft }}>
+                      <strong>{chip?.weekday ?? '—'}</strong>
+                      <span>{chip?.date ?? 'Paused'}</span>
                     </div>
                     <div className="next-main">
                       <div className="next-agent">
                         <button
                           type="button"
                           className="card-link"
-                          onClick={() => openAgent(u.agent_id, u.department_id)}
+                          onClick={() => openAgent(s.id, String(s.department_id))}
                         >
-                          {u.agent_name}
+                          {s.name}
                         </button>
-                        <DeptChip id={u.department_id} name={u.department_name} />
+                        <DeptChip id={String(s.department_id)} name={s.department_name} />
+                        {s.enabled ? null : <Badge tone="neutral">Paused</Badge>}
                       </div>
-                      <div className="next-job">{u.job}</div>
+                      <div className="next-job">{s.schedule_label || s.human_schedule}</div>
                     </div>
-                    <div className="next-right">
-                      <strong>{chip.time} UTC</strong>
-                      <span>{formatRelative(u.next_run_at)}</span>
-                    </div>
+                    {at ? (
+                      <div className="next-right">
+                        <strong>{chip?.time} UTC</strong>
+                        <span>{formatRelative(at)}</span>
+                      </div>
+                    ) : null}
                   </div>
                 );
               })}
-            </div>
-          )}
-        </section>
-
-        <div className="settings-col">
-          <section className="card side-card">
-            <div className="card-head">
-              <div>
-                <h2 className="card-title">How scheduling works</h2>
-              </div>
-              <span className="kpi-icon">
-                <Zap size={14} />
-              </span>
-            </div>
-            <ol className="steps">
-              <li>
-                <span className="step-num">1</span>
-                <span>Every minute, Headcount looks for agents that are due.</span>
-              </li>
-              <li>
-                <span className="step-num">2</span>
-                <span>Each one gets a single run, even if it missed several times.</span>
-              </li>
-              <li>
-                <span className="step-num">3</span>
-                <span>The agent does its work and saves the result.</span>
-              </li>
-              <li>
-                <span className="step-num">4</span>
-                <span>If it needs approval, it waits for you on the Approvals page.</span>
-              </li>
-            </ol>
-            <div className="note-card">
-              <strong>Tick now</strong> does the every-minute check by hand. Use it when running Headcount locally,
-              where schedules do not start by themselves.{lastTick ? ` Last used at ${lastTick}.` : ''}
-            </div>
-          </section>
-
-          <section className="card side-card">
-            <div className="card-head">
-              <div>
-                <h2 className="card-title">Try a signal</h2>
-              </div>
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => {
-                  void load();
-                  onChanged();
-                }}
-                aria-label="Refresh schedule"
-              >
-                <RefreshCw size={14} />
-              </button>
-            </div>
-            <p className="muted" style={{ fontSize: 12.5, lineHeight: 1.45, marginBottom: 10 }}>
-              A signal tells agents that something happened. Select one to send an example.
-            </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-              {SIGNAL_TYPES.map((type) => {
-                const listeners = rulesByType.get(type) ?? [];
-                return (
-                  <button
-                    key={type}
-                    type="button"
-                    className="event-row"
-                    onClick={() => sendSignal(type)}
-                    disabled={signaling !== null}
-                    title={eventTypeDescription(type)}
-                  >
-                    <span className="event-icon">
-                      <Send size={14} />
-                    </span>
-                    <span className="event-body">
-                      <span className="event-title" style={{ display: 'block' }}>
-                        {eventTypeLabel(type)}
-                      </span>
-                      <span className="event-meta" style={{ display: 'flex' }}>
-                        <span className="mono">{type}</span> ·{' '}
-                        {listeners.length
-                          ? `${listeners.length} agent${listeners.length === 1 ? '' : 's'}`
-                          : 'no agents'}
-                      </span>
-                    </span>
-                    {signaling === type ? <Spinner size={15} /> : <Plus size={15} />}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="note-card" style={{ marginTop: 12 }}>
-              Your other tools can send signals too, with <span className="code-chip">POST /api/signals</span>. See{' '}
-              <span className="code-chip">docs/configuration.md</span>.
-            </div>
-          </section>
-        </div>
-      </div>
-
-      <div className="chart-grid" style={{ alignItems: 'start' }}>
-        <section className="card table-card">
-          <div className="card-head" style={{ padding: '16px 18px 0', marginBottom: 10 }}>
-            <div>
-              <h2 className="card-title">Scheduled agents</h2>
-            </div>
-          </div>
-          {data.schedules.length === 0 ? (
-            <EmptyState icon={<CalendarClock size={24} />} title="No scheduled agents">
-              Open an agent to give it a schedule.
-            </EmptyState>
-          ) : (
-            <div className="table-scroll">
-              <table className="hc-table">
-                <thead>
-                  <tr>
-                    <th>Agent</th>
-                    <th>Runs</th>
-                    <th>Cron</th>
-                    <th>Next (UTC)</th>
-                    <th>State</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.schedules.map((s) => (
-                    <tr key={s.id} className="clickable" onClick={() => openAgent(s.id, String(s.department_id))}>
-                      <td>
-                        <button type="button" className="cell-main row-open">
-                          {s.name}
-                        </button>
-                        <div className="cell-sub">{s.department_name}</div>
-                      </td>
-                      <td>
-                        <div className="cell-main" style={{ fontWeight: 600 }}>
-                          {s.schedule_label || s.human_schedule}
-                        </div>
-                      </td>
-                      <td>
-                        <span className="code-chip">{s.schedule_cron}</span>
-                      </td>
-                      <td style={{ whiteSpace: 'nowrap' }}>
-                        {s.enabled && s.next_run_at_effective ? (
-                          <>
-                            <div>
-                              {utcChip(s.next_run_at_effective).date}, {utcChip(s.next_run_at_effective).time}
-                            </div>
-                            <div className="cell-sub">{formatRelative(s.next_run_at_effective)}</div>
-                          </>
-                        ) : (
-                          <span className="muted">—</span>
-                        )}
-                      </td>
-                      <td>{s.enabled ? <Badge tone="green">Active</Badge> : <Badge tone="neutral">Paused</Badge>}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
             </div>
           )}
         </section>
 
         <section className="card card-pad">
           <div className="card-head">
-            <div>
-              <h2 className="card-title">Signals</h2>
-            </div>
-            <Badge tone="blue">
-              <Activity size={11} /> {data.event_rules.length} agents
-            </Badge>
+            <h2 className="card-title">Signals</h2>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <p className="muted" style={{ fontSize: 12.5, lineHeight: 1.45, marginBottom: 10 }}>
+            A signal reports that something happened. Send an example to try one, or{' '}
+            <a href="/connect">connect a tool</a>.
+          </p>
+          <ul className="signal-list">
             {SIGNAL_TYPES.map((type) => {
               const listeners = rulesByType.get(type) ?? [];
               return (
-                <div
-                  key={type}
-                  style={{
-                    border: '1.5px solid var(--ink)',
-                    borderRadius: 11,
-                    padding: '10px 11px',
-                    background: '#fff',
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <strong style={{ fontSize: 13.5 }}>{eventTypeLabel(type)}</strong>
-                    <span className="code-chip">{type}</span>
-                  </div>
-                  <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.4, margin: '4px 0 7px' }}>
-                    {eventTypeDescription(type)}
+                <li key={type}>
+                  <div className="signal-head">
+                    <strong title={eventTypeDescription(type)}>{eventTypeLabel(type)}</strong>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => sendSignal(type)}
+                      disabled={signaling !== null}
+                      aria-label={`Send an example: ${eventTypeLabel(type)}`}
+                    >
+                      {signaling === type ? <Spinner size={13} /> : <Send size={13} />} Send example
+                    </button>
                   </div>
                   {listeners.length === 0 ? (
-                    <span className="muted" style={{ fontSize: 12 }}>
-                      No active agent uses this signal.
-                    </span>
+                    <span className="muted">No active agent uses this signal.</span>
                   ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div className="signal-agents">
+                      <span className="muted">Starts</span>
                       {listeners.map((l) => (
                         <button
                           key={l.id}
                           type="button"
                           className="card-link"
-                          style={{ justifyContent: 'space-between', width: '100%', textDecoration: 'none' }}
                           onClick={() => openAgent(l.id, String(l.department_id))}
                         >
-                          <span>
-                            {l.name}{' '}
-                            <span className="muted" style={{ fontWeight: 500 }}>
-                              · {l.department_name}
-                            </span>
-                          </span>
-                          <ChevronRight size={13} />
+                          {l.name} <ChevronRight size={12} />
                         </button>
                       ))}
                     </div>
                   )}
-                </div>
+                </li>
               );
             })}
-          </div>
+          </ul>
         </section>
       </div>
     </div>

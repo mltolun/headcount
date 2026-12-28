@@ -100,97 +100,6 @@
   margin-top: 2px;
 }
 
-.steps {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin: 0 0 14px;
-  padding: 0;
-  list-style: none;
-}
-
-.steps li {
-  display: flex;
-  gap: 9px;
-  align-items: flex-start;
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: #49443b;
-}
-
-.step-num {
-  flex: 0 0 21px;
-  width: 21px;
-  height: 21px;
-  border-radius: 7px;
-  background: var(--yellow);
-  border: 1.2px solid var(--ink);
-  display: grid;
-  place-items: center;
-  font-family: var(--font-display);
-  font-size: 11px;
-  font-weight: 800;
-  margin-top: 1px;
-}
-
-.event-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.event-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 11px;
-  border: 1.5px solid var(--ink);
-  border-radius: 10px;
-  background: #fff;
-  width: 100%;
-  text-align: left;
-  cursor: pointer;
-  transition: background 0.12s ease;
-}
-
-.event-row:hover {
-  background: #fff8e1;
-}
-
-.event-icon {
-  width: 31px;
-  height: 31px;
-  flex: 0 0 31px;
-  border-radius: 9px;
-  border: 1.2px solid var(--ink);
-  display: grid;
-  place-items: center;
-  background: var(--dept-bg, var(--yellow));
-}
-
-.event-body {
-  min-width: 0;
-  flex: 1;
-}
-
-.event-title {
-  font-size: 12.5px;
-  font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.event-meta {
-  font-size: 11px;
-  color: var(--muted);
-  margin-top: 2px;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
-}
-
 /* ── Performance page ──────────────────────────────────────── */
 
 .trust-card {
@@ -801,4 +710,237 @@
   gap: 10px;
   flex-wrap: wrap;
   margin-top: 16px;
+}
+
+/* ── Connect and setup ─────────────────────────────────────── */
+
+.setup-card,
+.company-notes {
+  margin-bottom: 18px;
+}
+
+.setup-card {
+  padding: 10px 14px;
+}
+
+.setup-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 12.5px;
+}
+
+.setup-line h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.setup-line .icon-btn {
+  margin-left: auto;
+}
+
+.setup-steps,
+.source-list,
+.import-preview {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.source-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid #ddd6c7;
+}
+
+.source-list .check-body,
+.setup-steps .check-body {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.source-list {
+  margin-top: 12px;
+}
+
+.setup-steps .check-row {
+  padding: 6px 0;
+}
+
+.check-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+
+.new-token {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.copy-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  align-self: stretch;
+  min-width: 0;
+  margin: 8px 0;
+}
+
+.copy-block pre {
+  align-self: stretch;
+  margin: 0;
+  padding: 9px 11px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #fff;
+  border: 1px solid #cfc8b8;
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.recipe {
+  font-size: 13px;
+  line-height: 1.5;
+  padding-left: 20px;
+  margin: 12px 0 0;
+  min-width: 0;
+}
+
+div.recipe {
+  padding-left: 0;
+}
+
+.recipe li {
+  margin-bottom: 8px;
+}
+
+.recipe-tabs {
+  flex-wrap: wrap;
+}
+
+.import-limit,
+.setting-card > .callout {
+  margin: 8px 0;
+}
+
+.import-preview {
+  margin-bottom: 10px;
+}
+
+.import-preview li {
+  display: flex;
+  flex-direction: column;
+  font-size: 12.5px;
+  padding: 5px 0;
+  border-top: 1px solid #ddd6c7;
+  overflow-wrap: anywhere;
+}
+
+.notes-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.file-btn {
+  position: relative;
+  cursor: pointer;
+}
+
+/* Hidden but still focusable, so the keyboard can reach it. */
+.file-btn input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.file-btn:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* ── Folded sections ───────────────────────────────────────── */
+
+summary.fold {
+  cursor: pointer;
+}
+
+.fold-section {
+  margin-bottom: 14px;
+}
+
+.fold-section > summary {
+  font-size: 18px;
+  padding: 6px 0;
+  margin-bottom: 8px;
+}
+
+.activity-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  font-size: 13px;
+}
+
+.activity-list li {
+  display: flex;
+  flex-direction: column;
+  padding: 7px 0;
+  border-top: 1px solid #ddd6c7;
+  overflow-wrap: anywhere;
+}
+
+.activity-list .muted {
+  font-size: 11.5px;
+}
+
+/* ── Schedule ──────────────────────────────────────────────── */
+
+.scheduler-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+
+.signal-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 12.5px;
+}
+
+.signal-list li {
+  padding: 10px 0;
+  border-top: 1px solid #ddd6c7;
+}
+
+.signal-head,
+.signal-agents {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.signal-head {
+  justify-content: space-between;
+  margin-bottom: 4px;
 }

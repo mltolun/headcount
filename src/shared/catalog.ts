@@ -31,6 +31,8 @@ export const DEPT_COLORS: Record<string, { bg: string; soft: string; text: strin
 
 /** Per department. Keeps a live run within the tokens set aside for it. */
 export const MAX_NOTES_CHARS = 8000;
+/** Sent to every agent, on top of its department's notes. */
+export const MAX_COMPANY_NOTES_CHARS = 4000;
 
 export const SIGNAL_TYPES = ['ticket.created', 'question.received', 'lead.added', 'charge.created'] as const;
 export type SignalType = (typeof SIGNAL_TYPES)[number];

@@ -1,4 +1,4 @@
-import { APP_VERSION } from '@shared/catalog';
+import { APP_VERSION, MAX_COMPANY_NOTES_CHARS } from '@shared/catalog';
 import type { Provider, SettingsResponse } from '@shared/types';
 import { alertsConfigured } from '../alerts';
 import { nextCronRun } from '../cron';
@@ -66,6 +66,8 @@ settingsRoutes.patch('/api/settings', async (c) => {
   };
   if (data.org_name !== undefined) updates.push(['org_name', text(data.org_name, 1, 60, 'Company name')]);
   if (data.owner_name !== undefined) updates.push(['owner_name', text(data.owner_name, 1, 40, 'Your name')]);
+  if (data.company_notes !== undefined)
+    updates.push(['company_notes', text(data.company_notes, 0, MAX_COMPANY_NOTES_CHARS, 'Company notes')]);
   if (data.provider !== undefined) {
     const providers: Provider[] = ['simulation', 'workers_ai', 'openai_compatible'];
     if (typeof data.provider !== 'string' || !providers.includes(data.provider as Provider))

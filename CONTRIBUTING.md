@@ -46,16 +46,17 @@ CI runs the same checks, follows the README quick start without Cloudflare crede
 | `src/worker/delivery.ts` | The signed webhook for approved actions. |
 | `src/worker/simulation/` | Deterministic simulators, one file per department. Each returns a summary, output, artifacts, and an optional gate request. |
 | `src/worker/llm.ts` | Live provider adapters and the JSON output contract. |
-| `src/client/pages/` | One file per top-level screen. |
+| `src/client/pages/` | One file per top-level screen. The Connect page's cards are in `pages/connect/`. |
 | `src/client/components/` | Shared UI: drawers, org chart, autonomy dial, signals dialog, primitives. |
 | `src/client/styles/` | Stylesheets, imported in order by `styles.css`. Reuse existing tokens and patterns before adding new ones. |
 | `migrations/` | Numbered SQL migrations. Never edit one that has shipped; add a new one. |
 | `seeds/` | Optional demo history. |
-| `docs/` | Configuration guide, OpenAPI description, and screenshots. |
+| `docs/` | Guides (start at `docs/README.md`), glossary, OpenAPI description, and screenshots. |
+| `scripts/` | Setup, checks, and `screenshots.mjs`, which retakes the pictures in the docs. |
 | `tests/` | Vitest suites. `setup.ts` applies migrations to each isolated D1 database. |
 | `e2e/` | Playwright browser and accessibility tests. |
 | `src/shared/api.ts` | The body of each API response. The schemas in `openapi.json` are generated from it. |
-| `examples/` | Samples: a receiver for the action webhook and a relay for signals. |
+| `examples/` | A receiver for the action webhook, relays for signals (generic and Zendesk), and an n8n workflow. |
 
 ## Guiding principles
 
@@ -78,6 +79,15 @@ CI runs the same checks, follows the README quick start without Cloudflare crede
 - Accessibility matters: buttons need discernible labels, form fields need labels, modals/drawers use the existing `Drawer` component (focus trap + Escape), and color is never the only signal.
 - Write interface text the way you would say it to a colleague. Use short, factual labels, avoid slogans, and never claim something happened when it was only recorded.
 
+## Changing a screen
+
+1. **Say it once.** Before adding a list or a control, check that no other screen already has it. Autonomy is set on Performance; notes are edited on Organization.
+2. **Fold what is read rarely,** such as explanations and logs, so that the daily view stays short.
+3. **Never cut off what is being approved.** The whole draft and input are shown next to the Approve button.
+4. **Promise only what happens.** An agent drafts from what it is given. Its description must not say it sends, pays, posts, or browses.
+5. **Check a phone width** as well as a desktop; `npm run test:e2e` does both.
+6. **Retake the pictures** with `npm run screenshots`, look at them, and commit them with the change. Use the [glossary](docs/glossary.md)'s words.
+
 ## Changing the schema or seed data
 
 - Add a new numbered migration under `migrations/` and apply it locally with `npm run db:migrate:local`.
@@ -93,9 +103,19 @@ CI runs the same checks, follows the README quick start without Cloudflare crede
 4. Check live behavior: the prompt in `src/worker/llm.ts` reads the agent from the database, so no prompt edit is needed unless you introduce a new gate type or output shape.
 5. Add tests for any new gates or special behavior, and run `npm run typecheck && npm test`.
 
+## Adding a way to bring in data
+
+1. **Inward only.** Send data to `POST /api/signals` with the tool's own token. Do not store another service's password in Headcount.
+2. **Check the sender.** A relay must verify the source's signature, refuse old requests, and forward nothing it did not verify.
+3. **Send less.** Forward only the fields the job needs, and use `mask` from `src/shared/mask.ts`. Add a test for each new pattern, including what it must keep.
+4. **Make repeats harmless.** Send the event's own ID as `Idempotency-Key`.
+5. **Mind what agents can see.** Changing what a live run reads (`reads` in `src/shared/agents.ts`, or `src/worker/llm.ts`) changes what can leak into a message. Explain it in the pull request.
+6. **Say what you tested.** State in its guide whether it ran against the real service. Keep the **Connect** page, its guide in `docs/`, and [company data](docs/data-integration.md) in step.
+
 ## Pull requests
 
 - Keep PRs focused; one feature or fix per PR is easiest to review.
+- If a screen changed, run `npm run screenshots` and include the new pictures.
 - Describe **what changed and why**, note any migration or new secret/binding, and include screenshots or a short clip for UI changes.
 - Update `CHANGELOG.md`, `README.md`, and `docs/configuration.md` when behavior, configuration, secrets, or limits change. Update `docs/openapi.json` when routes change; a test compares it with the Worker.
 - Note security implications explicitly if you touch auth, signals, approvals, provider calls, or anything that could execute actions externally.

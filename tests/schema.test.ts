@@ -71,6 +71,10 @@ it('answers every JSON endpoint as described', async () => {
   await call('POST /api/approvals/{id}/redeliver', approval.id, undefined, '', hooked);
 
   await call('POST /api/signals', '', { type: 'lead.added', title: 'A lead' });
+  await call('POST /api/signals/import', '', { type: 'lead.added', items: [{ title: 'Imported' }] });
+  const { source } = await call('POST /api/sources', '', { name: 'Schema' });
+  await call('GET /api/connect');
+  await call('DELETE /api/sources/{id}', source.id);
   await call('POST /api/scheduler/tick');
   for (const route of ['overview', 'org', 'runs', 'approvals', 'schedule', 'performance', 'settings'])
     await call(`GET /api/${route}`);

@@ -66,7 +66,7 @@ runRoutes.post('/api/runs/:id/rerun', async (c) => {
   if (row.status === 'queued' || row.status === 'running' || row.status === 'waiting_approval')
     throw new ApiError(409, 'Finish or decide this run before running it again.');
   const run = await createRun(c.env, { agentId: row.agent_id, trigger: 'manual', input: row.input });
-  await audit(c.env, 'owner', 'run.requested', 'run', run.id, `Re-run of ${id} (${row.agent_id})`);
+  await audit(c.env, 'owner', 'run.requested', 'run', run.id, `${row.agent_name}: run again`);
   await dispatchRuns(c.env, [run.id]);
   return c.json({ run: (await getRun(c.env, run.id)) ?? run }, 202);
 });

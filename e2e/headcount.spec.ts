@@ -8,7 +8,7 @@ async function signIn(page: Page) {
     .first()
     .fill('e2e-passcode');
   await page.getByRole('button', { name: /sign in|open|enter|unlock/i }).click();
-  await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
 }
 
 async function expectAccessible(page: Page) {
@@ -26,7 +26,23 @@ test('every page loads without errors, overflow, or accessibility violations @mo
   await expect(page.getByLabel(/passcode/i).first()).toBeVisible();
   await expectAccessible(page);
   await signIn(page);
-  for (const path of ['/', '/organization', '/runs', '/approvals', '/schedule', '/performance', '/settings']) {
+  const menu = page.locator('.menu-toggle');
+  if (await menu.isVisible()) {
+    await menu.click();
+    for (const name of ['Dashboard', 'Schedule', 'Performance', 'Connect', 'Settings'])
+      await expect(page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name })).toBeInViewport();
+    await expectAccessible(page);
+  }
+  for (const path of [
+    '/',
+    '/organization',
+    '/runs',
+    '/approvals',
+    '/schedule',
+    '/performance',
+    '/connect',
+    '/settings',
+  ]) {
     await page.goto(path);
     await expect(page.locator('h1')).toBeVisible();
     await page.waitForLoadState('networkidle');
@@ -42,7 +58,7 @@ test('every page loads without errors, overflow, or accessibility violations @mo
 test('a refund request is held, approved, and recorded', async ({ page }) => {
   await signIn(page);
   await page.goto('/organization');
-  await page.locator('.dept-agent-row', { hasText: 'First responder' }).click();
+  await page.locator('.agent-box', { hasText: 'First responder' }).click();
   await page.getByLabel(/Optional input/).fill('Please refund my $75 duplicate charge.');
   await page.getByRole('button', { name: 'Run now' }).click();
   const drawer = page.getByRole('dialog');
@@ -57,7 +73,7 @@ test('a refund request is held, approved, and recorded', async ({ page }) => {
 test('the drawer keeps focus inside and gives it back when closed', async ({ page }) => {
   await signIn(page);
   await page.goto('/organization');
-  const opener = page.locator('.dept-agent-row').first();
+  const opener = page.locator('.agent-box').first();
   await opener.click();
   for (let i = 0; i < 40; i++) await page.keyboard.press('Tab');
   expect(await page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]')))).toBe(true);
@@ -132,13 +148,62 @@ test('department notes are saved and shown to its agents', async ({ page }) => {
   await card.getByLabel('Support reference notes').fill('Refunds are allowed for 30 days.');
   await card.getByRole('button', { name: 'Save notes' }).click();
   await expect(page.getByText('Support notes saved.')).toBeVisible();
-  await card.getByRole('button', { name: /First responder/ }).click();
+  await page.locator('.agent-box', { hasText: 'First responder' }).click();
   const drawer = page.getByRole('dialog');
   await expect(drawer.getByText('Your Support reference notes.')).toBeVisible();
   await page.screenshot({ path: '/tmp/opencode/agent-panel.png' });
   await card.screenshot({ path: '/tmp/opencode/dept-card.png' });
   const results = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
   expect(results.violations).toEqual([]);
+});
+
+test('a tool is connected, tested, and removed without a terminal', async ({ page }) => {
+  await signIn(page);
+  await expect(page.getByRole('heading', { name: 'Set up your own data' })).toBeVisible();
+  await page.goto('/connect');
+  await page.getByLabel('Tool name').fill('Contact form');
+  await page.getByRole('button', { name: 'Create token' }).click();
+  await expect(page.getByText('Copy it now, it is not shown again.')).toBeVisible();
+  await page.getByRole('button', { name: 'Send a test ticket' }).click();
+  await expect(page.getByText(/The token works\. 2 agents started\./)).toBeVisible();
+  await expect(page.getByText('ticket.created from Contact form')).toBeVisible();
+  await expectAccessible(page);
+  for (const tab of ['Zapier, Make, or n8n', 'Anything else']) {
+    await page.getByRole('button', { name: tab }).click();
+    await expectAccessible(page);
+  }
+  page.on('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Remove Contact form' }).click();
+  await expect(page.getByText('Contact form removed.')).toBeVisible();
+});
+
+test('a CSV file of charges is previewed and imported once', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/connect');
+  const file = {
+    name: 'charges.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('date,merchant,amount,currency\n2026-12-01,Notion,10,USD\n2026-12-02,Figma,45,USD\n'),
+  };
+  await page.getByLabel('File', { exact: true }).setInputFiles(file);
+  await expect(page.getByText('Figma · 45 USD')).toBeVisible();
+  await page.getByRole('button', { name: 'Import 2 rows' }).click();
+  await expect(page.getByText('2 imported.')).toBeVisible();
+  await page.getByLabel('File', { exact: true }).setInputFiles(file);
+  await page.getByRole('button', { name: 'Import 2 rows' }).click();
+  await expect(page.getByText('0 imported, 2 already there.')).toBeVisible();
+});
+
+test('company notes can be filled from a text file', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/organization');
+  await page.getByText('Company notes').click();
+  await page
+    .locator('.company-notes input[type="file"]')
+    .setInputFiles({ name: 'about.md', mimeType: 'text/markdown', buffer: Buffer.from('We sell a notes app.') });
+  await expect(page.getByLabel('Company notes', { exact: true })).toHaveValue('We sell a notes app.');
+  await page.locator('.company-notes').getByRole('button', { name: 'Save notes' }).click();
+  await expect(page.getByText('Company notes saved.')).toBeVisible();
 });
 
 // Last, because it removes the data the other tests read.

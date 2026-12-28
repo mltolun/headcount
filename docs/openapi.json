@@ -1516,6 +1516,196 @@
           }
         }
       }
+    },
+    "/api/signals/import": {
+      "post": {
+        "summary": "Store rows from a file for agents to read, without starting runs",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "mask": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "type",
+                  "items"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "imported": {
+                      "type": "number"
+                    },
+                    "duplicates": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "imported",
+                    "duplicates"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "description": "Body too large"
+          }
+        }
+      }
+    },
+    "/api/connect": {
+      "get": {
+        "summary": "Setup checklist, connected tools, and the newest signals",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/sources": {
+      "post": {
+        "summary": "Create a token for a connected tool. The token is returned only once",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "mask": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "source": {
+                      "$ref": "#/components/schemas/SignalSource"
+                    },
+                    "token": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "token"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "description": "Name taken or limit reached"
+          }
+        }
+      }
+    },
+    "/api/sources/{id}": {
+      "delete": {
+        "summary": "Remove a connected tool and its token",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2748,6 +2938,10 @@
       "Settings": {
         "type": "object",
         "properties": {
+          "company_notes": {
+            "type": "string",
+            "description": "Facts sent to every agent on live runs."
+          },
           "org_name": {
             "type": "string"
           },
@@ -2798,6 +2992,7 @@
           }
         },
         "required": [
+          "company_notes",
           "org_name",
           "owner_name",
           "provider",
@@ -3238,6 +3433,123 @@
           "avg_quality"
         ],
         "additionalProperties": false
+      },
+      "ConnectResponse": {
+        "type": "object",
+        "properties": {
+          "checklist": {
+            "type": "object",
+            "properties": {
+              "live_model": {
+                "type": "boolean"
+              },
+              "facts": {
+                "type": "boolean"
+              },
+              "source": {
+                "type": "boolean"
+              },
+              "first_event": {
+                "type": "boolean"
+              },
+              "approve_all": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "live_model",
+              "facts",
+              "source",
+              "first_event",
+              "approve_all"
+            ],
+            "additionalProperties": false
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignalSource"
+            }
+          },
+          "recent": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "subject": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "title": {
+                  "type": "string"
+                },
+                "created_at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "type",
+                "source",
+                "subject",
+                "title",
+                "created_at"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The newest signals from outside tools and the app, without imported rows or demo data."
+          }
+        },
+        "required": [
+          "checklist",
+          "sources",
+          "recent"
+        ],
+        "additionalProperties": false
+      },
+      "SignalSource": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "mask": {
+            "type": "boolean",
+            "description": "Hide contact and payment details in what it sends."
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "mask",
+          "created_at",
+          "last_used_at"
+        ],
+        "additionalProperties": false,
+        "description": "A connected tool that can send signals with its own token."
       }
     }
   }

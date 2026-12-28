@@ -1,6 +1,7 @@
 import { createMiddleware } from 'hono/factory';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { hmacSha256 } from './hmac';
+import { sha256 } from './lib';
 import type { AppEnv, Env } from './types';
 
 const SESSION_COOKIE = 'hc_session';
@@ -165,6 +166,23 @@ export async function clearLoginAttempts(env: Env, ip: string): Promise<void> {
   await env.DB.prepare('DELETE FROM login_attempts WHERE ip = ?').bind(ip).run();
 }
 
+const SOURCE_TOKEN_PREFIX = 'hcs_';
+
+/** The token is shown once. It is random enough that an unkeyed hash cannot be guessed back. */
+export async function newSourceToken(): Promise<{ token: string; hash: string }> {
+  const token = SOURCE_TOKEN_PREFIX + b64url(crypto.getRandomValues(new Uint8Array(32)));
+  return { token, hash: await sha256(token) };
+}
+
+async function findSource(env: Env, token: string): Promise<{ id: string; name: string; mask: boolean } | null> {
+  const row = await env.DB.prepare(
+    'UPDATE signal_sources SET last_used_at = ? WHERE token_hash = ? RETURNING id, name, mask',
+  )
+    .bind(new Date().toISOString(), await sha256(token))
+    .first<{ id: string; name: string; mask: number }>();
+  return row ? { ...row, mask: row.mask === 1 } : null;
+}
+
 /** Origin check for state-changing requests, as defense-in-depth alongside SameSite=Lax cookies. */
 function sameOrigin(c: {
   req: { header(name: string): string | undefined; url: string };
@@ -193,18 +211,26 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
       503,
     );
   }
-  // Machine callers may deliver signals with `Authorization: Bearer <SIGNALS_TOKEN>`
-  // when that optional secret is configured. Only POST /api/signals accepts it.
-  if (c.env.SIGNALS_TOKEN && c.req.method === 'POST' && c.req.path === '/api/signals') {
+  // Machine callers may deliver signals with `Authorization: Bearer <token>`: a token made on the Connect page,
+  // or the optional SIGNALS_TOKEN secret. Only POST /api/signals accepts them.
+  if (c.req.method === 'POST' && c.req.path === '/api/signals') {
     const header = c.req.header('authorization') ?? '';
     const match = /^Bearer (.+)$/i.exec(header.trim());
-    if (match && !usable(c.env.SIGNALS_TOKEN, MIN_SECRET_CHARS)) {
+    if (match?.[1]!.startsWith(SOURCE_TOKEN_PREFIX)) {
+      const source = await findSource(c.env, match[1]!);
+      if (source) {
+        c.set('source', source);
+        await next();
+        return;
+      }
+    }
+    if (match && c.env.SIGNALS_TOKEN && !usable(c.env.SIGNALS_TOKEN, MIN_SECRET_CHARS)) {
       return c.json(
         { error: `SIGNALS_TOKEN needs at least ${MIN_SECRET_CHARS} characters.`, code: 'AUTH_NOT_CONFIGURED' },
         503,
       );
     }
-    if (match && (await safeEqual(match[1]!, c.env.SIGNALS_TOKEN))) {
+    if (match && c.env.SIGNALS_TOKEN && (await safeEqual(match[1]!, c.env.SIGNALS_TOKEN))) {
       await next();
       return;
     }

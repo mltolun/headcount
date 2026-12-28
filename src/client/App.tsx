@@ -6,7 +6,9 @@ import {
   Inbox,
   LayoutDashboard,
   LogOut,
+  Menu,
   Network,
+  Plug,
   Settings as SettingsIcon,
   TrendingUp,
 } from 'lucide-react';
@@ -24,6 +26,7 @@ import { RunDrawer } from './components/RunDrawer';
 import { SignalsDialog } from './components/SignalsDialog';
 import { PageLoading, Spinner, ToastProvider } from './components/ui';
 import { Approvals } from './pages/Approvals';
+import { Connect } from './pages/Connect';
 import { Dashboard } from './pages/Dashboard';
 import { Login } from './pages/Login';
 import { Organization } from './pages/Organization';
@@ -52,6 +55,7 @@ const NAV: { path: string; label: string; icon: ReactNode }[] = [
   { path: '/approvals', label: 'Approvals', icon: <Inbox size={17} /> },
   { path: '/schedule', label: 'Schedule', icon: <CalendarClock size={17} /> },
   { path: '/performance', label: 'Performance', icon: <TrendingUp size={17} /> },
+  { path: '/connect', label: 'Connect', icon: <Plug size={17} /> },
   { path: '/settings', label: 'Settings', icon: <SettingsIcon size={17} /> },
 ];
 
@@ -75,6 +79,8 @@ function AppInner() {
   const [agentCtx, setAgentCtx] = useState<{ agent: Agent; dept: Department } | null>(null);
   const [signalsOpen, setSignalsOpen] = useState(false);
   const [bootError, setBootError] = useState<string | null>(null);
+  // Only narrow screens hide the menu behind a button.
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const loadShell = useCallback(async () => {
     try {
@@ -145,6 +151,7 @@ function AppInner() {
       setPathname(window.location.pathname || '/');
       setSearch(window.location.search || '');
       setSignalsOpen(false);
+      setMenuOpen(false);
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -180,6 +187,7 @@ function AppInner() {
   }, [loadShell]);
 
   const onNavClick = (to: string) => {
+    setMenuOpen(false);
     setRunId(null);
     setAgentCtx(null);
     setSignalsOpen(false);
@@ -259,6 +267,9 @@ function AppInner() {
     case '/performance':
       page = <Performance tick={tick} search={search} onNavigate={navigate} onChanged={onChanged} />;
       break;
+    case '/connect':
+      page = <Connect tick={tick} onNavigate={navigate} />;
+      break;
     case '/settings':
       page = (
         <Settings
@@ -299,7 +310,19 @@ function AppInner() {
           </span>
         </button>
 
-        <nav className="nav-group" aria-label="Workspace">
+        <button
+          type="button"
+          className="menu-toggle"
+          aria-expanded={menuOpen}
+          aria-controls="workspace-nav"
+          onClick={() => setMenuOpen((open) => !open)}
+        >
+          <Menu size={15} aria-hidden="true" />
+          {NAV.find((item) => item.path === pathname)?.label ?? 'Menu'}
+          {pendingCount > 0 ? <span className="nav-badge">{pendingCount}</span> : null}
+        </button>
+
+        <nav id="workspace-nav" className={`nav-group ${menuOpen ? 'open' : ''}`} aria-label="Workspace">
           <div className="nav-label">Workspace</div>
           {NAV.map((item) => {
             const active = pathname === item.path;

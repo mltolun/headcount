@@ -25,6 +25,7 @@ function buildMessages(
   agent: Agent,
   dept: Department,
   orgName: string,
+  companyNotes: string,
   input: string,
   signalLines: string[],
 ): ChatMessage[] {
@@ -44,7 +45,10 @@ function buildMessages(
     'You only prepare work. You cannot send, publish, pay, or change anything, so write "Drafted" or "Prepared", never "Sent" or "Refunded".',
     'Money: copy amounts, currencies, and percentages exactly as written. Do not add them up or convert them. If someone was charged twice, the refund is one charge, not both.',
   ].join('\n\n');
-  const notes = dept.notes ? `\n\nThe owner’s reference notes for ${dept.name}:\n${dept.notes}` : '';
+  const notes = [
+    companyNotes ? `\n\nThe owner’s notes about the company:\n${companyNotes}` : '',
+    dept.notes ? `\n\nThe owner’s reference notes for ${dept.name}:\n${dept.notes}` : '',
+  ].join('');
   const signals = signalLines.length ? `\n\nRecent workspace signals (newest first):\n${signalLines.join('\n')}` : '';
   const user = `Trigger: ${input ? 'provided input' : 'scheduled/manual run with no extra input'}\nInput:\n${input || '(none — use your standing instructions and the workspace context)'}${notes}${signals}`;
   return [
@@ -248,7 +252,7 @@ export async function callLlm(params: {
   onUsage: (usage: Usage) => Promise<void>;
 }): Promise<SimulationResult> {
   const { env, settings, agent, dept, input, signalLines } = params;
-  const messages = buildMessages(agent, dept, settings.org_name, input, signalLines);
+  const messages = buildMessages(agent, dept, settings.org_name, settings.company_notes, input, signalLines);
   const call =
     settings.provider === 'workers_ai'
       ? await callWorkersAi(env, settings.model, messages, MAX_TOKENS)

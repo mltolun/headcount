@@ -1,0 +1,17 @@
+# Glossary
+
+| Word | Meaning |
+| --- | --- |
+| **Agent** | One job with its own instructions, such as First responder. It drafts work; it cannot send, pay, post, or browse |
+| **Department** | Four agents that share notes, an autonomy setting, and an approval rule |
+| **Run** | One piece of work by one agent |
+| **Signal** | A report that something happened: a new ticket, customer question, lead, or card charge. It starts the agents that listen for it |
+| **Approval** | A run waiting for your yes or no |
+| **Gate** (hard gate) | The rule that holds risky work, such as a refund, at every setting. Shown as **Needs approval** |
+| **Spot check** | Ordinary work picked for you to look at |
+| **Autonomy** | How much ordinary work skips a spot check, per department. At 80%, about one run in five waits for you |
+| **Rating** | Your score of a finished run, from 1 to 5 |
+| **Trust score** | A number out of 100 made from your ratings and approvals. Headcount uses it to suggest an autonomy change |
+| **Simulation** | The starting mode. Made-up example work, with no model and no cost |
+| **Live model** | Workers AI or an OpenAI-compatible provider |
+| **Token** | The password one connected tool uses to send signals |

@@ -13,8 +13,19 @@
 
 ## Dependencies
 
-Dependabot opens update pull requests. Merge them when CI passes. TypeScript stays on 6 until typescript-eslint supports 7.
+Dependabot opens update pull requests. Merge them when CI passes. TypeScript stays on 6 until typescript-eslint supports 7, so `.github/dependabot.yml` skips new major versions of it. Remove that rule when support arrives.
 
 ## Releasing
 
 Follow [Releasing](../CONTRIBUTING.md#releasing).
+
+## Before making the repository public
+
+These are set on GitHub, not in the code:
+
+- [ ] Add a description and topics, such as `ai-agents`, `cloudflare-workers`, and `human-in-the-loop`.
+- [ ] Turn on **Settings → Security → Private vulnerability reporting**, which [SECURITY.md](../SECURITY.md) relies on.
+- [ ] Put a private contact on the maintainer profile, for [conduct reports](../CODE_OF_CONDUCT.md).
+- [ ] Publish the first release ([Releasing](../CONTRIBUTING.md#releasing)).
+- [ ] Check that the Security workflow's code scanning runs. It is skipped while the repository is private.
+

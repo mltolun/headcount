@@ -52,3 +52,42 @@ export const SIGNAL_SAMPLES: Record<SignalType, { subject: string; title: string
     body: 'Monthly seats. The same charge appeared twice this week.',
   },
 };
+
+const ACTIVITY_LABEL: Record<string, string> = {
+  'auth.login': 'Signed in',
+  'auth.setup': 'Passcode created',
+  'run.requested': 'Run requested',
+  'run.completed': 'Run finished',
+  'run.failed': 'Run failed',
+  'run.cancelled': 'Run cancelled',
+  'run.recovered': 'Runs restarted',
+  'approval.requested': 'Approval requested',
+  'spot_check.requested': 'Spot check requested',
+  approved: 'Approved',
+  rejected: 'Rejected',
+  evaluated: 'Rated',
+  'agent.updated': 'Agent changed',
+  'autonomy.changed': 'Autonomy changed',
+  'notes.updated': 'Notes changed',
+  'settings.updated': 'Settings changed',
+  'source.created': 'Tool added',
+  'source.removed': 'Tool removed',
+  'signal.received': 'Signal received',
+  'signals.imported': 'Signals imported',
+  'schedule.initialized': 'Schedule set',
+  'schedule.enqueued': 'Scheduled run',
+  'action.delivered': 'Action sent',
+  'action.failed': 'Action not sent',
+  'demo.cleared': 'Demo removed',
+  seeded: 'Demo loaded',
+};
+
+const ACTOR_LABEL: Record<string, string> = {
+  owner: 'You',
+  system: 'Headcount',
+  scheduler: 'Schedule',
+  signal: 'Signal',
+};
+
+export const activityLabel = (action: string) => ACTIVITY_LABEL[action] ?? action.replace(/[._]/g, ' ');
+export const actorLabel = (actor: string) => ACTOR_LABEL[actor] ?? actor;

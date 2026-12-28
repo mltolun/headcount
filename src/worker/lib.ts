@@ -16,6 +16,7 @@ const DEFAULT_SETTINGS: Settings = {
   strict_gates: true,
   max_amount: 10_000,
   retention_days: 0,
+  company_notes: '',
 };
 
 export class ApiError extends Error {
@@ -35,6 +36,11 @@ export function nowIso(): string {
 
 export function newId(prefix: string): string {
   return `${prefix}-${crypto.randomUUID()}`;
+}
+
+export async function sha256(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 export function parseJson<T>(value: string | null | undefined, fallback: T): T {
@@ -108,6 +114,7 @@ export async function getSettings(env: Env): Promise<Settings> {
     strict_gates: (map.get('strict_gates') ?? '1') === '1',
     retention_days: num('retention_days'),
     max_amount: num('max_amount'),
+    company_notes: map.get('company_notes') || DEFAULT_SETTINGS.company_notes,
   };
 }
 

@@ -30,4 +30,6 @@ export interface RunQueueMessage {
 
 export interface AppEnv {
   Bindings: Env;
+  /** Set when a connected tool's own token signed the request. */
+  Variables: { source?: { id: string; name: string; mask: boolean } };
 }

@@ -12,7 +12,7 @@ import {
   StatusBadge,
   VerdictBadge,
 } from '../components/ui';
-import { formatLatency, formatRelative, formatUsd, friendlyError, shortId } from '../utils';
+import { formatLatency, formatRelative, formatUsd, friendlyError } from '../utils';
 
 interface RunsProps {
   tick: number;
@@ -332,7 +332,6 @@ export function Runs({ tick, search, onOpenRun }: RunsProps) {
                     </td>
                     <td style={{ whiteSpace: 'nowrap' }}>
                       <span className="muted">{formatRelative(run.created_at)}</span>
-                      <div className="cell-sub mono">{shortId(run.id)}</div>
                     </td>
                   </tr>
                 ))}
