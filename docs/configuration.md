@@ -219,7 +219,6 @@ Default schedules (UTC until you change an agent's timezone):
 | Research · Demand tracker | `0 9 * * 5` | — |
 | Research · Monday brief | `0 6 * * 1` | — |
 | Finance · Invoice clerk | — (see below) | — |
-| Finance · Expense sorter | `0 18 * * *` | — |
 | Finance · SaaS auditor | — (see below) | — |
 | Finance · Numbers writer | `0 16 * * 5` | — |
 | Support · First responder | — | `ticket.created` |
@@ -289,7 +288,7 @@ A hard gate is what the console shows as **Needs approval**. The Worker, in `src
 
 Requested amounts must be positive and no larger than **Settings → Largest amount an agent may request** (default 10,000). Any other is left off the request, which says so. The currency is the one the agent names, checked against the input; if they disagree, or neither names one, it is shown as not known. A bare `$` is read as USD.
 
-When a live run asks for approval, Headcount lists any amounts and percentages in its work that are not in the input or the agent's instructions. An agent in a gated department that is missing from the policy is always held. Keyword screening can also hold harmless work, such as a reply that says no refund is needed. Its limits are listed in [What is not implemented](not-implemented.md#live-models).
+When a live run asks for approval, Headcount lists any amounts and percentages in its work that are not in the input, the agent's instructions, or your company and department notes. The requested amount is listed even if it appears only in the notes. An agent in a gated department that is missing from the policy is always held. Keyword screening can also hold harmless work, such as a reply that says no refund is needed. Its limits are listed in [What is not implemented](not-implemented.md#live-models).
 
 ### What the dial controls
 
@@ -297,9 +296,9 @@ Each department has an `autonomy` integer from 0 to 100 (defaults: Support 80, C
 
 | Department | Hard gate action | Simulation triggers for the gate |
 | --- | --- | --- |
-| Support | `refund` | Input mentions refund, credit, or money back |
+| Support | `refund` | Input mentions a refund, credit, money back, or a double or duplicate charge. With no input, some runs ask anyway |
 | Content | `publish` | Publishing/drafting content for a channel (Voice writer, Visual maker, and Clip cutter are always held) |
-| Sales | `offer` | Input mentions an offer, discount, or pricing change |
+| Sales | `offer` | First-touch writer: input mentions an offer, discount, price, launch, or promotion. With no input, some runs ask anyway |
 | Finance | `money` | Invoice clerk is always held; the other Finance simulators never ask |
 | Research | none | Read-only; always returns `gate: null` |
 
@@ -350,7 +349,7 @@ Your receiver must:
 3. **Act only on `source: "agent"`.** That is a typed request from the agent. `"policy"` means the Worker held the run on its own, so there is no typed amount: treat it as a task for a person.
 4. **Apply its own limits,** such as a maximum refund and the currencies you accept. The run's text was written by a model and must not be treated as instructions.
 
-Any `2xx` answer within 10 seconds counts as delivered; redirects do not. Other results are retried up to eight times over about two hours. After that the approval shows the error and a **Send again** button.
+Any `2xx` answer within 10 seconds counts as delivered; redirects do not. Other results are tried up to eight times over about two hours. After that the approval shows the error and a **Send again** button.
 
 ### Alerts
 
@@ -436,12 +435,12 @@ For live providers the Worker builds a system prompt from the agent's name, job,
 
 ## API reference
 
-All `/api/*` routes except `/api/health`, `/api/auth/*`, and token-authenticated `POST /api/signals` require a valid `hc_session` cookie. State-changing cookie requests with a mismatched `Origin` header are rejected with `403`. Errors are JSON `{ "error": "message", "code"?: "…" }` with an appropriate status (`400`, `401`, `403`, `404`, `409`, `413`, `429`, `503`). The full description, with all fields and limits, is in [openapi.json](openapi.json).
+All `/api/*` routes except `/api/health`, `/api/auth/*`, and token-authenticated `POST /api/signals` require a valid `hc_session` cookie. On these routes, state-changing cookie requests with a mismatched `Origin` header are rejected with `403`. Errors are JSON `{ "error": "message", "code"?: "…" }` with an appropriate status (`400`, `401`, `403`, `404`, `409`, `413`, `429`, `503`). The full description, with all fields and limits, is in [openapi.json](openapi.json).
 
 | Method & path | Purpose |
 | --- | --- |
 | `GET /api/health` | `{ ok, db, version, auth_configured, time }` |
-| `GET /api/auth/me` | `{ authenticated, needs_setup?, missing? }` |
+| `GET /api/auth/me` | `{ authenticated, needs_setup, missing?, needs_passcode?, can_create? }` |
 | `POST /api/auth/setup` | Body `{ code, password }`; creates the passcode once, using `SETUP_CODE`, and signs in |
 | `POST /api/auth/login` | Body `{ password }`; sets session cookie (7 days), rate-limited per IP after 8 failures in 10 minutes (`429`) |
 | `POST /api/auth/logout` | Clears the cookie |
@@ -510,9 +509,9 @@ To roll back the code, run `npx wrangler rollback`. Migrations only add to the d
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
 | A tool gets `401` or `503` from `/api/signals` | A removed or wrong tool token, or a wrong or short `SIGNALS_TOKEN` | See [If something fails](walkthrough.md#if-something-fails) |
-| Login page says setup is not finished (`503`) | `SESSION_SECRET` missing or short, or `APP_PASSWORD` set and short | `npm run setup`, or `npm run init:local` on your own computer |
+| Login page says setup is not finished (`503`) | `SESSION_SECRET` missing or short, or `APP_PASSWORD` set and short | If it is missing, `npm run setup`, or `npm run init:local` on your own computer. Neither changes an existing value: replace a short one with `npx wrangler secret put <NAME>`, or edit `.dev.vars` |
 | Login page asks for a setup link | No passcode yet, and no `SETUP_CODE` | `npm run passcode:reset` |
-| `401` on every API call right after login | Visiting via `http://` on a non-localhost host (cookie is `Secure` on https only), or clock skew | Use `https://` in production; use `localhost`/`127.0.0.1` locally |
+| `401` on every API call right after login | A proxy sends `x-forwarded-proto: https` to a browser using `http://`, so the cookie is marked `Secure` and dropped; or clock skew | Use `https://`, and check the proxy and the clock |
 | Runs stay `queued` | A retry is pending, or the queue consumer is not deployed or has a different name | Check `wrangler.jsonc` producer/consumer/DLQ names; check `wrangler tail`; on Cloudflare, ensure the queue exists |
 | "Failed to start the remote proxy session" | Started with the remote-only `AI` binding and no Cloudflare login | Use `npm run dev`, or run `npx wrangler login` before `npm run dev:ai` |
 | A page shows an error after an upgrade | The database is missing a change | `npm run db:migrate:remote` |

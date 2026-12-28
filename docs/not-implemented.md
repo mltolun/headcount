@@ -9,7 +9,7 @@ Headcount is an alpha for one owner. This page lists what it does not do, and wh
 - **Hiding personal details is by pattern.** Names and street addresses are not detected. See [what it covers](data-integration.md#hiding-personal-details).
 - **Agent tools are labels.** Names such as `refund.request` describe a role. No tool is called, and live models cannot browse, read your accounts, or fetch competitor pages. Agents know only what is listed in [company data](data-integration.md).
 - **Some default instructions ask for more than an agent can do.** For example, Pricing watcher is told to check competitor pages, which it cannot open. A live model may make up results to comply. Edit the instructions of the agents you use, and give them the facts to work from.
-- **Simulated work is fiction.** Simulators use the customer and amount in your input where they can, and prepared examples otherwise.
+- **Simulated work is fiction.** Simulators use the amount in your input and the customer named on a signal where they can, and prepared examples otherwise.
 
 ## Live models
 
@@ -18,7 +18,7 @@ Headcount is an alpha for one owner. This page lists what it does not do, and wh
 - **Currencies are read from a short list.** Symbols and three-letter codes are recognised; spelled-out names other than "euro" are not. When unsure, Headcount shows the currency as not known.
 - **Tested with real Workers AI models by hand, not in CI.** On 28 December 2026 the default model answered 10 of 10 sample tasks in the expected format, twice, and all gated work was held. OpenAI-compatible providers are covered only by automated tests with stand-in responses.
 - **Screening is not a guarantee.** For First responder, First-touch writer, and Follow-up, the Worker looks for keywords in English, Spanish, Portuguese, French, Italian, and German, and holds text in non-Latin scripts. Unusual wording can slip through. **Approve every message to customers** in Settings is on by default and holds every live run of these agents. If you turn it off, you rely on the keywords.
-- **Agents that only prepare or read work are not screened.** For example, Tagger and Expense sorter are held only when the model asks or its answer is unreadable.
+- **Agents that only prepare or read work are not screened.** For example, Tagger and Expense sorter need your approval only when the model asks or its answer is unreadable. They can still be picked for a spot check.
 - **The budget is an estimate.** Spend is calculated from the prices you enter in Settings and the usage your provider reports. Set a hard limit at your provider too.
 - **Cancelling does not stop a model call already in progress.** Its result is discarded, but it still costs money.
 
@@ -39,5 +39,5 @@ Headcount is an alpha for one owner. This page lists what it does not do, and wh
 ## Project
 
 - **No code owners or private conduct contact yet.** Both need the maintainer's account.
-- **No published releases yet.** The process is described in [CONTRIBUTING.md](../CONTRIBUTING.md#releasing).
+- **Releases are made by hand.** The process is described in [CONTRIBUTING.md](../CONTRIBUTING.md#releasing).
 - **TypeScript stays on version 6** until typescript-eslint supports version 7.

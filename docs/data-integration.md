@@ -14,7 +14,7 @@ What agents know, and the ways to give them more.
 | New events from most other tools | [Zapier, Make, or n8n](connect-no-code.md) | An account with that tool |
 | New events from your own system | [`POST /api/signals`](configuration.md#signals-and-external-webhooks), or [a relay](walkthrough.md#part-4-connect-your-own-helpdesk) | Code |
 
-Data only flows in. Headcount gets no password for your tools and cannot read or change anything in them.
+Connected tools only send data in. Headcount gets no password for them and cannot read or change anything in them. What it sends out goes to your model provider and to the optional [action](configuration.md#action-webhook) and [alert](configuration.md#alerts) webhooks.
 
 ## What a live agent is given
 
@@ -49,7 +49,7 @@ The first row names the columns. One must be `title`, `subject`, `description`, 
 
 ## Hiding personal details
 
-For tools with their own token, imports, and both sample relays, Headcount replaces email addresses, phone numbers, card and bank numbers, and other runs of eight or more digits. Dates, amounts written with a currency, and numbers marked as an order, invoice, or ticket are kept.
+For tools with their own token, imports, and both sample relays, Headcount replaces email addresses, phone numbers, card and bank numbers, and other runs of eight or more digits, unless you turn this off for a tool or an import. Dates, amounts written with a currency, and numbers marked as an order, invoice, or ticket are kept.
 
 It works by pattern, so it **does not detect names or street addresses**, and can miss unusual formats or hide a harmless long number. It does not apply to the owner session or the older `SIGNALS_TOKEN` secret, which store text as sent.
 

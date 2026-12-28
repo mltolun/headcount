@@ -26,7 +26,7 @@ No accounts or API keys are needed.
 
    ![The Connect page](screenshots/connect.jpg)
 
-   Copy the token; it is shown once.
+   Copy the token and keep it; it is shown once.
 3. Press **Send a test ticket** under the token.
 4. **Check:** it says the token works, and the ticket appears under **Latest signals** and on **Runs**. Reject its refund request.
 
@@ -44,7 +44,7 @@ Simulation, the starting mode, ignores your facts and makes up example work. Bef
 
 1. In **Settings**, choose a live model ([model providers](configuration.md#model-providers)), and set **Monthly budget** and **Live runs per day**.
 2. On **Organization**, under **Notes for your agents**, open **Reference notes** next to Support, and paste your refund policy and most common help articles. Press **Save notes**.
-3. **Check:** send the test ticket again. The drafted reply should follow your policy. If it does not, improve the notes.
+3. **Check:** on **Organization**, press **Send a signal** and send a new ticket. The drafted reply should follow your policy. If it does not, improve the notes.
 
 ## Part 4: connect your own helpdesk
 
@@ -69,8 +69,8 @@ Before real customer data, read [Before turning it on](data-integration.md#befor
 | `Could not reach …` | Check the address. Locally, `npm run dev` must be running |
 | `Refused with 401` | The token is wrong or was removed. Make a new one on **Connect**; for `SIGNALS_TOKEN`, set both sides again, and locally restart `npm run dev` after editing `.dev.vars` |
 | `Refused with 503` about `SIGNALS_TOKEN` | The token is shorter than 32 characters |
-| `Refused with 503` about authentication | Run `npm run init:local`, then restart `npm run dev` |
+| `Refused with 503` about authentication | Run `npm run init:local`, or replace a short value in `.dev.vars`, then restart `npm run dev` |
 | `Refused with 429` | More than 60 signals in a minute. Wait and send again |
 | `0 agent run(s) started` | The agents that listen for this signal are paused |
 | Runs stay `queued` | See [troubleshooting](configuration.md#troubleshooting) |
-| The relay answers `401` | The helpdesk's signature does not match `verify`, or the secrets differ |
+| The relay answers `401` | The helpdesk's signature does not match `verify`, or the secrets differ. It can also be Headcount refusing the relay's token, which the relay passes back |

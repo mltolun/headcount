@@ -7,7 +7,7 @@
       "name": "MIT",
       "identifier": "MIT"
     },
-    "description": "Response shapes are the TypeScript types in src/shared/types.ts. State-changing browser requests must come from the same origin."
+    "description": "Response shapes are generated from the TypeScript types in src/shared/api.ts. State-changing requests made with a browser session must come from the same origin."
   },
   "servers": [
     {
@@ -284,6 +284,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }
@@ -303,6 +306,9 @@
             }
           },
           "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -373,6 +379,12 @@
             "$ref": "#/components/responses/Error"
           },
           "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -464,6 +476,12 @@
           },
           "404": {
             "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }
@@ -531,6 +549,12 @@
           },
           "409": {
             "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }
@@ -584,7 +608,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 200
+              "maximum": 200,
+              "default": 40
             }
           },
           {
@@ -611,6 +636,9 @@
             "$ref": "#/components/responses/Error"
           },
           "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -653,6 +681,9 @@
             "$ref": "#/components/responses/Error"
           },
           "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -740,6 +771,12 @@
           },
           "409": {
             "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }
@@ -788,6 +825,9 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -838,6 +878,9 @@
           },
           "409": {
             "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }
@@ -865,7 +908,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 200
+              "maximum": 200,
+              "default": 50
             }
           },
           {
@@ -892,6 +936,9 @@
             "$ref": "#/components/responses/Error"
           },
           "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -996,6 +1043,12 @@
           },
           "409": {
             "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }
@@ -1041,6 +1094,9 @@
           },
           "409": {
             "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }
@@ -1064,6 +1120,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }
@@ -1083,6 +1142,9 @@
             }
           },
           "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -1142,6 +1204,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }
@@ -1186,6 +1251,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }
@@ -1205,6 +1273,9 @@
             }
           },
           "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -1244,7 +1315,7 @@
                   "base_url": {
                     "type": "string",
                     "maxLength": 300,
-                    "description": "https only; hosts other than api.openai.com must be listed in LLM_ALLOWED_HOSTS"
+                    "description": "https only. Allowed hosts default to api.openai.com; if LLM_ALLOWED_HOSTS is set, it lists every allowed host"
                   },
                   "timezone": {
                     "type": "string",
@@ -1287,6 +1358,10 @@
                     "minimum": 0,
                     "maximum": 1000000000,
                     "description": "Largest amount, in whole currency units, an agent may put on a request"
+                  },
+                  "company_notes": {
+                    "type": "string",
+                    "maxLength": 4000
                   }
                 }
               }
@@ -1311,6 +1386,12 @@
             "$ref": "#/components/responses/Error"
           },
           "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -1453,6 +1534,9 @@
           },
           "429": {
             "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
           }
         },
         "security": [
@@ -1462,7 +1546,8 @@
           {
             "signalsToken": []
           }
-        ]
+        ],
+        "description": "With a connected tool's token, source is the tool's name. If that tool hides personal details, payload is not kept."
       }
     },
     "/api/export/runs.csv": {
@@ -1493,6 +1578,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }
@@ -1513,6 +1601,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }
@@ -1528,12 +1619,42 @@
                 "type": "object",
                 "properties": {
                   "type": {
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                      "ticket.created",
+                      "question.received",
+                      "lead.added",
+                      "charge.created"
+                    ]
                   },
                   "items": {
                     "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100,
                     "items": {
-                      "type": "object"
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "description": "Cut to 240 characters"
+                        },
+                        "body": {
+                          "type": "string",
+                          "description": "Cut to 1,000 characters"
+                        },
+                        "subject": {
+                          "type": "string",
+                          "description": "Cut to 160 characters"
+                        },
+                        "n": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "Tells otherwise identical rows apart; defaults to 0"
+                        }
+                      },
+                      "required": [
+                        "title"
+                      ]
                     }
                   },
                   "mask": {
@@ -1578,8 +1699,14 @@
           "401": {
             "$ref": "#/components/responses/Error"
           },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
           "413": {
             "description": "Body too large"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }
@@ -1599,6 +1726,9 @@
             }
           },
           "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -1659,8 +1789,17 @@
           "401": {
             "$ref": "#/components/responses/Error"
           },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
           "409": {
             "description": "Name taken or limit reached"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }
@@ -1701,7 +1840,13 @@
           "401": {
             "$ref": "#/components/responses/Error"
           },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
           "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -1718,7 +1863,7 @@
       "signalsToken": {
         "type": "http",
         "scheme": "bearer",
-        "description": "SIGNALS_TOKEN; accepted only on POST /api/signals"
+        "description": "A connected tool's token (starts with hcs_) or the SIGNALS_TOKEN secret; accepted only on POST /api/signals"
       }
     },
     "responses": {
