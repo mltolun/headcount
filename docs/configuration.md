@@ -123,21 +123,11 @@ curl https://<your-worker>.<your-subdomain>.workers.dev/api/health
 
 Then open `<your address>/#setup=<your SETUP_CODE>`, create your passcode, and go to **Settings** to rename the workspace, choose a timezone, and (optionally) switch providers.
 
-### What the migrations do
+### The database
 
-| Migration | Contents |
-| --- | --- |
-| `0001_init.sql` | Tables `settings`, `departments`, `agents`, `runs`, `approvals`, `evaluations`, `artifacts`, `signals`, `audit_log` with constraints and indexes |
-| `0002_seed_org.sql` | Five departments with default autonomy, 20 agents with instructions, schedules, event listeners, and tools; default settings (`Fieldnote`, `Alex`, simulation, UTC, budget 25) |
-| `0004_run_recovery.sql` | Attempt and dispatch tracking on `runs`; closes runs an earlier version left waiting without an approval |
-| `0005_operations.sql` | Cancelled runs, signal idempotency, action delivery, login attempts; a blank default workspace; replaces the retired default model |
-| `0006_currency.sql` | A currency for requested amounts |
-| `0007_reference_notes.sql` | Reference notes per department; no default schedule for jobs without data, on new installations |
-| `0008_owner_auth.sql` | The hash of the passcode created in the browser |
-| `0009_connect.sql` | Connected tools and the hashes of their tokens |
-| `0010_plain_job_descriptions.sql` | Agent descriptions that say what each agent can do: it drafts, and cannot send or browse |
+`migrations/0001_init.sql` creates everything: the tables, five departments, twenty agents, and the default settings (`My Company`, simulation, UTC, a budget of 25). Wrangler records which files have run in the `d1_migrations` table and runs each only once.
 
-Migrations run once and are tracked in D1's `d1_migrations` table. To add schema changes, create the next numbered file, such as `migrations/0011_<name>.sql`. There is no `0003`. Do not edit migrations already applied to a database.
+Until the first release, changes are made in that file, so an existing database does not pick them up: recreate it, or apply the change by hand. From the first release, changes arrive as new numbered files, and `npm run db:migrate:remote` applies them ([rules](../CONTRIBUTING.md#changing-the-schema-or-seed-data)).
 
 New installs start blank. The demo history in `seeds/demo.sql` is optional: load it with `npm run demo:local` or `npm run demo:remote`, and remove it from **Settings**. Until you remove it, it counts toward trust scores.
 
@@ -525,7 +515,7 @@ To roll back the code, run `npx wrangler rollback`. Migrations only add to the d
 | `401` on every API call right after login | Visiting via `http://` on a non-localhost host (cookie is `Secure` on https only), or clock skew | Use `https://` in production; use `localhost`/`127.0.0.1` locally |
 | Runs stay `queued` | A retry is pending, or the queue consumer is not deployed or has a different name | Check `wrangler.jsonc` producer/consumer/DLQ names; check `wrangler tail`; on Cloudflare, ensure the queue exists |
 | "Failed to start the remote proxy session" | Started with the remote-only `AI` binding and no Cloudflare login | Use `npm run dev`, or run `npx wrangler login` before `npm run dev:ai` |
-| **Connect** shows an error after an upgrade | Migration `0009` has not run | `npm run db:migrate:remote` |
+| A page shows an error after an upgrade | The database is missing a change | `npm run db:migrate:remote`; before the first release, see [The database](#the-database) |
 | The console is empty | New installs start blank | Send a signal, run an agent, or load the demo with `npm run demo:local` |
 | A live run fails with a budget or daily limit message | The limit in Settings was reached | Raise it, or wait for the next day or month (UTC) |
 | A live run says the model was deprecated | The provider retired it | Choose a current model in Settings |

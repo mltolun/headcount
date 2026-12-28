@@ -20,5 +20,3 @@ First public version.
 - Approvals show the whole draft and input. Screens repeat less: one notes card on Organization, autonomy on Performance, one list of schedules and signals, and the activity log in Settings. A menu button on phones.
 - Agent descriptions say what each agent can do with what it is given.
 - A glossary, a documentation index, and `npm run screenshots`.
-
-If you deployed a copy before this release, run `npm run db:migrate:remote` (migrations `0009` and `0010`) before deploying.

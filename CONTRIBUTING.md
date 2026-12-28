@@ -49,7 +49,7 @@ CI runs the same checks, follows the README quick start without Cloudflare crede
 | `src/client/pages/` | One file per top-level screen. The Connect page's cards are in `pages/connect/`. |
 | `src/client/components/` | Shared UI: drawers, org chart, autonomy dial, signals dialog, primitives. |
 | `src/client/styles/` | Stylesheets, imported in order by `styles.css`. Reuse existing tokens and patterns before adding new ones. |
-| `migrations/` | Numbered SQL migrations. Never edit one that has shipped; add a new one. |
+| `migrations/` | The database. Until the first release, one file, `0001_init.sql`. |
 | `seeds/` | Optional demo history. |
 | `docs/` | Guides (start at `docs/README.md`), glossary, OpenAPI description, and screenshots. |
 | `scripts/` | Setup, checks, and `screenshots.mjs`, which retakes the pictures in the docs. |
@@ -90,14 +90,16 @@ CI runs the same checks, follows the README quick start without Cloudflare crede
 
 ## Changing the schema or seed data
 
-- Add a new numbered migration under `migrations/` and apply it locally with `npm run db:migrate:local`.
-- Keep migrations idempotent where practical (`CREATE TABLE IF NOT EXISTS`, `INSERT OR IGNORE`).
-- The departments and agents live in SQL (`0002_seed_org.sql` and later migrations). What the code needs to know about each agent is in `src/shared/agents.ts`. Signal types live in `src/shared/catalog.ts`.
-- Do not bake absolute dates into demo data; seed timestamps relative to `strftime('now')` so the dashboard always looks alive after migration.
+**Until the first release,** edit `migrations/0001_init.sql` directly, so that a new installation is created in one step. Then run `npm run db:reset:local`, which erases your local data: a database that already ran the file does not run it again. A deployed copy has to be changed by hand, or recreated.
+
+**From the first release,** never edit a released file again, because people's databases cannot be recreated without losing their work. Add `0002_<name>.sql`, then `0003`, and so on, with at most one new file per release: keep editing it until that release is out.
+
+- The departments and agents live in the same SQL. What the code needs to know about each agent is in `src/shared/agents.ts`. Signal types live in `src/shared/catalog.ts`.
+- Do not bake absolute dates into demo data; seed timestamps relative to `strftime('now')` so the dashboard always looks alive.
 
 ## Adding or changing an agent
 
-1. Add a migration that inserts or updates the agent. Do not edit `0002`.
+1. Insert or update the agent in SQL, as described above.
 2. Add its gate mode and input hint to `src/shared/agents.ts`. Agents missing from that list are always held.
 3. Add or update the simulator in `src/worker/simulation/`, including whether and when it returns a `gate`. Keep it deterministic given the same input/run.
 4. Check live behavior: the prompt in `src/worker/llm.ts` reads the agent from the database, so no prompt edit is needed unless you introduce a new gate type or output shape.

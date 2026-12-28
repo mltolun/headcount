@@ -3,7 +3,7 @@
 ## Reviewing changes
 
 - Anything touching `gates.ts`, `auth.ts`, `delivery.ts`, or `llm.ts` needs a test for the unsafe case, not only the normal one.
-- Never edit a migration that has shipped.
+- Until the first release, change `migrations/0001_init.sql` directly. Afterwards, never edit a released file; add a new one ([rules](../CONTRIBUTING.md#changing-the-schema-or-seed-data)).
 - Check that docs, `openapi.json`, and the changelog match the change.
 
 ## Issues and reports
@@ -26,6 +26,6 @@ These are set on GitHub, not in the code:
 - [ ] Add a description and topics, such as `ai-agents`, `cloudflare-workers`, and `human-in-the-loop`.
 - [ ] Turn on **Settings → Security → Private vulnerability reporting**, which [SECURITY.md](../SECURITY.md) relies on.
 - [ ] Put a private contact on the maintainer profile, for [conduct reports](../CODE_OF_CONDUCT.md).
-- [ ] Publish the first release ([Releasing](../CONTRIBUTING.md#releasing)).
+- [ ] Publish the first release ([Releasing](../CONTRIBUTING.md#releasing)). From then on, `0001_init.sql` is frozen.
 - [ ] Check that the Security workflow's code scanning runs. It is skipped while the repository is private.
 
