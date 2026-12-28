@@ -88,7 +88,7 @@ Headcount is designed for **one owner** per deployment.
 - `.dev.vars`, `.env*`, `.wrangler/`, and build output are excluded from version control. Never commit real credentials; `.dev.vars.example` contains placeholders only.
 - The Worker does not log secrets, passcodes, session cookies, or API keys. Structured error messages from model providers are truncated and shown on the run, so avoid sending confidential data to providers whose retention policies do not meet your obligations.
 - Data lives in your D1 database and Cloudflare account. Back it up (`wrangler d1 export`), set a retention period in Settings, and remove demo data before using the app with real customer information.
-- When using Workers AI or an OpenAI-compatible provider, the inputs for a run (agent instructions, run input, and recent signals) are sent to that provider. Review their data policies before connecting real customer data.
+- When using Workers AI or an OpenAI-compatible provider, the inputs for a run (agent instructions, your company name, your company and department notes, the run's input, and recent signals) are sent to that provider. Review their data policies before connecting real customer data.
 
 ## Out of scope
 

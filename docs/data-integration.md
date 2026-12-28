@@ -68,7 +68,7 @@ Card charges into Finance are a good second feed. They are structured, and Expen
 
 - Ticket text goes to your model provider, and to any automation tool in between. Check that your terms with them and your customers allow it.
 - Set **Settings → Delete finished work after** to limit how long ticket text is kept.
-- Set the daily run limit and monthly budget. Each ticket starts two runs, First responder and Tagger.
+- Set **Settings → Live runs per day** and **Monthly budget**. Each ticket starts two runs, First responder and Tagger.
 - Keep **Approve every message to customers** on.
 
 ### How to judge it

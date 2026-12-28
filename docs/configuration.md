@@ -200,7 +200,7 @@ What an agent is given is described in [What agents know](data-integration.md#wh
 - When `next_run_at <= now`, the scheduler creates one run and advances `next_run_at` in a single transaction (`trigger = 'schedule'`, `trigger_ref = schedule:<agentId>:<window>`). If two ticks overlap, only one claims the window. If one agent fails, the others still run and its window is retried on the next tick.
 - The scheduler can be paused workspace-wide via **Settings → Scheduled runs** (`schedule_enabled`). Manual runs and signals still work.
 - `POST /api/scheduler/tick` (the **Start due agents now** button) runs the same logic on demand.
-- Editing an agent's schedule or timezone in the drawer recomputes its next run time; clearing the cron removes it from the scheduler. Cron expressions are standard 5-field (`minute hour day-of-month month day-of-week`); use Schedule → presets or write your own.
+- Editing an agent's schedule or timezone in the drawer recomputes its next run time; clearing the cron removes it from the scheduler. Cron expressions are standard 5-field (`minute hour day-of-month month day-of-week`); choose a preset in the agent's panel or write your own.
 
 Default schedules (UTC until you change an agent's timezone):
 
@@ -488,7 +488,7 @@ To upgrade:
 1. Read the [changelog](../CHANGELOG.md) for new settings or secrets.
 2. Back up: `npx wrangler d1 export headcount-db --remote --output backup.sql`, and note the current time.
 3. `git pull` and `npm install`.
-4. `npm run db:migrate:remote`, always before deploying.
+4. `npm run db:migrate:remote`, always before deploying. Before the first release this adds nothing; see [The database](#the-database).
 5. `npm run deploy`, then `npm run check:deploy -- <url>`.
 
 To roll back the code, run `npx wrangler rollback`. Migrations only add to the database, so the previous version normally works with the newer schema. To restore the data as well, use D1 Time Travel: `npx wrangler d1 time-travel restore headcount-db --timestamp=<time before the upgrade>`. This discards everything written since then.

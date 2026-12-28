@@ -12,7 +12,7 @@ First public version.
 - Trust scores and autonomy recommendations from your ratings.
 - Optional signed webhook for approved actions, and alerts to Slack, Discord, or another webhook.
 - Reference notes per department, CSV exports, data retention, and demo data.
-- A **Connect** page: a token per tool, a test button, the latest events, CSV import, and setup steps also shown on the dashboard.
+- A **Connect** page: a token per tool, a test button, the latest signals, CSV import, and setup steps also shown on the dashboard.
 - Company notes for all agents, and notes filled from text files.
 - Contact and payment details are hidden in text from connected tools, imports, and relays.
 - A Zendesk relay and an n8n workflow.

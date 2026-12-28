@@ -8,6 +8,7 @@ Headcount is an alpha for one owner. This page lists what it does not do, and wh
 - **No lookups.** Headcount cannot fetch a customer's or order's history, and agents read only the 8 newest signals, so an imported file is not a searchable history.
 - **Hiding personal details is by pattern.** Names and street addresses are not detected. See [what it covers](data-integration.md#hiding-personal-details).
 - **Agent tools are labels.** Names such as `refund.request` describe a role. No tool is called, and live models cannot browse, read your accounts, or fetch competitor pages. Agents know only what is listed in [company data](data-integration.md).
+- **Some default instructions ask for more than an agent can do.** For example, Pricing watcher is told to check competitor pages, which it cannot open. A live model may make up results to comply. Edit the instructions of the agents you use, and give them the facts to work from.
 - **Simulated work is fiction.** Simulators use the customer and amount in your input where they can, and prepared examples otherwise.
 
 ## Live models

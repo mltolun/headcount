@@ -22,7 +22,11 @@ No accounts or API keys are needed.
 ## Part 2: online
 
 1. Deploy with [Put it online](../README.md#put-it-online) in the README.
-2. Open your address, go to **Connect**, and create a tool. Copy the token; it is shown once.
+2. Open your address, go to **Connect**, and create a tool.
+
+   ![The Connect page](screenshots/connect.jpg)
+
+   Copy the token; it is shown once.
 3. Press **Send a test ticket** under the token.
 4. **Check:** it says the token works, and the ticket appears under **Latest signals** and on **Runs**. Reject its refund request.
 
@@ -38,7 +42,7 @@ In Windows PowerShell, set `$env:SIGNALS_TOKEN="your-token"` first.
 
 Simulation, the starting mode, ignores your facts and makes up example work. Before using real tickets:
 
-1. In **Settings**, choose a live model ([model providers](configuration.md#model-providers)), and set the monthly budget and daily limit.
+1. In **Settings**, choose a live model ([model providers](configuration.md#model-providers)), and set **Monthly budget** and **Live runs per day**.
 2. On **Organization**, under **Notes for your agents**, open **Reference notes** next to Support, and paste your refund policy and most common help articles. Press **Save notes**.
 3. **Check:** send the test ticket again. The drafted reply should follow your policy. If it does not, improve the notes.
 
