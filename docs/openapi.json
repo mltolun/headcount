@@ -1,0 +1,3244 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Headcount API",
+    "version": "0.2.0",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    },
+    "description": "Response shapes are the TypeScript types in src/shared/types.ts. State-changing browser requests must come from the same origin."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8787"
+    }
+  ],
+  "security": [
+    {
+      "session": []
+    }
+  ],
+  "paths": {
+    "/api/health": {
+      "get": {
+        "summary": "Health check",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "db": {
+                      "type": "boolean"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "auth_configured": {
+                      "type": "boolean"
+                    },
+                    "time": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "db",
+                    "version",
+                    "auth_configured",
+                    "time"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/auth/me": {
+      "get": {
+        "summary": "Whether the caller is signed in, and whether setup is finished",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "authenticated": {
+                      "type": "boolean"
+                    },
+                    "needs_setup": {
+                      "type": "boolean"
+                    },
+                    "missing": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "needs_passcode": {
+                      "type": "boolean"
+                    },
+                    "can_create": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "authenticated",
+                    "needs_setup"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "summary": "Sign in and receive the session cookie",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/auth/setup": {
+      "post": {
+        "summary": "Create the passcode on a new install, using the one-time setup code, and sign in",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 12
+                  }
+                },
+                "required": [
+                  "code",
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Passcode too short"
+          },
+          "401": {
+            "description": "Wrong setup code"
+          },
+          "409": {
+            "description": "A passcode already exists"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "summary": "Clear the session cookie",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/overview": {
+      "get": {
+        "summary": "Dashboard data",
+        "parameters": [
+          {
+            "name": "window",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90,
+              "default": 7
+            },
+            "description": "Days to include"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverviewResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/org": {
+      "get": {
+        "summary": "Departments with their agents",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/departments/{id}": {
+      "patch": {
+        "summary": "Change autonomy or reference notes",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "autonomy": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "notes": {
+                    "type": "string",
+                    "maxLength": 8000
+                  }
+                },
+                "minProperties": 1
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "department": {
+                      "$ref": "#/components/schemas/Department"
+                    }
+                  },
+                  "required": [
+                    "department"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/agents/{id}": {
+      "patch": {
+        "summary": "Update an agent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "instructions": {
+                    "type": "string",
+                    "maxLength": 6000
+                  },
+                  "schedule_cron": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Five-field cron, or null for no schedule"
+                  },
+                  "schedule_tz": {
+                    "type": "string",
+                    "description": "IANA timezone"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "event_types": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "ticket.created",
+                        "question.received",
+                        "lead.added",
+                        "charge.created"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "agent": {
+                      "$ref": "#/components/schemas/Agent"
+                    }
+                  },
+                  "required": [
+                    "agent"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/agents/{id}/run": {
+      "post": {
+        "summary": "Start a run",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "run": {
+                      "$ref": "#/components/schemas/Run"
+                    }
+                  },
+                  "required": [
+                    "run"
+                  ],
+                  "additionalProperties": false,
+                  "description": "What a run request returns: the stored run."
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/runs": {
+      "get": {
+        "summary": "List runs, newest first",
+        "parameters": [
+          {
+            "name": "department",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "agent",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "running",
+                "waiting_approval",
+                "completed",
+                "rejected",
+                "failed",
+                "cancelled"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "description": "Search id, agent, summary, and input"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/runs/{id}": {
+      "get": {
+        "summary": "One run with its artifacts, approval, and evaluation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "run": {
+                      "$ref": "#/components/schemas/Run"
+                    }
+                  },
+                  "required": [
+                    "run"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/runs/{id}/evaluate": {
+      "post": {
+        "summary": "Rate a run",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "score": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  },
+                  "verdict": {
+                    "type": "string",
+                    "enum": [
+                      "good",
+                      "needs_work",
+                      "bad"
+                    ]
+                  },
+                  "note": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "score",
+                  "verdict"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "evaluation": {
+                      "$ref": "#/components/schemas/Evaluation"
+                    }
+                  },
+                  "required": [
+                    "evaluation"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/runs/{id}/rerun": {
+      "post": {
+        "summary": "Run again with the same input",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "run": {
+                      "$ref": "#/components/schemas/Run"
+                    }
+                  },
+                  "required": [
+                    "run"
+                  ],
+                  "additionalProperties": false,
+                  "description": "What a run request returns: the stored run."
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/runs/{id}/cancel": {
+      "post": {
+        "summary": "Cancel a queued or running run",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "run": {
+                      "$ref": "#/components/schemas/Run"
+                    }
+                  },
+                  "required": [
+                    "run"
+                  ],
+                  "additionalProperties": false,
+                  "description": "What a run request returns: the stored run."
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/approvals": {
+      "get": {
+        "summary": "List approvals. Pending ones include their artifacts",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "decided",
+                "all"
+              ],
+              "default": "pending"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/decide": {
+      "post": {
+        "summary": "Approve or reject",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "approved",
+                      "rejected"
+                    ]
+                  },
+                  "note": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "decision"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "approvalId": {
+                      "type": "string"
+                    },
+                    "runId": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "delivery": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/DeliveryStatus"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Null when no action webhook applied to this approval."
+                    },
+                    "approval": {
+                      "$ref": "#/components/schemas/Approval"
+                    }
+                  },
+                  "required": [
+                    "approvalId",
+                    "runId",
+                    "status",
+                    "delivery",
+                    "approval"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/redeliver": {
+      "post": {
+        "summary": "Retry a failed action webhook delivery",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "approval": {
+                      "$ref": "#/components/schemas/Approval"
+                    }
+                  },
+                  "required": [
+                    "approval"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/demo": {
+      "delete": {
+        "summary": "Remove the demo data",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/schedule": {
+      "get": {
+        "summary": "Schedules, event rules, and upcoming runs",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/scheduler/tick": {
+      "post": {
+        "summary": "Run the scheduler now",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "initialized": {
+                      "type": "number"
+                    },
+                    "due": {
+                      "type": "number"
+                    },
+                    "recovered": {
+                      "type": "number"
+                    },
+                    "errors": {
+                      "type": "number"
+                    },
+                    "runIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "skipped": {
+                      "type": "boolean"
+                    },
+                    "server_time": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "initialized",
+                    "due",
+                    "recovered",
+                    "errors",
+                    "runIds",
+                    "server_time"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/performance": {
+      "get": {
+        "summary": "Metrics, recommendations, and trends",
+        "parameters": [
+          {
+            "name": "window",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90,
+              "default": 30
+            },
+            "description": "Days to include"
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30,
+              "default": 14
+            },
+            "description": "Days in the trend"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerformanceResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/settings": {
+      "get": {
+        "summary": "Settings, integration status, and usage",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "summary": "Update settings",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "org_name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "owner_name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                  },
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "simulation",
+                      "workers_ai",
+                      "openai_compatible"
+                    ]
+                  },
+                  "model": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "base_url": {
+                    "type": "string",
+                    "maxLength": 300,
+                    "description": "https only; hosts other than api.openai.com must be listed in LLM_ALLOWED_HOSTS"
+                  },
+                  "timezone": {
+                    "type": "string",
+                    "description": "IANA timezone"
+                  },
+                  "schedule_enabled": {
+                    "type": "boolean"
+                  },
+                  "monthly_budget_usd": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "daily_run_limit": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "price_in_usd": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1000
+                  },
+                  "price_out_usd": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1000
+                  },
+                  "strict_gates": {
+                    "type": "boolean"
+                  },
+                  "retention_days": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3650,
+                    "description": "0 keeps everything; otherwise at least 35"
+                  },
+                  "max_amount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000000,
+                    "description": "Largest amount, in whole currency units, an agent may put on a request"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/signals": {
+      "post": {
+        "summary": "Report an event and wake the agents that listen for it",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "description": "The sender's own id for this event. Repeats return the first result."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "ticket.created",
+                      "question.received",
+                      "lead.added",
+                      "charge.created"
+                    ]
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "Cut to 240 characters"
+                  },
+                  "body": {
+                    "type": "string",
+                    "description": "Cut to 4,000 characters"
+                  },
+                  "subject": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Cut to 160 characters"
+                  },
+                  "source": {
+                    "type": "string",
+                    "description": "Cut to 40 characters"
+                  },
+                  "payload": {
+                    "type": "object",
+                    "description": "Up to 16,000 characters as JSON"
+                  }
+                },
+                "required": [
+                  "type",
+                  "title"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "This event was already received",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "signal_id": {
+                      "type": "string"
+                    },
+                    "run_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "duplicate": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "signal_id",
+                    "run_ids",
+                    "duplicate"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted; runs were created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "signal_id": {
+                      "type": "string"
+                    },
+                    "run_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "duplicate": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "signal_id",
+                    "run_ids",
+                    "duplicate"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "signalsToken": []
+          }
+        ]
+      }
+    },
+    "/api/export/runs.csv": {
+      "get": {
+        "summary": "Export up to 5,000 runs",
+        "parameters": [
+          {
+            "name": "window",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 365
+            },
+            "description": "Days to include; 0 or absent exports all time"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/export/evaluations.csv": {
+      "get": {
+        "summary": "Export up to 5,000 evaluations",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "hc_session"
+      },
+      "signalsToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "SIGNALS_TOKEN; accepted only on POST /api/signals"
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "Error",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "error": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "error"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "OverviewResponse": {
+        "type": "object",
+        "properties": {
+          "org": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "owner": {
+                "type": "string"
+              },
+              "provider": {
+                "$ref": "#/components/schemas/Provider"
+              },
+              "model": {
+                "type": "string"
+              },
+              "schedule_enabled": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "owner",
+              "provider",
+              "model",
+              "schedule_enabled"
+            ],
+            "additionalProperties": false
+          },
+          "window_days": {
+            "type": "number"
+          },
+          "kpis": {
+            "$ref": "#/components/schemas/Metrics"
+          },
+          "departments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Department"
+            }
+          },
+          "pending_approvals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Approval"
+            }
+          },
+          "recent_runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Run"
+            }
+          },
+          "upcoming": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UpcomingRun"
+            }
+          },
+          "activity": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditEntry"
+            }
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "demo_mode": {
+                "type": "boolean"
+              },
+              "simulation": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "demo_mode",
+              "simulation"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "org",
+          "window_days",
+          "kpis",
+          "departments",
+          "pending_approvals",
+          "recent_runs",
+          "upcoming",
+          "activity",
+          "meta"
+        ],
+        "additionalProperties": false
+      },
+      "Provider": {
+        "type": "string",
+        "enum": [
+          "simulation",
+          "workers_ai",
+          "openai_compatible"
+        ]
+      },
+      "Metrics": {
+        "type": "object",
+        "properties": {
+          "runs": {
+            "type": "number"
+          },
+          "completed": {
+            "type": "number"
+          },
+          "failed": {
+            "type": "number"
+          },
+          "rejected": {
+            "type": "number"
+          },
+          "cancelled": {
+            "type": "number"
+          },
+          "waiting": {
+            "type": "number"
+          },
+          "active": {
+            "type": "number"
+          },
+          "success_rate": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "approval_rate": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "approvals_decided": {
+            "type": "number"
+          },
+          "approvals_approved": {
+            "type": "number"
+          },
+          "approvals_pending": {
+            "type": "number"
+          },
+          "gated_runs": {
+            "type": "number"
+          },
+          "spot_checks": {
+            "type": "number"
+          },
+          "straight_through_rate": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "avg_quality": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "evaluations": {
+            "type": "number"
+          },
+          "avg_latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "cost_usd": {
+            "type": "number"
+          },
+          "tokens": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "runs",
+          "completed",
+          "failed",
+          "rejected",
+          "cancelled",
+          "waiting",
+          "active",
+          "success_rate",
+          "approval_rate",
+          "approvals_decided",
+          "approvals_approved",
+          "approvals_pending",
+          "gated_runs",
+          "spot_checks",
+          "straight_through_rate",
+          "avg_quality",
+          "evaluations",
+          "avg_latency_ms",
+          "cost_usd",
+          "tokens"
+        ],
+        "additionalProperties": false
+      },
+      "Department": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tagline": {
+            "type": "string"
+          },
+          "approval_label": {
+            "type": "string"
+          },
+          "gate_action": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gate_description": {
+            "type": "string"
+          },
+          "autonomy": {
+            "type": "number"
+          },
+          "sort_order": {
+            "type": "number"
+          },
+          "notes": {
+            "type": "string",
+            "description": "Reference notes sent to this department's agents on live runs."
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/Metrics"
+          },
+          "pending_approvals": {
+            "type": "number"
+          },
+          "agent_count": {
+            "type": "number"
+          },
+          "enabled_agents": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "tagline",
+          "approval_label",
+          "gate_action",
+          "gate_description",
+          "autonomy",
+          "sort_order",
+          "notes"
+        ],
+        "additionalProperties": false
+      },
+      "Approval": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "department_id": {
+            "type": "string"
+          },
+          "agent_id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ApprovalKind"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "action_type": {
+            "type": "string"
+          },
+          "amount_cents": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApprovalStatus"
+          },
+          "decision_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decided_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "delivery_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeliveryStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when no action webhook applied to this approval."
+          },
+          "delivery_attempts": {
+            "type": "number"
+          },
+          "delivery_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "run_summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "run_created_at": {
+            "type": "string"
+          },
+          "run_status": {
+            "$ref": "#/components/schemas/RunStatus"
+          },
+          "run_input": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "artifacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Artifact"
+            },
+            "description": "The work to be approved. Sent with pending approvals in the list."
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "agent_job": {
+            "type": "string"
+          },
+          "department_name": {
+            "type": "string"
+          },
+          "approval_label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "run_id",
+          "department_id",
+          "agent_id",
+          "kind",
+          "title",
+          "description",
+          "action_type",
+          "amount_cents",
+          "currency",
+          "status",
+          "decision_note",
+          "decided_by",
+          "created_at",
+          "decided_at",
+          "delivery_status",
+          "delivery_attempts",
+          "delivery_error"
+        ],
+        "additionalProperties": false
+      },
+      "ApprovalKind": {
+        "type": "string",
+        "enum": [
+          "gate",
+          "spot_check"
+        ]
+      },
+      "ApprovalStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "approved",
+          "rejected"
+        ]
+      },
+      "DeliveryStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "delivered",
+          "failed"
+        ]
+      },
+      "RunStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "running",
+          "waiting_approval",
+          "completed",
+          "rejected",
+          "failed",
+          "cancelled"
+        ]
+      },
+      "Artifact": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "agent_id": {
+            "type": "string"
+          },
+          "department_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "meta": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "created_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "run_id",
+          "agent_id",
+          "department_id",
+          "kind",
+          "title",
+          "body",
+          "meta",
+          "created_at"
+        ],
+        "additionalProperties": false
+      },
+      "Run": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "agent_id": {
+            "type": "string"
+          },
+          "department_id": {
+            "type": "string"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/RunTrigger"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatus"
+          },
+          "input": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "output": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gated_action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GatedAction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tokens_in": {
+            "type": "number"
+          },
+          "tokens_out": {
+            "type": "number"
+          },
+          "cost_usd": {
+            "type": "number"
+          },
+          "latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scheduled_for": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "trigger_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "evaluation_score": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Verdict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "agent_job": {
+            "type": "string"
+          },
+          "department_name": {
+            "type": "string"
+          },
+          "artifacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Artifact"
+            }
+          },
+          "approval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Approval"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evaluation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Evaluation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "agent_id",
+          "department_id",
+          "trigger",
+          "status",
+          "input",
+          "summary",
+          "output",
+          "gated_action",
+          "tokens_in",
+          "tokens_out",
+          "cost_usd",
+          "latency_ms",
+          "provider",
+          "model",
+          "scheduled_for",
+          "trigger_ref",
+          "evaluation_score",
+          "verdict",
+          "error",
+          "created_at",
+          "started_at",
+          "finished_at"
+        ],
+        "additionalProperties": false
+      },
+      "RunTrigger": {
+        "type": "string",
+        "enum": [
+          "manual",
+          "schedule",
+          "event",
+          "seed"
+        ]
+      },
+      "GatedAction": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "amount_cents": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISO 4217 code, or null when it cannot be known."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "agent",
+              "policy"
+            ],
+            "description": "'agent' when the agent made a typed request, 'policy' when the Worker held the run on its own."
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "description"
+        ],
+        "additionalProperties": false
+      },
+      "Verdict": {
+        "type": "string",
+        "enum": [
+          "good",
+          "needs_work",
+          "bad"
+        ]
+      },
+      "Evaluation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "department_id": {
+            "type": "string"
+          },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Verdict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "decision",
+              "seed"
+            ]
+          },
+          "created_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "run_id",
+          "department_id",
+          "score",
+          "verdict",
+          "note",
+          "source",
+          "created_by",
+          "created_at"
+        ],
+        "additionalProperties": false
+      },
+      "UpcomingRun": {
+        "type": "object",
+        "properties": {
+          "agent_id": {
+            "type": "string"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "department_id": {
+            "type": "string"
+          },
+          "department_name": {
+            "type": "string"
+          },
+          "job": {
+            "type": "string"
+          },
+          "schedule_cron": {
+            "type": "string"
+          },
+          "next_run_at": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "agent_id",
+          "agent_name",
+          "department_id",
+          "department_name",
+          "job",
+          "schedule_cron",
+          "next_run_at",
+          "enabled"
+        ],
+        "additionalProperties": false
+      },
+      "AuditEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "actor": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "entity_type": {
+            "type": "string"
+          },
+          "entity_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "actor",
+          "action",
+          "entity_type",
+          "entity_id",
+          "detail",
+          "created_at"
+        ],
+        "additionalProperties": false
+      },
+      "OrgResponse": {
+        "type": "object",
+        "properties": {
+          "departments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "agents": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Agent"
+                  }
+                },
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "tagline": {
+                  "type": "string"
+                },
+                "approval_label": {
+                  "type": "string"
+                },
+                "gate_action": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "gate_description": {
+                  "type": "string"
+                },
+                "autonomy": {
+                  "type": "number"
+                },
+                "sort_order": {
+                  "type": "number"
+                },
+                "notes": {
+                  "type": "string",
+                  "description": "Reference notes sent to this department's agents on live runs."
+                },
+                "metrics": {
+                  "$ref": "#/components/schemas/Metrics"
+                },
+                "pending_approvals": {
+                  "type": "number"
+                },
+                "agent_count": {
+                  "type": "number"
+                },
+                "enabled_agents": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "agents",
+                "approval_label",
+                "autonomy",
+                "gate_action",
+                "gate_description",
+                "id",
+                "name",
+                "notes",
+                "sort_order",
+                "tagline"
+              ]
+            }
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "agents": {
+                "type": "number"
+              },
+              "enabled": {
+                "type": "number"
+              },
+              "approvals": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "agents",
+              "enabled",
+              "approvals"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "departments",
+          "totals"
+        ],
+        "additionalProperties": false
+      },
+      "Agent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "department_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "job": {
+            "type": "string"
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "schedule_cron": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "schedule_tz": {
+            "type": "string"
+          },
+          "event_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "next_run_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_run_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sort_order": {
+            "type": "number"
+          },
+          "next_run_at_effective": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Human-readable next occurrence, computed at read time."
+          },
+          "schedule_label": {
+            "type": "string",
+            "description": "Human-readable cron description, computed at read time."
+          },
+          "pending_approvals": {
+            "type": "number"
+          },
+          "runs_7d": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "department_id",
+          "name",
+          "job",
+          "instructions",
+          "schedule_cron",
+          "schedule_tz",
+          "event_types",
+          "tools",
+          "enabled",
+          "next_run_at",
+          "last_run_at",
+          "sort_order"
+        ],
+        "additionalProperties": false
+      },
+      "RunListResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Run"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "offset": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "additionalProperties": false
+      },
+      "ApprovalListResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Approval"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "offset": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "additionalProperties": false
+      },
+      "SettingsResponse": {
+        "type": "object",
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/Settings"
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "api_key_configured": {
+                "type": "boolean"
+              },
+              "ai_binding": {
+                "type": "boolean"
+              },
+              "queue_binding": {
+                "type": "boolean"
+              },
+              "schedule_cron": {
+                "type": "string"
+              },
+              "app_version": {
+                "type": "string"
+              },
+              "demo_mode": {
+                "type": "boolean"
+              },
+              "month_spend_usd": {
+                "type": "number",
+                "description": "Tracked provider spend since the first of the current month (UTC)."
+              },
+              "live_calls_today": {
+                "type": "number",
+                "description": "Live model calls since midnight UTC."
+              },
+              "action_webhook": {
+                "type": "boolean"
+              },
+              "alerts": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "api_key_configured",
+              "ai_binding",
+              "queue_binding",
+              "schedule_cron",
+              "app_version",
+              "demo_mode",
+              "month_spend_usd",
+              "live_calls_today",
+              "action_webhook",
+              "alerts"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "settings",
+          "meta"
+        ],
+        "additionalProperties": false
+      },
+      "Settings": {
+        "type": "object",
+        "properties": {
+          "org_name": {
+            "type": "string"
+          },
+          "owner_name": {
+            "type": "string"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          },
+          "model": {
+            "type": "string"
+          },
+          "base_url": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "schedule_enabled": {
+            "type": "boolean"
+          },
+          "monthly_budget_usd": {
+            "type": "number",
+            "description": "Live runs stop once this month's estimated spend reaches it."
+          },
+          "daily_run_limit": {
+            "type": "number",
+            "description": "Live model calls allowed per UTC day."
+          },
+          "price_in_usd": {
+            "type": "number",
+            "description": "USD per million tokens, used to estimate spend."
+          },
+          "price_out_usd": {
+            "type": "number"
+          },
+          "strict_gates": {
+            "type": "boolean",
+            "description": "Hold every live run of agents that write to customers."
+          },
+          "max_amount": {
+            "type": "number",
+            "description": "Largest amount, in whole currency units, an agent may put on a request."
+          },
+          "retention_days": {
+            "type": "number",
+            "description": "Finished runs, signals, and audit entries older than this are deleted. 0 keeps everything."
+          }
+        },
+        "required": [
+          "org_name",
+          "owner_name",
+          "provider",
+          "model",
+          "base_url",
+          "timezone",
+          "schedule_enabled",
+          "monthly_budget_usd",
+          "daily_run_limit",
+          "price_in_usd",
+          "price_out_usd",
+          "strict_gates",
+          "max_amount",
+          "retention_days"
+        ],
+        "additionalProperties": false
+      },
+      "ScheduleResponse": {
+        "type": "object",
+        "properties": {
+          "server_time": {
+            "type": "string"
+          },
+          "cadence_minutes": {
+            "type": "number"
+          },
+          "schedules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "department_name": {
+                  "type": "string"
+                },
+                "human_schedule": {
+                  "type": "string"
+                },
+                "next_run_at_effective": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Human-readable next occurrence, computed at read time."
+                },
+                "id": {
+                  "type": "string"
+                },
+                "department_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "job": {
+                  "type": "string"
+                },
+                "instructions": {
+                  "type": "string"
+                },
+                "schedule_cron": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "schedule_tz": {
+                  "type": "string"
+                },
+                "event_types": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "next_run_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "last_run_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "sort_order": {
+                  "type": "number"
+                },
+                "schedule_label": {
+                  "type": "string",
+                  "description": "Human-readable cron description, computed at read time."
+                },
+                "pending_approvals": {
+                  "type": "number"
+                },
+                "runs_7d": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "department_id",
+                "department_name",
+                "enabled",
+                "event_types",
+                "human_schedule",
+                "id",
+                "instructions",
+                "job",
+                "last_run_at",
+                "name",
+                "next_run_at",
+                "next_run_at_effective",
+                "schedule_cron",
+                "schedule_tz",
+                "sort_order",
+                "tools"
+              ]
+            }
+          },
+          "event_rules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "department_name": {
+                  "type": "string"
+                },
+                "human_schedule": {
+                  "type": "string"
+                },
+                "next_run_at_effective": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Human-readable next occurrence, computed at read time."
+                },
+                "id": {
+                  "type": "string"
+                },
+                "department_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "job": {
+                  "type": "string"
+                },
+                "instructions": {
+                  "type": "string"
+                },
+                "schedule_cron": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "schedule_tz": {
+                  "type": "string"
+                },
+                "event_types": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "next_run_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "last_run_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "sort_order": {
+                  "type": "number"
+                },
+                "schedule_label": {
+                  "type": "string",
+                  "description": "Human-readable cron description, computed at read time."
+                },
+                "pending_approvals": {
+                  "type": "number"
+                },
+                "runs_7d": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "department_id",
+                "department_name",
+                "enabled",
+                "event_types",
+                "human_schedule",
+                "id",
+                "instructions",
+                "job",
+                "last_run_at",
+                "name",
+                "next_run_at",
+                "next_run_at_effective",
+                "schedule_cron",
+                "schedule_tz",
+                "sort_order",
+                "tools"
+              ]
+            }
+          },
+          "upcoming": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UpcomingRun"
+            }
+          }
+        },
+        "required": [
+          "server_time",
+          "cadence_minutes",
+          "schedules",
+          "event_rules",
+          "upcoming"
+        ],
+        "additionalProperties": false
+      },
+      "PerformanceResponse": {
+        "type": "object",
+        "properties": {
+          "window_days": {
+            "type": "number"
+          },
+          "generated_at": {
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/Metrics"
+          },
+          "departments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "metrics": {
+                  "$ref": "#/components/schemas/Metrics"
+                },
+                "recommendation": {
+                  "$ref": "#/components/schemas/Recommendation"
+                },
+                "trend": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DayPoint"
+                  }
+                },
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "tagline": {
+                  "type": "string"
+                },
+                "approval_label": {
+                  "type": "string"
+                },
+                "gate_action": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "gate_description": {
+                  "type": "string"
+                },
+                "autonomy": {
+                  "type": "number"
+                },
+                "sort_order": {
+                  "type": "number"
+                },
+                "notes": {
+                  "type": "string",
+                  "description": "Reference notes sent to this department's agents on live runs."
+                },
+                "pending_approvals": {
+                  "type": "number"
+                },
+                "agent_count": {
+                  "type": "number"
+                },
+                "enabled_agents": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "approval_label",
+                "autonomy",
+                "gate_action",
+                "gate_description",
+                "id",
+                "metrics",
+                "name",
+                "notes",
+                "recommendation",
+                "sort_order",
+                "tagline",
+                "trend"
+              ]
+            }
+          },
+          "trend": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DayPoint"
+            }
+          }
+        },
+        "required": [
+          "window_days",
+          "generated_at",
+          "totals",
+          "departments",
+          "trend"
+        ],
+        "additionalProperties": false
+      },
+      "Recommendation": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/TrustAction"
+          },
+          "title": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "delta": {
+            "type": "number"
+          },
+          "current_autonomy": {
+            "type": "number"
+          },
+          "suggested_autonomy": {
+            "type": "number"
+          },
+          "trust_score": {
+            "type": "number"
+          },
+          "sample_size": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "action",
+          "title",
+          "detail",
+          "delta",
+          "current_autonomy",
+          "suggested_autonomy",
+          "trust_score",
+          "sample_size"
+        ],
+        "additionalProperties": false
+      },
+      "TrustAction": {
+        "type": "string",
+        "enum": [
+          "loosen",
+          "tighten",
+          "hold",
+          "observe"
+        ]
+      },
+      "DayPoint": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "runs": {
+            "type": "number"
+          },
+          "completed": {
+            "type": "number"
+          },
+          "failed": {
+            "type": "number"
+          },
+          "rejected": {
+            "type": "number"
+          },
+          "approvals": {
+            "type": "number"
+          },
+          "avg_quality": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "date",
+          "runs",
+          "completed",
+          "failed",
+          "rejected",
+          "approvals",
+          "avg_quality"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

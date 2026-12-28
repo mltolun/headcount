@@ -1,0 +1,8 @@
+dist/
+.wrangler/
+coverage/
+playwright-report/
+test-results/
+package-lock.json
+docs/openapi.json
+*.md

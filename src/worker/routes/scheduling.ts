@@ -1,0 +1,63 @@
+import type { ScheduleResponse } from '@shared/types';
+import { ingestSignal, runScheduler } from '../engine';
+import { body, router } from '../http';
+import { listUpcoming } from '../insights';
+import { ApiError, nowIso } from '../lib';
+import { listAgentsWithDepartment } from '../repo';
+
+export const schedulingRoutes = router();
+
+schedulingRoutes.get('/api/schedule', async (c) => {
+  const all = (await listAgentsWithDepartment(c.env)).map((a) => ({
+    ...a,
+    human_schedule: a.schedule_label || '',
+    next_run_at_effective: a.next_run_at_effective ?? null,
+  }));
+  const response: ScheduleResponse = {
+    server_time: nowIso(),
+    cadence_minutes: 1,
+    schedules: all.filter((a) => Boolean(a.schedule_cron)),
+    event_rules: all.filter((a) => a.event_types.length > 0),
+    upcoming: await listUpcoming(c.env, 12),
+  };
+  return c.json(response);
+});
+
+schedulingRoutes.post('/api/scheduler/tick', async (c) => {
+  const result = await runScheduler(c.env, new Date());
+  return c.json({ ...result, server_time: nowIso() });
+});
+
+schedulingRoutes.post('/api/signals', async (c) => {
+  const data = await body<{
+    type?: unknown;
+    title?: unknown;
+    body?: unknown;
+    subject?: unknown;
+    source?: unknown;
+    payload?: unknown;
+  }>(c);
+  if (typeof data.type !== 'string' || typeof data.title !== 'string')
+    throw new ApiError(400, 'type and title are required.');
+  if (data.body !== undefined && typeof data.body !== 'string') throw new ApiError(400, 'body must be text.');
+  if (data.subject !== undefined && data.subject !== null && typeof data.subject !== 'string')
+    throw new ApiError(400, 'subject must be text.');
+  if (
+    data.payload !== undefined &&
+    (typeof data.payload !== 'object' || data.payload === null || Array.isArray(data.payload))
+  )
+    throw new ApiError(400, 'payload must be an object.');
+  const result = await ingestSignal(c.env, {
+    type: data.type,
+    title: data.title,
+    body: typeof data.body === 'string' ? data.body : '',
+    subject: typeof data.subject === 'string' ? data.subject : null,
+    source: typeof data.source === 'string' ? data.source : 'api',
+    payload: (data.payload as Record<string, unknown>) || {},
+    idempotencyKey: c.req.header('idempotency-key'),
+  });
+  return c.json(
+    { signal_id: result.signalId, run_ids: result.runIds, duplicate: result.duplicate },
+    result.duplicate ? 200 : 202,
+  );
+});

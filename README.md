@@ -1,0 +1,151 @@
+# Headcount
+
+Run a small company with AI agents, and approve anything risky yourself.
+
+Headcount gives you 20 agents in five departments. They draft support replies, posts, sales emails, research, and invoices. Before any refund, post, offer, or payment, they stop and ask you. You rate their work, and the ratings help you decide how closely to check each department.
+
+It runs in your own Cloudflare account. You can try it on your computer first, with example work and no accounts or API keys.
+
+![The dashboard, with four requests waiting for approval](docs/screenshots/dashboard.jpg)
+
+> **This is an alpha, and it does not act for you.** Approving a refund records your decision. You make the refund yourself, or connect your own system with a [webhook](docs/configuration.md#action-webhook). See [what is not implemented](docs/not-implemented.md).
+
+## Try it
+
+This runs on your own computer. You need no Cloudflare account and no API key.
+
+**You need** [Node.js](https://nodejs.org) 22.19 or newer (`node --version` shows yours). Headcount is developed and tested on Linux.
+
+**1. Get the code.** Clone or download this repository, then open a terminal in its folder.
+
+**2. Install and set up.** Run these one at a time:
+
+```bash
+npm install
+npm run init:local          # creates your secrets and prints a setup link
+npm run db:migrate:local    # creates the local database
+npm run demo:local          # optional: a week of example work
+```
+
+**3. Start it.**
+
+```bash
+npm run dev
+```
+
+**4. Create your passcode.** Open the link from step 2 and choose a passcode of at least 12 characters. It signs you in. Run `npm run init:local` again if you need the link.
+
+Forgot the passcode? Run `npm run passcode:reset -- --local`.
+
+Press `Ctrl+C` to stop. Next time, only `npm run dev` is needed.
+
+Then try this:
+
+1. Open **Organization** and select **First responder**.
+2. Type `Maya was charged $49 twice and wants a refund`, then press **Run now**.
+3. The agent drafts a reply and asks for a $49 refund. Approve or reject it.
+4. Rate the work from 1 to 5.
+
+![A run with a draft reply and a refund request](docs/screenshots/run-drawer.jpg)
+
+Other local commands:
+
+| Command | What it does |
+| --- | --- |
+| `npm run db:reset:local` | Starts again with an empty database |
+| `npm run demo:local` | Loads the example work, replacing an earlier copy |
+| `npm run signal:test` | Sends a test ticket, as an outside tool would |
+| `npm run dev:worker` and `npm run dev:web` | Reload on changes. Run both, then open port 5173 |
+
+Wrangler warns that `ai` and `secrets` are missing from `env.local`. Both are expected: leaving out `ai` avoids a Cloudflare login, and leaving out `secrets` loads everything in `.dev.vars`.
+
+## The agents
+
+| Department | Agents | Always needs your approval |
+| --- | --- | --- |
+| Support | First responder, Tagger, Doc writer, Failure analyst | Refunds and credits |
+| Content | Idea miner, Voice writer, Visual maker, Clip cutter | Anything that gets posted |
+| Sales | List builder, Account researcher, First-touch writer, Follow-up | New offers and prices |
+| Research | Pricing watcher, Review reader, Demand tracker, Monday brief | Nothing, because it only reads |
+| Finance | Invoice clerk, Expense sorter, SaaS auditor, Numbers writer | Anything that moves money |
+
+You can change each agent's instructions and schedule, pause it, or choose what starts it. Adding a new agent takes [a small code change](CONTRIBUTING.md#adding-or-changing-an-agent).
+
+## How it works
+
+**Agents start** when you press Run now, on a schedule, or when another tool reports an event such as a new support ticket.
+
+**Agents know only what you give them:** their instructions, your reference notes, the input, and recent signals of the types their job needs. They cannot open your helpdesk, CRM, accounts, or the web. See [company data](docs/data-integration.md).
+
+**Risky work waits.** The server decides what needs approval, so a model cannot skip it by not asking. With a real model, every message to a customer waits for you too, unless you turn that off.
+
+**Other work is spot-checked.** Each department has an autonomy setting. At 80%, about one ordinary run in five waits for you.
+
+**You rate the work.** Ratings and approvals make up a trust score. When a department does well, Headcount suggests checking it less. When it does badly, it suggests checking more. Nothing changes until you agree.
+
+![Autonomy and suggestions for each department](docs/screenshots/performance.jpg)
+
+## Use a real model
+
+Headcount starts with simulated work. In **Settings** you can switch to:
+
+- **Workers AI**, which is billed to your Cloudflare account. The default model is `@cf/openai/gpt-oss-120b`.
+- **Any OpenAI-compatible provider**, using your own API key. For a provider other than OpenAI, list its host in the `LLM_ALLOWED_HOSTS` Worker variable.
+
+A monthly budget and a daily limit stop live runs when you reach them. Spending is an estimate, so set a limit with your provider too. You can also get [alerts in Slack or Discord](docs/configuration.md#alerts).
+
+Models make mistakes. In our tests, two of them asked to refund $98 for a duplicate $49 charge. Headcount lists figures that were not in the original message, but always check before approving.
+
+## Put it online
+
+**You need** a Cloudflare account on a plan that includes D1 and Queues. A new account also needs a `workers.dev` subdomain, which you choose in the dashboard under **Workers & Pages**.
+
+**1. Install and sign in to Cloudflare.**
+
+```bash
+npm install
+npx wrangler login
+```
+
+**2. Deploy.**
+
+```bash
+npm run setup -- --dry-run    # optional: shows what it will do
+npm run setup
+```
+
+This creates the database and queues, sets the secrets, and deploys. **At the end it prints a link for creating your passcode.** Open it straight away, and don't share it.
+
+**3. Check it,** using that address:
+
+```bash
+npm run check:deploy -- https://headcount.<your-subdomain>.workers.dev
+```
+
+**4. Create your passcode** with that link, then open **Settings** and set your company name and timezone. It starts empty and in Simulation mode.
+
+Forgot the passcode? Run `npm run passcode:reset`, and open your address with the ending it prints.
+
+It is safe to run `npm run setup` again. The [configuration guide](docs/configuration.md) covers doing each step by hand, [updates and backups](docs/configuration.md#upgrading-and-rolling-back), and [troubleshooting](docs/configuration.md#troubleshooting). Read the [security checklist](SECURITY.md#hardening-checklist-before-going-live) before using real customer data.
+
+## Connect your tools
+
+A tool can start agents by reporting a new ticket, question, lead, or charge. **[Connect your first tool](docs/walkthrough.md)** takes you through it step by step, from a test on your computer to your helpdesk.
+
+## Documentation
+
+- [Connect your first tool](docs/walkthrough.md): step by step
+- [Configuration guide](docs/configuration.md): setup, schedules, signals, webhooks, trust scores, and troubleshooting
+- [Company data](docs/data-integration.md): what agents know, and how to connect your tools
+- [What is not implemented](docs/not-implemented.md): missing features and known limits
+- [Security](SECURITY.md): how access and approvals work, and how to report a problem
+- [API description](docs/openapi.json) (OpenAPI)
+- [Contributing](CONTRIBUTING.md): code layout, tests, and releases
+- [Roadmap](docs/roadmap.md) and [maintainer guide](docs/maintaining.md)
+- [Changelog](CHANGELOG.md)
+
+Built with TypeScript, [Hono](https://hono.dev), and React on Cloudflare Workers, D1, and Queues.
+
+## License
+
+[MIT](LICENSE)

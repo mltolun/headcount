@@ -1,0 +1,80 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "headcount",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "keep_vars": true,
+  "assets": {
+    "directory": "./dist/client",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"],
+  },
+  // No database_id: Wrangler finds headcount-db by name in your own account.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "headcount-db",
+      "migrations_dir": "migrations",
+    },
+  ],
+  "queues": {
+    "producers": [
+      {
+        "binding": "RUN_QUEUE",
+        "queue": "headcount-runs",
+      },
+    ],
+    "consumers": [
+      {
+        "queue": "headcount-runs",
+        // One run per invocation, so slow model calls do not add up past the consumer time limit.
+        "max_batch_size": 1,
+        "max_batch_timeout": 5,
+        "max_retries": 3,
+        "dead_letter_queue": "headcount-runs-dlq",
+      },
+    ],
+  },
+  "triggers": {
+    "crons": ["* * * * *"],
+  },
+  "ai": {
+    "binding": "AI",
+  },
+  "observability": {
+    "enabled": true,
+  },
+  "secrets": {
+    "required": ["SESSION_SECRET"],
+  },
+  // Used by `npm run dev`. The AI binding is always remote and needs a Cloudflare login,
+  // so local development leaves it out. Bindings are not inherited: keep these in sync.
+  // The local database_id is only a name for local storage; never replace it.
+  "env": {
+    "local": {
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "headcount-db",
+          "database_id": "headcount-local",
+          "migrations_dir": "migrations",
+        },
+      ],
+      "queues": {
+        "producers": [{ "binding": "RUN_QUEUE", "queue": "headcount-runs" }],
+        "consumers": [
+          {
+            "queue": "headcount-runs",
+            "max_batch_size": 1,
+            "max_batch_timeout": 5,
+            "max_retries": 3,
+            "dead_letter_queue": "headcount-runs-dlq",
+          },
+        ],
+      },
+    },
+  },
+}

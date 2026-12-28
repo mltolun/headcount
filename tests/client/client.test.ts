@@ -1,0 +1,95 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, api, post } from '../../src/client/api';
+import { Markdown } from '../../src/client/components/ui';
+import {
+  decisionMessage,
+  formatAmount,
+  formatRelative,
+  formatTokens,
+  formatUsd,
+  initials,
+  scheduleHint,
+  shortId,
+  type DecisionResponse,
+} from '../../src/client/utils';
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('formatting', () => {
+  it('shows money in its own currency', () => {
+    expect(formatAmount(4900, 'USD')).toBe('$49');
+    expect(formatAmount(4950, 'EUR')).toBe('€49.50');
+    expect(formatAmount(4900, null)).toBe('49 (currency not known)');
+    expect(formatAmount(null, 'USD')).toBe('');
+  });
+
+  it('formats the rest', () => {
+    const now = Date.parse('2026-01-02T00:00:00Z');
+    expect(formatRelative('2026-01-01T23:00:00Z', now)).toBe('1h ago');
+    expect(formatRelative('2026-01-02T00:05:00Z', now)).toBe('in 5m');
+    expect(formatRelative('nonsense', now)).toBe('—');
+    expect([formatUsd(0), formatUsd(0.001), formatUsd(2)]).toEqual(['$0', '$0.0010', '$2.00']);
+    expect(formatTokens(1500)).toBe('1.5k');
+    expect(initials('maya chen smith')).toBe('MC');
+    expect(shortId('run-0123456789')).toBe('01234567');
+    expect(scheduleHint('nobody')).toBe('Optional context for this run.');
+  });
+
+  it('says honestly what an approval did', () => {
+    const message = (status: string, delivery_status: string | null) =>
+      decisionMessage({ approval: { status, delivery_status } } as DecisionResponse);
+    expect(message('rejected', null)).toBe('Rejected.');
+    expect(message('approved', null)).toContain('does not carry out');
+    expect(message('approved', 'pending')).toContain('retried');
+    expect(message('approved', 'delivered')).toContain('sent to your action webhook');
+  });
+});
+
+describe('API client', () => {
+  const respond = (body: string, status = 200) => {
+    const fetchMock = vi.fn(async (_path: string, _init?: RequestInit) => new Response(body, { status }));
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  };
+
+  it('sends JSON and reads it back', async () => {
+    const fetchMock = respond('{"ok":true}');
+    expect(await post('/api/thing', { a: 1 })).toEqual({ ok: true });
+    const init = fetchMock.mock.calls[0]![1]!;
+    expect(init.body).toBe('{"a":1}');
+    expect((init.headers as Headers).get('content-type')).toBe('application/json');
+  });
+
+  it('turns failures into readable errors and reports an expired session', async () => {
+    const dispatchEvent = vi.fn();
+    vi.stubGlobal('window', { dispatchEvent });
+    respond('{"error":"Sign in to continue.","code":"UNAUTHENTICATED"}', 401);
+    await expect(api('/api/runs')).rejects.toMatchObject({ message: 'Sign in to continue.', status: 401 });
+    expect(dispatchEvent).toHaveBeenCalledTimes(1);
+
+    respond('<html>', 502);
+    await expect(api('/api/runs')).rejects.toThrow('Request failed (502).');
+
+    vi.stubGlobal('fetch', () => Promise.reject(new Error('offline')));
+    await expect(api('/api/runs')).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe('Markdown', () => {
+  const render = (text: string) => renderToStaticMarkup(createElement(Markdown, { text }));
+
+  it('renders headings, lists, and emphasis', () => {
+    expect(render('# Title\n\n1. **One**\n2. `two`\n\n- three\n  more')).toBe(
+      '<div class="md"><h1>Title</h1><ol><li><strong>One</strong></li><li><code>two</code></li></ol><ul><li>three more</li></ul></div>',
+    );
+  });
+
+  it('never produces HTML or links from the text', () => {
+    const html = render('<img src=x onerror=alert(1)> [click](javascript:alert(1))');
+    expect(html).not.toContain('<img');
+    expect(html).not.toContain('<a');
+    expect(html).toContain('&lt;img');
+  });
+});

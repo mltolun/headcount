@@ -1,0 +1,316 @@
+type DepartmentId = 'support' | 'content' | 'sales' | 'research' | 'finance';
+
+export type RunStatus = 'queued' | 'running' | 'waiting_approval' | 'completed' | 'rejected' | 'failed' | 'cancelled';
+export type RunTrigger = 'manual' | 'schedule' | 'event' | 'seed';
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
+export type DeliveryStatus = 'pending' | 'delivered' | 'failed';
+export type ApprovalKind = 'gate' | 'spot_check';
+export type Verdict = 'good' | 'needs_work' | 'bad';
+export type Provider = 'simulation' | 'workers_ai' | 'openai_compatible';
+
+export interface GatedAction {
+  type: string;
+  title: string;
+  description: string;
+  amount_cents?: number | null;
+  /** ISO 4217 code, or null when it cannot be known. */
+  currency?: string | null;
+  /** 'agent' when the agent made a typed request, 'policy' when the Worker held the run on its own. */
+  source?: 'agent' | 'policy';
+}
+
+export interface Department {
+  id: DepartmentId | string;
+  name: string;
+  tagline: string;
+  approval_label: string;
+  gate_action: string | null;
+  gate_description: string;
+  autonomy: number;
+  sort_order: number;
+  /** Reference notes sent to this department's agents on live runs. */
+  notes: string;
+  metrics?: Metrics;
+  pending_approvals?: number;
+  agent_count?: number;
+  enabled_agents?: number;
+}
+
+export interface Agent {
+  id: string;
+  department_id: DepartmentId | string;
+  name: string;
+  job: string;
+  instructions: string;
+  schedule_cron: string | null;
+  schedule_tz: string;
+  event_types: string[];
+  tools: string[];
+  enabled: boolean;
+  next_run_at: string | null;
+  last_run_at: string | null;
+  sort_order: number;
+  /** Human-readable next occurrence, computed at read time. */
+  next_run_at_effective?: string | null;
+  /** Human-readable cron description, computed at read time. */
+  schedule_label?: string;
+  pending_approvals?: number;
+  runs_7d?: number;
+}
+
+export interface Artifact {
+  id: string;
+  run_id: string;
+  agent_id: string;
+  department_id: DepartmentId | string;
+  kind: string;
+  title: string;
+  body: string;
+  meta: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface Approval {
+  id: string;
+  run_id: string;
+  department_id: DepartmentId | string;
+  agent_id: string;
+  kind: ApprovalKind;
+  title: string;
+  description: string;
+  action_type: string;
+  amount_cents: number | null;
+  currency: string | null;
+  status: ApprovalStatus;
+  decision_note: string | null;
+  decided_by: string | null;
+  created_at: string;
+  decided_at: string | null;
+  /** Null when no action webhook applied to this approval. */
+  delivery_status: DeliveryStatus | null;
+  delivery_attempts: number;
+  delivery_error: string | null;
+  // Joined for convenience.
+  run_summary?: string | null;
+  run_created_at?: string;
+  run_status?: RunStatus;
+  run_input?: string | null;
+  /** The work to be approved. Sent with pending approvals in the list. */
+  artifacts?: Artifact[];
+  agent_name?: string;
+  agent_job?: string;
+  department_name?: string;
+  approval_label?: string;
+}
+
+export interface Evaluation {
+  id: string;
+  run_id: string;
+  department_id: DepartmentId | string;
+  score: number | null;
+  verdict: Verdict | null;
+  note: string | null;
+  source: 'owner' | 'decision' | 'seed';
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface Run {
+  id: string;
+  agent_id: string;
+  department_id: DepartmentId | string;
+  trigger: RunTrigger;
+  status: RunStatus;
+  input: string | null;
+  summary: string | null;
+  output: string | null;
+  gated_action: GatedAction | null;
+  tokens_in: number;
+  tokens_out: number;
+  cost_usd: number;
+  latency_ms: number | null;
+  provider: string | null;
+  model: string | null;
+  scheduled_for: string | null;
+  trigger_ref: string | null;
+  evaluation_score: number | null;
+  verdict: Verdict | null;
+  error: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  // Joined / nested.
+  agent_name?: string;
+  agent_job?: string;
+  department_name?: string;
+  artifacts?: Artifact[];
+  approval?: Approval | null;
+  evaluation?: Evaluation | null;
+}
+
+export interface Metrics {
+  runs: number;
+  completed: number;
+  failed: number;
+  rejected: number;
+  cancelled: number;
+  waiting: number;
+  active: number;
+  success_rate: number | null;
+  approval_rate: number | null;
+  approvals_decided: number;
+  approvals_approved: number;
+  approvals_pending: number;
+  gated_runs: number;
+  spot_checks: number;
+  straight_through_rate: number | null;
+  avg_quality: number | null;
+  evaluations: number;
+  avg_latency_ms: number | null;
+  cost_usd: number;
+  tokens: number;
+}
+
+export type TrustAction = 'loosen' | 'tighten' | 'hold' | 'observe';
+
+export interface Recommendation {
+  action: TrustAction;
+  title: string;
+  detail: string;
+  delta: number;
+  current_autonomy: number;
+  suggested_autonomy: number;
+  trust_score: number;
+  sample_size: number;
+}
+
+export interface AuditEntry {
+  id: number;
+  actor: string;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  detail: string | null;
+  created_at: string;
+}
+
+export interface DayPoint {
+  date: string;
+  runs: number;
+  completed: number;
+  failed: number;
+  rejected: number;
+  approvals: number;
+  avg_quality: number | null;
+}
+
+export interface UpcomingRun {
+  agent_id: string;
+  agent_name: string;
+  department_id: string;
+  department_name: string;
+  job: string;
+  schedule_cron: string;
+  next_run_at: string;
+  enabled: boolean;
+}
+
+export interface OverviewResponse {
+  org: { name: string; owner: string; provider: Provider; model: string; schedule_enabled: boolean };
+  window_days: number;
+  kpis: Metrics;
+  departments: Department[];
+  pending_approvals: Approval[];
+  recent_runs: Run[];
+  upcoming: UpcomingRun[];
+  activity: AuditEntry[];
+  meta: { demo_mode: boolean; simulation: boolean };
+}
+
+export interface OrgResponse {
+  departments: (Department & { agents: Agent[] })[];
+  totals: { agents: number; enabled: number; approvals: number };
+}
+
+export interface PerformanceResponse {
+  window_days: number;
+  generated_at: string;
+  totals: Metrics;
+  departments: (Department & { metrics: Metrics; recommendation: Recommendation; trend: DayPoint[] })[];
+  trend: DayPoint[];
+}
+
+type ScheduledAgent = Agent & {
+  department_name: string;
+  human_schedule: string;
+  next_run_at_effective: string | null;
+};
+
+export interface ScheduleResponse {
+  server_time: string;
+  cadence_minutes: number;
+  schedules: ScheduledAgent[];
+  event_rules: ScheduledAgent[];
+  upcoming: UpcomingRun[];
+}
+
+export interface Settings {
+  org_name: string;
+  owner_name: string;
+  provider: Provider;
+  model: string;
+  base_url: string;
+  timezone: string;
+  schedule_enabled: boolean;
+  /** Live runs stop once this month's estimated spend reaches it. */
+  monthly_budget_usd: number;
+  /** Live model calls allowed per UTC day. */
+  daily_run_limit: number;
+  /** USD per million tokens, used to estimate spend. */
+  price_in_usd: number;
+  price_out_usd: number;
+  /** Hold every live run of agents that write to customers. */
+  strict_gates: boolean;
+  /** Largest amount, in whole currency units, an agent may put on a request. */
+  max_amount: number;
+  /** Finished runs, signals, and audit entries older than this are deleted. 0 keeps everything. */
+  retention_days: number;
+}
+
+export interface SettingsResponse {
+  settings: Settings;
+  meta: {
+    api_key_configured: boolean;
+    ai_binding: boolean;
+    queue_binding: boolean;
+    schedule_cron: string;
+    app_version: string;
+    demo_mode: boolean;
+    /** Tracked provider spend since the first of the current month (UTC). */
+    month_spend_usd: number;
+    /** Live model calls since midnight UTC. */
+    live_calls_today: number;
+    action_webhook: boolean;
+    alerts: boolean;
+  };
+}
+
+export interface RunListResponse {
+  items: Run[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface ApprovalListResponse {
+  items: Approval[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export const PROVIDER_LABEL: Record<Provider, string> = {
+  simulation: 'Simulation',
+  workers_ai: 'Workers AI',
+  openai_compatible: 'OpenAI-compatible',
+};

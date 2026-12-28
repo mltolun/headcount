@@ -1,0 +1,40 @@
+# What is not implemented
+
+Headcount is an alpha for one owner. This page lists what it does not do, and what to watch for if you use it.
+
+## Integrations
+
+- **Headcount does not carry out actions itself.** By default, approving a refund, post, offer, or invoice only records your decision. If you set up the [action webhook](configuration.md#action-webhook), approved actions are sent to a system you build. There are no ready-made email, payment, helpdesk, CRM, or publishing integrations.
+- **Agent tools are labels.** Names such as `refund.request` describe a role. No tool is called, and live models cannot browse, read your accounts, or fetch competitor pages. Agents know only what is listed in [company data](data-integration.md).
+- **Simulated work is fiction.** Simulators use the customer and amount in your input where they can, and prepared examples otherwise.
+
+## Live models
+
+- **Models make mistakes, including with amounts.** In our test runs, models asked to refund $98 for a duplicate $49 charge, and once asked to refund "both charges" without an amount. Approvals point out a missing amount and list figures that are not in the input, but they cannot catch everything. Always check.
+- **A model's summary can be wrong about what happened.** In one test it said "Sent" about a message that was only drafted. Only you, or a webhook you connect, can carry anything out.
+- **Currencies are read from a short list.** Symbols and three-letter codes are recognised; spelled-out names other than "euro" are not. When unsure, Headcount shows the currency as not known.
+- **Tested with real Workers AI models by hand, not in CI.** On 28 December 2026 the default model answered 10 of 10 sample tasks in the expected format, twice, and all gated work was held. OpenAI-compatible providers are covered only by automated tests with stand-in responses.
+- **Screening is not a guarantee.** For First responder, First-touch writer, and Follow-up, the Worker looks for keywords in English, Spanish, Portuguese, French, Italian, and German, and holds text in non-Latin scripts. Unusual wording can slip through. **Approve every message to customers** in Settings is on by default and holds every live run of these agents. If you turn it off, you rely on the keywords.
+- **Agents that only prepare or read work are not screened.** For example, Tagger and Expense sorter are held only when the model asks or its answer is unreadable.
+- **The budget is an estimate.** Spend is calculated from the prices you enter in Settings and the usage your provider reports. Set a hard limit at your provider too.
+- **Cancelling does not stop a model call already in progress.** Its result is discarded, but it still costs money.
+
+## Deliberate limits
+
+- **One owner.** There are no user accounts, roles, or teams.
+- **Five departments and twenty agents.** You can edit, schedule, and pause agents in the console, but adding or renaming them needs code, because the approval policy is written per agent. See [CONTRIBUTING.md](../CONTRIBUTING.md#adding-or-changing-an-agent).
+- **English interface only.**
+
+## Operations
+
+- **Signals are limited to 60 per minute** across all senders. This protects your budget, not your Worker's request quota; use Cloudflare rate limiting for that.
+- **Nothing is deleted unless you turn on retention** in Settings.
+- **Alerts go to one webhook,** such as Slack or Discord. There are no email or phone notifications, and nothing warns you if the every-minute check itself stops.
+- **Schedules do not fire by themselves in local development.** Use **Schedule → Tick now**.
+- **It has had only a small load test,** on one computer with simulated work: of 70 signals sent at once, the limit accepted 60, and all 120 runs they started finished. It has not run in production over a long period.
+
+## Project
+
+- **No code owners or private conduct contact yet.** Both need the maintainer's account.
+- **No published releases yet.** The process is described in [CONTRIBUTING.md](../CONTRIBUTING.md#releasing).
+- **TypeScript stays on version 6** until typescript-eslint supports version 7.

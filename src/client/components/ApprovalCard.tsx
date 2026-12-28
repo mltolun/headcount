@@ -1,0 +1,134 @@
+import { ArrowRight, Check, Clock3, Lock, ShieldCheck, X } from 'lucide-react';
+import type { Approval } from '@shared/types';
+import { deptColor, formatAmount, formatDateTime, formatRelative, kindLabel, shortId } from '../utils';
+import { ArtifactCard } from './ArtifactCard';
+import { ApprovalStatusBadge, Badge, DeliveryNote, DeptChip, Spinner } from './ui';
+
+export function ApprovalCard({
+  approval: a,
+  note,
+  busy,
+  onNote,
+  onDecide,
+  onOpenRun,
+  onChanged,
+}: {
+  approval: Approval;
+  note: string;
+  busy: string | null;
+  onNote: (note: string) => void;
+  onDecide: (decision: 'approved' | 'rejected') => void;
+  onOpenRun: (runId: string) => void;
+  onChanged: () => void;
+}) {
+  const c = deptColor(String(a.department_id));
+  const isPending = a.status === 'pending';
+  const isBusy = busy?.startsWith(`${a.id}:`);
+  return (
+    <article className="card approval-card">
+      <div style={{ background: c.bg }} aria-hidden="true" />
+      <div className="approval-card-inner">
+        <div className="approval-card-top">
+          <div className="approval-card-badges">
+            <DeptChip id={String(a.department_id)} name={a.department_name} />
+            <Badge tone={a.kind === 'gate' ? 'yellow' : 'blue'}>
+              {a.kind === 'gate' ? <Lock size={11} /> : <ShieldCheck size={11} />}
+              {kindLabel(a.kind)}
+            </Badge>
+            {isPending ? (
+              <Badge tone="ink">
+                <Clock3 size={11} /> {formatRelative(a.created_at)}
+              </Badge>
+            ) : (
+              <ApprovalStatusBadge status={a.status} />
+            )}
+          </div>
+          <span className="mono muted">{shortId(a.run_id)}</span>
+        </div>
+
+        <h2 className="approval-card-title">{a.title}</h2>
+        <p className="approval-card-desc" style={{ marginBottom: 0 }}>
+          {a.description}
+        </p>
+        {a.amount_cents !== null && a.amount_cents !== undefined ? (
+          <div className="approval-amount">{formatAmount(a.amount_cents, a.currency)}</div>
+        ) : null}
+
+        <div className="approval-card-meta">
+          <span>
+            <strong>{a.agent_name}</strong> · {a.agent_job}
+          </span>
+          <span>·</span>
+          <span>Opened {formatDateTime(a.created_at)}</span>
+        </div>
+
+        {(a.run_input || a.run_summary) && (
+          <div className="approval-card-context">
+            {a.run_input ? (
+              <>
+                <strong>Input</strong>
+                {a.run_input.length > 420 ? `${a.run_input.slice(0, 420)}…` : a.run_input}
+              </>
+            ) : (
+              <>
+                <strong>Summary</strong>
+                {a.run_summary}
+              </>
+            )}
+          </div>
+        )}
+
+        {a.artifacts?.length ? (
+          <div className="approval-work" role="region" aria-label={`Work for ${a.title}`} tabIndex={0}>
+            {a.artifacts.map((artifact) => (
+              <ArtifactCard key={artifact.id} artifact={artifact} />
+            ))}
+          </div>
+        ) : null}
+
+        {isPending ? (
+          <>
+            <div className="approval-card-actions">
+              <input
+                className="input"
+                placeholder="Add a note (optional)"
+                value={note}
+                maxLength={600}
+                onChange={(e) => onNote(e.target.value)}
+                aria-label={`Decision note for ${a.title}`}
+              />
+            </div>
+            <div className="approval-card-actions" style={{ marginTop: 9 }}>
+              <button type="button" className="btn btn-primary" disabled={isBusy} onClick={() => onDecide('approved')}>
+                {busy === `${a.id}:approved` ? <Spinner size={14} /> : <Check size={15} />}
+                {a.kind === 'gate' ? 'Approve' : 'Looks good'}
+              </button>
+              <button type="button" className="btn btn-danger" disabled={isBusy} onClick={() => onDecide('rejected')}>
+                {busy === `${a.id}:rejected` ? <Spinner size={14} /> : <X size={15} />}
+                Reject
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => onOpenRun(a.run_id)}>
+                See the work <ArrowRight size={14} />
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="approval-card-context" style={{ marginTop: 12 }}>
+            <strong>
+              {a.status === 'approved' ? 'You approved this' : 'You rejected this'} · {formatDateTime(a.decided_at)}
+            </strong>
+            {a.decision_note ? `“${a.decision_note}”` : 'No note was left.'}
+            <DeliveryNote approval={a} onChanged={onChanged} />
+          </div>
+        )}
+        {!isPending && (
+          <div className="approval-card-actions">
+            <button type="button" className="btn btn-sm" onClick={() => onOpenRun(a.run_id)}>
+              See the work <ArrowRight size={13} />
+            </button>
+          </div>
+        )}
+      </div>
+    </article>
+  );
+}

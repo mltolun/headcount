@@ -1,0 +1,524 @@
+# Configuration guide
+
+How to install, configure, and operate Headcount in your own Cloudflare account. To try it first, follow the [README](../README.md#try-it).
+
+## Architecture
+
+```
+                         ┌──────────────────────────────────────────────┐
+                         │              Cloudflare Worker               │
+  Browser ──────────────▶│  /api/*  ──▶ Hono API (owner session auth)    │
+  (React SPA)            │  /*      ──▶ ASSETS binding (built client)    │
+                         │                                              │
+                         │  scheduled()  every minute                   │
+                         │      └─▶ runScheduler() ──┐                  │
+                         │                           ▼                  │
+                         │  queue()  ◀──── RUN_QUEUE (headcount-runs)   │
+                         │      └─▶ executeRun() ──▶ simulation / LLM    │
+                         │                           │                  │
+                         │                           ▼                  │
+                         │                        D1 (DB)               │
+                         │   settings · departments · agents · runs ·   │
+                         │   approvals · evaluations · artifacts ·      │
+                         │   signals · audit_log                        │
+                         │                                              │
+                         │  fetch() to Workers AI (optional AI binding) │
+                         │  fetch() to OpenAI-compatible endpoint       │
+                         └──────────────────────────────────────────────┘
+```
+
+One Worker serves both the API and the static React app. The single Cron Trigger (`* * * * *`) wakes the scheduler, which enqueues due agents into the `headcount-runs` queue. The Worker is also that queue's consumer: it executes runs and retries temporary failures (model timeouts, 408, 429, and 5xx responses, database errors) up to three times with increasing delays. Rejected requests and missing configuration fail at once. Each minute the scheduler also re-dispatches runs that have been stalled for more than 10 minutes, and fails those with no attempts left. If the queue binding is missing or a send fails, runs execute during the request instead, which waits for them, and the scheduler handles their retries. Each queued run gets its own invocation (`max_batch_size: 1`).
+
+### Bindings (`wrangler.jsonc`)
+
+| Binding | Type | Required | Purpose |
+| --- | --- | --- | --- |
+| `DB` | D1 database | Yes | All persistent state |
+| `ASSETS` | Static assets | Yes | Built client in `dist/client`, SPA fallback, Worker runs first for `/api/*` |
+| `RUN_QUEUE` | Queue producer/consumer | Recommended | Runs queue `headcount-runs`, DLQ `headcount-runs-dlq` |
+| `AI` | Workers AI | Optional | Only used when provider is `workers_ai` |
+| `SETUP_CODE` | Secret | For new installs | One-time code for creating the passcode |
+| `APP_PASSWORD` | Secret | Optional | Fixes the passcode instead |
+| `SESSION_SECRET` | Secret | Yes | HMAC key for session cookies |
+| `LLM_API_KEY` | Secret | Optional | OpenAI-compatible provider |
+| `SIGNALS_TOKEN` | Secret | Optional | Bearer token for machine callers of `POST /api/signals` |
+| `ACTION_WEBHOOK_URL`, `ACTION_WEBHOOK_SECRET` | Secrets | Optional | Where approved actions are sent, and the signing key |
+| `ALERT_WEBHOOK_URL` | Secret | Optional | Slack or Discord address for alerts |
+| `LLM_ALLOWED_HOSTS` | Variable | Optional | Hosts the provider key may be sent to |
+
+Keep `compatibility_flags: ["nodejs_compat"]` (used by the cron library). Observability is enabled in `wrangler.jsonc`; logs appear in the Cloudflare dashboard under Workers → Logs.
+
+## Prerequisites
+
+- Node.js 22.19+ and npm. Development and CI run on Linux. The scripts are written to work on macOS and Windows too, but are not tested there.
+- A Cloudflare account and a Workers plan that includes D1 and Queues. (Workers AI is optional and billed per use.)
+- Wrangler 4 (installed as a dev dependency; use `npx wrangler`).
+- For non-interactive environments (CI), export `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. The token needs at least **Workers Scripts: Edit**, **D1: Edit**, **Queues: Edit**, and **Account Settings: Read**. For interactive use, `npx wrangler login` is enough.
+
+## Environment variables and secrets
+
+Create `.dev.vars` from `.dev.vars.example` for local development. In production, use `npx wrangler secret put <NAME>` locally or the Cloudflare dashboard (Workers → Settings → Variables and Secrets).
+
+| Name | Kind | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `SETUP_CODE` | Secret | For new installs | — | At least 16 random characters. Allows creating the passcode in the browser while there is none. |
+| `APP_PASSWORD` | Secret | No | — | Sets the passcode here instead of in the browser, and takes priority. At least 12 characters. Changing it signs everyone out. |
+| `SESSION_SECRET` | Secret | **Yes** | — | Random string of at least 32 characters used to HMAC-sign session cookies. Changing it signs everyone out, and a passcode created in the browser stops working: run `npm run passcode:reset`. |
+| `LLM_API_KEY` | Secret | No | — | Bearer key for `openai_compatible` providers. Required before switching to that provider. |
+| `LLM_ALLOWED_HOSTS` | Variable | No | `api.openai.com` | Comma-separated hosts the key may be sent to, such as `openrouter.ai,api.groq.com`. When set, it replaces the default. |
+| `SIGNALS_TOKEN` | Secret | No | — | When set, `POST /api/signals` accepts `Authorization: Bearer <token>` without a session cookie. At least 32 characters. |
+| `ACTION_WEBHOOK_URL` | Secret | No | — | `https://` address that receives approved actions. See [Action webhook](#action-webhook). |
+| `ACTION_WEBHOOK_SECRET` | Secret | No | — | Signs those requests. Nothing is sent unless both are set. |
+| `ALERT_WEBHOOK_URL` | Secret | No | — | `https://` address that hears about new approvals and failures. See [Alerts](#alerts). |
+
+`wrangler.jsonc` declares `secrets.required: ["SESSION_SECRET"]`, so `wrangler deploy` reminds you if it is missing. Generate a secret with `openssl rand -hex 32`.
+
+## The passcode
+
+On a new install, `npm run setup` prints a link ending in `#setup=<code>`. Opening it lets you create the passcode. The code works only while there is no passcode, and the part after `#` is not sent to the server as part of the address. Only a hash of the passcode, keyed with `SESSION_SECRET`, is stored in the database.
+
+`npm run passcode:reset` (add `-- --local` on your own computer) removes the passcode, signs everyone out, removes any `APP_PASSWORD` secret, and prints a new link. It needs the current database migrations.
+
+For unattended installs, run setup with `APP_PASSWORD` in the environment to set the passcode without a link.
+
+## First deployment, step by step
+
+The quickest way is the setup script, which runs the steps below, generates the secrets, and prints the setup link:
+
+```bash
+npm install
+npx wrangler login
+npm run setup
+```
+
+To do it by hand instead:
+
+```bash
+# 1. Create your Cloudflare resources. Keep these names, or change them in wrangler.jsonc.
+npx wrangler d1 create headcount-db
+npx wrangler queues create headcount-runs
+npx wrangler queues create headcount-runs-dlq
+
+# 2. Apply migrations to the remote database
+npm run db:migrate:remote
+
+# 3. Set secrets (each command prompts for the value; nothing is written to disk)
+npx wrangler secret put SETUP_CODE         # 16+ random characters, for creating the passcode
+npx wrangler secret put SESSION_SECRET
+npx wrangler secret put SIGNALS_TOKEN      # optional, for incoming webhooks
+npx wrangler secret put LLM_API_KEY        # optional, for OpenAI-compatible models
+
+# 4. Build and deploy
+npm run deploy
+```
+
+`wrangler.jsonc` has no database ID on purpose: Wrangler finds `headcount-db` by name in your account.
+
+Verify:
+
+```bash
+curl https://<your-worker>.<your-subdomain>.workers.dev/api/health
+# {"ok":true,"db":true,"version":"0.2.0","auth_configured":true,"time":...}
+```
+
+Then open `<your address>/#setup=<your SETUP_CODE>`, create your passcode, and go to **Settings** to rename the workspace, choose a timezone, and (optionally) switch providers.
+
+### What the migrations do
+
+| Migration | Contents |
+| --- | --- |
+| `0001_init.sql` | Tables `settings`, `departments`, `agents`, `runs`, `approvals`, `evaluations`, `artifacts`, `signals`, `audit_log` with constraints and indexes |
+| `0002_seed_org.sql` | Five departments with default autonomy, 20 agents with instructions, schedules, event listeners, and tools; default settings (`Fieldnote`, `Alex`, simulation, UTC, budget 25) |
+| `0004_run_recovery.sql` | Attempt and dispatch tracking on `runs`; closes runs an earlier version left waiting without an approval |
+| `0005_operations.sql` | Cancelled runs, signal idempotency, action delivery, login attempts; a blank default workspace; replaces the retired default model |
+| `0006_currency.sql` | A currency for requested amounts |
+| `0007_reference_notes.sql` | Reference notes per department; no default schedule for jobs without data, on new installations |
+| `0008_owner_auth.sql` | The passcode created in the browser, stored as a hash |
+
+Migrations run once and are tracked in D1's `d1_migrations` table. To add schema changes, create the next numbered file, such as `migrations/0009_<name>.sql`. Do not edit migrations already applied to a database.
+
+New installs start blank. The demo history in `seeds/demo.sql` is optional: load it with `npm run demo:local` or `npm run demo:remote`, and remove it from **Settings**. Until you remove it, it counts toward trust scores.
+
+## Local development
+
+```bash
+npm run init:local                 # creates .dev.vars with random secrets, if there is none
+npm run db:migrate:local           # applies all migrations to .wrangler/state/v3/d1
+npm run demo:local                 # optional demo history
+npm run dev                        # vite build + wrangler dev --env local on http://localhost:8787
+```
+
+Other scripts:
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev:web` | Vite dev server on port 5173, proxying `/api` to `localhost:8787` (run `npm run dev:worker` alongside it) |
+| `npm run dev:ai` | Like `dev`, with the remote Workers AI binding. Needs a Cloudflare login and may incur charges. Uses separate local storage: first run `npx wrangler d1 migrations apply headcount-db --local --env=""` |
+| `npm run dev:worker` | `wrangler dev --env local` only (serves the last build in `dist/client`) |
+| `npm run build` | Builds the React client into `dist/client` |
+| `npm run db:migrate:local` | Applies pending migrations to the local D1 database |
+| `npm run db:reset:local` | Deletes the local D1 state and re-applies all migrations |
+| `npm run demo:local`, `npm run demo:remote` | Loads the optional demo history, replacing an earlier copy |
+| `npm run setup` | First deployment. Add `-- --dry-run` to preview |
+| `npm run format`, `npm run format:check` | Prettier |
+| `npm run test:e2e` | Browser and accessibility tests (needs `npx playwright install chromium` once) |
+| `npm run lint` | ESLint |
+| `npm run check:deploy -- <url>` | Checks health, locked routes, and security headers on a running instance |
+| `npm run typecheck` | Type-checks client, shared code, worker, and tests |
+| `npm test` | Vitest: unit tests plus Worker integration tests with isolated D1 |
+| `npm run test:coverage` | The same, with a coverage report and minimums for the server and shared code |
+| `npm run unused` | Finds unused files, exports, and dependencies |
+| `npm run check:config` | Builds nothing and deploys nothing: validates the deployment configuration (run `npm run build` first) |
+| `npm run deploy` | Build and deploy to Cloudflare |
+
+The `AI` binding is remote-only, so `npm run dev` uses the `local` environment in `wrangler.jsonc`, which leaves it out and needs no Cloudflare account. Wrangler warns that `ai` and `secrets` are missing from that environment; both are expected. A `secrets` list there would stop the optional values in `.dev.vars` from loading. If you change bindings, update both places. Cron Triggers do not fire locally; use **Schedule → Tick now**. The Vitest config sets `remoteBindings: false`, so tests never contact Cloudflare.
+
+## Database
+
+D1 (SQLite) stores everything. Useful commands:
+
+```bash
+# Interactive SQL against local / remote
+npx wrangler d1 execute headcount-db --local --env local --command "SELECT status, COUNT(*) FROM runs GROUP BY status"
+npx wrangler d1 execute headcount-db --remote --command "SELECT COUNT(*) FROM approvals WHERE status = 'pending'"
+
+# Backup remote data (SQL dump)
+npx wrangler d1 export headcount-db --remote --output backup-$(date +%F).sql
+```
+
+Set **Settings → Delete finished work after (days)** to remove old finished runs, signals, and activity. The minimum is 35 days, so this month's spend stays correct; 0 keeps everything. Open runs and undelivered actions are never deleted.
+
+The in-app exports (`/api/export/runs.csv`, `/api/export/evaluations.csv`, linked from Runs, Performance, and Settings) return up to 5,000 rows as CSV and prefix text cells that start with `=`, `+`, `-`, or `@` with a quote to block spreadsheet formula injection.
+
+The `audit_log` table records sign-ins, run requests, approvals, evaluations, autonomy changes, agent and settings edits, schedule enqueues, and failures. The Dashboard shows the latest entries.
+
+## Agents, schedules, and signals
+
+### Agents
+
+Each of the 20 agents has an id, department, name, one-line job, standing instructions (editable), optional cron schedule with its own IANA timezone, zero or more event types it listens for, and a list of declared tools (labels only; no tool is called). Agents can be paused from the agent drawer; paused agents cannot be run manually, scheduled, or triggered by signals.
+
+What an agent is given is described in [What agents know](data-integration.md#what-a-live-agent-is-given).
+
+### Schedules
+
+- One platform Cron Trigger (`* * * * *`) calls `runScheduler()` every minute. That function handles every agent's individual cron expression in that agent's timezone using `croner`.
+- The first check after an agent gets a schedule only works out its next time. This stops a deployment from starting a burst of late runs.
+- When `next_run_at <= now`, the scheduler creates one run and advances `next_run_at` in a single transaction (`trigger = 'schedule'`, `trigger_ref = schedule:<agentId>:<window>`). If two ticks overlap, only one claims the window. If one agent fails, the others still run and its window is retried on the next tick.
+- The scheduler can be paused workspace-wide via **Settings → Scheduled runs** (`schedule_enabled`). Manual runs and signals still work.
+- `POST /api/scheduler/tick` (the **Tick now** button) runs the same logic on demand.
+- Editing an agent's schedule or timezone in the drawer recomputes its next run time; clearing the cron removes it from the scheduler. Cron expressions are standard 5-field (`minute hour day-of-month month day-of-week`); use Schedule → presets or write your own.
+
+Default schedules (UTC until you change an agent's timezone):
+
+| Agent | Cron | Listens for |
+| --- | --- | --- |
+| Support · Doc writer | `0 7 * * *` | — |
+| Support · Failure analyst | `0 8 * * 1` | — |
+| Content · Voice writer | `0 10 * * 1,3,5` | — |
+| Content · Visual maker | — (see below) | — |
+| Content · Clip cutter | — (see below) | — |
+| Sales · List builder | — (see below) | — |
+| Sales · First-touch writer | `0 10 * * 2,4` | — |
+| Sales · Follow-up | — (see below) | — |
+| Research · Pricing watcher | — (see below) | — |
+| Research · Review reader | — (see below) | — |
+| Research · Demand tracker | `0 9 * * 5` | — |
+| Research · Monday brief | `0 6 * * 1` | — |
+| Finance · Invoice clerk | — (see below) | — |
+| Finance · Expense sorter | `0 18 * * *` | — |
+| Finance · SaaS auditor | — (see below) | — |
+| Finance · Numbers writer | `0 16 * * 5` | — |
+| Support · First responder | — | `ticket.created` |
+| Support · Tagger | — | `ticket.created` |
+| Content · Idea miner | — | `question.received` |
+| Sales · Account researcher | — | `lead.added` |
+| Finance · Expense sorter | `0 18 * * *` | `charge.created` |
+
+Agents marked "see below" need data that Headcount cannot get, such as a CRM, competitor pages, or your invoices, so new installations give them no schedule. Workspaces that already have history keep their schedules. To stop one, open the agent and choose **No schedule**.
+
+### Signals and external webhooks
+
+A signal tells Headcount that something happened, such as a new ticket. It starts one run for every active agent that listens for that type. For step-by-step setup, see [Connect your first tool](walkthrough.md). This section is the reference.
+
+`POST /api/signals` body:
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `type` | string | Yes | One of `ticket.created`, `question.received`, `lead.added`, `charge.created` |
+| `title` | string | Yes | Up to 240 characters |
+| `body` | string | No | Up to 4,000 characters; agents see all of it when the signal starts them, and the first 220 in the recent list |
+| `subject` | string \| null | No | Customer, company, or system the signal is about (up to 160 chars) |
+| `source` | string | No | Label such as `zendesk`, `stripe`, `console` (up to 40 chars) |
+| `payload` | object | No | JSON stored with the signal, up to 16,000 characters. Not sent to models |
+
+Send an `Idempotency-Key` header (up to 200 characters) with the event's own id. A repeat returns `200` with the first result and `"duplicate": true`, and creates no new runs. Keys are forgotten when retention deletes the signal.
+
+Authentication options:
+
+1. **Owner session cookie** — what the in-app "Send a signal" dialog uses. Same-origin check applies.
+2. **Bearer token** — set the optional `SIGNALS_TOKEN` Worker secret, at least 32 characters, and send `Authorization: Bearer <SIGNALS_TOKEN>`. Only `POST /api/signals` accepts this token; it is compared in constant time, and a wrong or missing token falls through to normal session auth (`401`). A token shorter than 32 characters is refused with `503`.
+
+Response: `202 Accepted` with `{ "signal_id": "sig-…", "run_ids": ["run-…", …], "duplicate": false }`. If no enabled agent listens for the type, `run_ids` is empty.
+
+To connect a helpdesk, use [`examples/signal-relay.mjs`](../examples/signal-relay.mjs), which checks the sender and trims the ticket before forwarding it. See [the walkthrough](walkthrough.md#part-4-connect-your-helpdesk).
+
+With `curl`:
+
+```bash
+curl -X POST https://your-worker.example.workers.dev/api/signals \
+  -H "Authorization: Bearer $SIGNALS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"type":"lead.added","source":"crm","subject":"Acme Co","title":"Acme Co — expanding support team","body":"Hiring 3 support reps."}'
+```
+
+Notes:
+
+- At most 60 signals per minute are accepted in total; after that the API returns `429`. Each matching enabled agent creates one run, and every run follows the normal queue, gate, and spot-check path.
+- To choose which signals wake an agent, open it on the Organization page and use the signal switches.
+- Signal text can contain prompt-injection attempts if your sources are untrusted. The model only produces text/artifacts/a gate request; Headcount carries out no actions itself, and the action webhook sends only what you approve. Still, treat artifacts from untrusted inputs as untrusted.
+
+## Autonomy and trust
+
+### Hard gates
+
+A hard gate is what the console shows as **Needs approval**. The Worker, in `src/worker/gates.ts`, decides whether a run stops:
+
+| Mode | Agents | When the run is held |
+| --- | --- | --- |
+| Always | Voice writer, Visual maker, Clip cutter, Invoice clerk | Every run |
+| Screened | First responder, First-touch writer, Follow-up | When the agent asks, when a live model's answer is unclear, or when a live run's input or output mentions the gated subject (keywords in English, Spanish, Portuguese, French, Italian, and German) or uses a non-Latin script. By default, every live run, unless you turn off **Approve every message to customers** in Settings |
+| Advisory | All other agents in Support, Content, Sales, and Finance | When the agent asks, or when a live model's answer is unclear |
+| None | Research | Never gated; an unreadable live answer gets a spot check |
+
+Requested amounts must be positive and no larger than **Settings → Largest amount an agent may request** (default 10,000). Any other is left off the request, which says so. The currency is the one the agent names, checked against the input; if they disagree, or neither names one, it is shown as not known. A bare `$` is read as USD.
+
+When a live run asks for approval, Headcount lists any amounts and percentages in its work that are not in the input or the agent's instructions. An agent in a gated department that is missing from the policy is always held. Keyword screening can also hold harmless work, such as a reply that says no refund is needed. Its limits are listed in [What is not implemented](not-implemented.md#live-models).
+
+### What the dial controls
+
+Each department has an `autonomy` integer from 0 to 100 (defaults: Support 80, Content 60, Sales 40, Research 95, Finance 15). It does **not** override hard gates.
+
+| Department | Hard gate action | Simulation triggers for the gate |
+| --- | --- | --- |
+| Support | `refund` | Input mentions refund, credit, or money back |
+| Content | `publish` | Publishing/drafting content for a channel (Voice writer, Visual maker, and Clip cutter are always held) |
+| Sales | `offer` | Input mentions an offer, discount, or pricing change |
+| Finance | `money` | Invoice clerk is always held; the other Finance simulators never ask |
+| Research | none | Read-only; always returns `gate: null` |
+
+For non-gated runs, a **spot check** is created with probability `100 − autonomy` percent. Sampling is deterministic:
+
+```
+hashString(runId) % 100 < 100 - autonomy
+```
+
+where `hashString` is FNV-1a over the run id. The same run always gets the same answer, so a retry cannot avoid a check. A spot-check approval is titled `Spot check — <agent>` and includes the run summary.
+
+### Decisions
+
+- **Approve** → the run is marked `completed`.
+- **Reject** → the run is marked `rejected`.
+- Every decision writes an evaluation row with `source = 'decision'` and verdict `good` (approved) or `needs_work` (rejected), with no numeric score. If the owner later rates the run, their rating replaces that row (`source = 'owner'`, score 1–5).
+- A pending request can be decided once; repeat decisions return `409`.
+
+### Action webhook
+
+By default, approving something only records your decision. To pass approved actions to your own system, set both `ACTION_WEBHOOK_URL` (https) and `ACTION_WEBHOOK_SECRET`. Headcount then sends a `POST` for each approved hard gate. Rejections and spot checks are never sent, nor are approvals decided before you set it up.
+
+```json
+{
+  "event": "action.approved",
+  "approval_id": "apr-…",
+  "action": {
+    "type": "refund",
+    "title": "Refund duplicate $49 charge",
+    "description": "…",
+    "amount_cents": 4900,
+    "currency": "USD",
+    "source": "agent"
+  },
+  "decision": { "note": "Duplicate only", "decided_at": "2026-12-28T09:00:00.000Z" },
+  "run": { "id": "run-…", "agent_id": "support-reply", "department_id": "support", "input": "…", "output": "…", "artifacts": [] }
+}
+```
+
+`amount_cents` is the amount times 100, whatever the currency. `currency` is an ISO 4217 code. When the currency cannot be known, the amount is sent as `null` with `source: "policy"`.
+
+[`examples/webhook-receiver.mjs`](../examples/webhook-receiver.mjs) is a sample receiver that follows the rules below.
+
+Your receiver must:
+
+1. **Verify the signature.** `X-Headcount-Signature` is `t=<unix seconds>,v1=<hex>`, where the hex value is HMAC-SHA-256 of `<t>.<raw body>` with your secret. Compare in constant time and refuse requests more than a few minutes old.
+2. **Ignore repeats.** `Idempotency-Key` is the approval ID. The same action can arrive more than once.
+3. **Act only on `source: "agent"`.** That is a typed request from the agent. `"policy"` means the Worker held the run on its own, so there is no typed amount: treat it as a task for a person.
+4. **Apply its own limits,** such as a maximum refund and the currencies you accept. The run's text was written by a model and must not be treated as instructions.
+
+Any `2xx` answer within 10 seconds counts as delivered; redirects do not. Other results are retried up to eight times over about two hours. After that the approval shows the error and a **Send again** button.
+
+### Alerts
+
+Set `ALERT_WEBHOOK_URL` to a Slack or Discord webhook address to hear about new approvals, failed runs, and approved actions that could not be delivered:
+
+```bash
+npx wrangler secret put ALERT_WEBHOOK_URL
+```
+
+At most once a minute you get one message, such as `Headcount: 2 new approvals, 1 failed run.` It contains only counts, never customer text. If the message cannot be sent, the next one covers the same period. The body is `{"content": "…"}` for Discord and `{"text": "…"}` for everything else. Alerts are sent by the every-minute check, so they cannot tell you if that check itself stops.
+
+### Metrics
+
+`computeMetrics` (shared by the API and UI) computes over the selected window (7, 30, or 90 days for the overview/performance; all time for CSV). Approvals and ratings count on the day their run was created:
+
+- `runs`, `completed`, `failed`, `rejected`, `cancelled`, `waiting` (waiting approval), `active` (queued + running).
+- `success_rate` = completed ÷ (completed + failed + rejected), on runs' terminal states. Cancelled runs are not counted.
+- `approvals_decided`, `approvals_approved`, `approval_rate` = approved ÷ decided (decisions include both gates and spot checks).
+- `gated_runs` (approvals of kind `gate`) and `spot_checks` (kind `spot_check`).
+- `straight_through_rate` = completed runs that never had an approval record ÷ all runs.
+- `avg_quality` = mean numeric evaluation score (decision-only evaluations don't count).
+- `avg_latency_ms`, `cost_usd`, `tokens` (input + output).
+
+### Trust score
+
+```
+quality_component    = avg_quality === null ? 70 : avg_quality / 5 * 100
+acceptance_component = approval_rate === null ? 80 : approval_rate
+trust_score          = round(0.6 * quality_component + 0.4 * acceptance_component)
+```
+
+With no ratings, quality counts as 70. With no decisions, acceptance counts as 80. Together that gives 74, which is below every department's bar.
+
+### Risk policy and recommendations
+
+| Department | Raise at | Ratings or decisions needed | If it gets it wrong |
+| --- | ---: | ---: | --- |
+| Research | 82 | 2 | Little; it only reads |
+| Support | 85 | 3 | A customer is unhappy |
+| Content | 88 | 4 | The mistake is public |
+| Sales | 90 | 4 | You promise the wrong price |
+| Finance | 94 | 6 | Money is lost |
+
+Sample size = numeric evaluations + decided approvals in the window. The recommendation order is:
+
+1. **Lower by 10** if `approval_rate < 70%` with at least 2 decisions, or `avg_quality < 3.2` with at least 2 numeric ratings. Acceptance is checked first. Clamped to 0.
+2. **Keep** if autonomy is already 100.
+3. **Too early** if sample size is below the department's minimum.
+4. **Raise by 5** if trust score ≥ the department's bar. Clamped to 100.
+5. **Keep** otherwise.
+
+Recommendations are advice only. The Performance page shows the delta and an **Apply** button; nothing moves until you press it. Applying updates the department via `PATCH /api/departments/:id` and writes an audit entry. The API itself does not restrict manual dial changes — the owner can set any value 0–100 at any time.
+
+## Model providers
+
+Choose the provider in **Settings → Model provider**. The UI and API prevent switching to a provider that is not configured.
+
+| Provider | Requirements | How it runs |
+| --- | --- | --- |
+| `simulation` | None (default) | Deterministic, agent-specific simulators in `src/worker/simulation/`. No network calls and no cost. |
+| `workers_ai` | `ai.binding = "AI"` in `wrangler.jsonc` | `env.AI.run(model, { messages, max_tokens, temperature })`. Use a Workers AI model id such as `@cf/openai/gpt-oss-120b`. |
+| `openai_compatible` | `LLM_API_KEY` secret and an `https://` base URL | `POST <base_url>/chat/completions` with `Authorization: Bearer <LLM_API_KEY>` and `{ model, messages, max_tokens, temperature }`. |
+
+For live providers the Worker builds a system prompt from the agent's name, job, instructions, and the department's approval policy, includes up to eight recent signals as context, and asks for strict JSON:
+
+```json
+{
+  "summary": "one sentence for the activity feed",
+  "output": "short markdown wrap-up",
+  "artifacts": [{ "kind": "short_snake_case", "title": "short title", "body": "markdown deliverable" }],
+  "gate": { "type": "refund | publish | offer | money", "title": "short imperative title", "description": "specifics", "amount_cents": 4900, "currency": "USD" }
+}
+```
+
+- `gate` is forced to `null` for Research, and must match the department's gate action. An explicit `null` means no gate is needed; a missing or invalid value holds the run. The Worker makes the final decision (see [Hard gates](#hard-gates)).
+- If the model returns prose instead of JSON, the raw text becomes the output and a single `note` artifact, and the run is held for review.
+- Answers are limited to 4,096 tokens, including any the model spends on reasoning. A cut-off answer fails the run with a clear message.
+- OpenAI-compatible calls time out after 120 seconds. Temporary failures are retried up to three times; then the run is marked `failed` with a readable error.
+- Cost is estimated from returned token usage (or text length) and the prices per million tokens in Settings. Every attempt counts, including failed ones. The defaults match the default model; update them when you change models.
+- Live runs fail with a clear message once this month's spend reaches the budget or the daily limit is used (both in UTC). A budget of 0 blocks live runs. Each run sets aside an estimated cost of 8,000 input and 4,096 output tokens before it starts, so runs that start together cannot pass a limit together.
+- Changing provider, model, base URL, or budget never rewrites past runs. Each run stores the provider and model that produced it.
+- Never put API keys in settings or source code; they live only in Worker secrets.
+
+## API reference
+
+All `/api/*` routes except `/api/health`, `/api/auth/*`, and bearer-authenticated `POST /api/signals` require a valid `hc_session` cookie. State-changing cookie requests with a mismatched `Origin` header are rejected with `403`. Errors are JSON `{ "error": "message", "code"?: "…" }` with an appropriate status (`400`, `401`, `403`, `404`, `409`, `413`, `429`, `503`). The full description, with all fields and limits, is in [openapi.json](openapi.json).
+
+| Method & path | Purpose |
+| --- | --- |
+| `GET /api/health` | `{ ok, db, version, auth_configured, time }` |
+| `GET /api/auth/me` | `{ authenticated, needs_setup?, missing? }` |
+| `POST /api/auth/setup` | Body `{ code, password }`; creates the passcode once, using `SETUP_CODE`, and signs in |
+| `POST /api/auth/login` | Body `{ password }`; sets session cookie (7 days), rate-limited per IP after 8 failures in 10 minutes (`429`) |
+| `POST /api/auth/logout` | Clears the cookie |
+| `GET /api/overview?window=7\|30\|90` | KPIs, departments with metrics, pending approvals, recent runs, upcoming runs, activity, meta flags |
+| `GET /api/org` | Departments with their agents and totals |
+| `PATCH /api/departments/:id` | Body `{ autonomy: 0–100, notes }`, either or both |
+| `PATCH /api/agents/:id` | Body subset of `{ instructions, schedule_cron, schedule_tz, enabled, event_types }` |
+| `POST /api/agents/:id/run` | Body `{ input? }`; creates and dispatches a manual run (`202`) |
+| `GET /api/runs?department=&agent=&status=&q=&limit=&offset=` | Run list (newest first); `q` searches id, agent, summary, and input |
+| `GET /api/runs/:id` | Run with artifacts, approval, and evaluation |
+| `POST /api/runs/:id/evaluate` | Body `{ score: 1–5, verdict: good\|needs_work\|bad, note? }` |
+| `POST /api/runs/:id/cancel` | Cancels a queued or running run (`409` if already finished) |
+| `POST /api/runs/:id/rerun` | Re-runs a finished run with the same input (`409` if still open) |
+| `GET /api/approvals?status=pending\|decided\|all&limit=&offset=` | Approval list; pending ones include their artifacts |
+| `POST /api/approvals/:id/decide` | Body `{ decision: approved\|rejected, note? }` |
+| `POST /api/approvals/:id/redeliver` | Retries a failed action webhook delivery |
+| `DELETE /api/demo` | Removes the demo data and keeps your own work |
+| `GET /api/schedule` | Schedules, event rules, upcoming runs, server time |
+| `POST /api/scheduler/tick` | Runs the scheduler now; returns `{ initialized, due, recovered, errors, runIds, skipped?, server_time }` |
+| `GET /api/performance?window=7\|30\|90&days=7\|14\|30` | Totals, per-department metrics + recommendation + trend, company trend |
+| `GET /api/settings` | Settings plus integration meta and month-to-date spend |
+| `PATCH /api/settings` | Subset of `{ org_name, owner_name, provider, model, base_url, timezone, schedule_enabled, monthly_budget_usd, daily_run_limit, price_in_usd, price_out_usd, strict_gates, retention_days, max_amount }` |
+| `POST /api/signals` | Ingest a signal (session or `SIGNALS_TOKEN` bearer) |
+| `GET /api/export/runs.csv?window=` | CSV of runs (optional window in days, up to 5,000 rows) |
+| `GET /api/export/evaluations.csv` | CSV of evaluations (up to 5,000 rows) |
+
+## Operations
+
+- **Logs:** `npx wrangler tail` streams live Worker logs (queue failures, scheduled errors, console output).
+- **Failed runs:** a run that uses all its attempts is marked `failed` with its last error; use **Run again**. Messages reach `headcount-runs-dlq` only if the Worker cannot record the outcome, for example while D1 is down. The scheduler recovers those runs, so the queue rarely needs attention.
+- **Backups:** take periodic `wrangler d1 export` dumps, or use D1's Time Travel from the dashboard.
+- **Session invalidation:** resetting the passcode, or changing `APP_PASSWORD` or `SESSION_SECRET`, signs out every session. Signing out only clears that browser's cookie.
+- **Rotating `SIGNALS_TOKEN`:** update the secret and every webhook sender together.
+- **Cleanup:** remove the demo from Settings, and use the retention setting for old work.
+
+## Upgrading and rolling back
+
+To upgrade:
+
+1. Read the [changelog](../CHANGELOG.md) for new settings or secrets.
+2. Back up: `npx wrangler d1 export headcount-db --remote --output backup.sql`, and note the current time.
+3. `git pull` and `npm install`.
+4. `npm run db:migrate:remote`, always before deploying.
+5. `npm run deploy`, then `npm run check:deploy -- <url>`.
+
+To roll back the code, run `npx wrangler rollback`. Migrations only add to the database, so the previous version normally works with the newer schema. To restore the data as well, use D1 Time Travel: `npx wrangler d1 time-travel restore headcount-db --timestamp=<time before the upgrade>`. This discards everything written since then.
+
+## Questions
+
+**Does approving something pay or send it?** No. It records your decision, unless you connect the [action webhook](#action-webhook).
+
+**Can I use it for a team?** No. There is one passcode and one owner.
+
+**Can I add an agent without code?** No. See [Adding or changing an agent](../CONTRIBUTING.md#adding-or-changing-an-agent).
+
+**Why does my refund say the currency is not known?** Neither the input nor the model named one clearly. Write it in the input, such as `€49` or `49 EUR`.
+
+**Why is my provider refused?** Add its host to `LLM_ALLOWED_HOSTS`.
+
+## Troubleshooting
+
+| Symptom | Likely cause | Fix |
+| --- | --- | --- |
+| A tool gets `401` or `503` from `/api/signals` | Wrong or short `SIGNALS_TOKEN` | See [If something fails](walkthrough.md#if-something-fails) |
+| Login page says setup is not finished (`503`) | `SESSION_SECRET` missing or short, or `APP_PASSWORD` set and short | `npm run setup`, or `npm run init:local` on your own computer |
+| Login page asks for a setup link | No passcode yet, and no `SETUP_CODE` | `npm run passcode:reset` |
+| `401` on every API call right after login | Visiting via `http://` on a non-localhost host (cookie is `Secure` on https only), or clock skew | Use `https://` in production; use `localhost`/`127.0.0.1` locally |
+| Runs stay `queued` | A retry is pending, or the queue consumer is not deployed or has a different name | Check `wrangler.jsonc` producer/consumer/DLQ names; check `wrangler tail`; on Cloudflare, ensure the queue exists |
+| "Failed to start the remote proxy session" | Started with the remote-only `AI` binding and no Cloudflare login | Use `npm run dev`, or run `npx wrangler login` before `npm run dev:ai` |
+| The console is empty | New installs start blank | Send a signal, run an agent, or load the demo with `npm run demo:local` |
+| A live run fails with a budget or daily limit message | The limit in Settings was reached | Raise it, or wait for the next day or month (UTC) |
+| A live run says the model was deprecated | The provider retired it | Choose a current model in Settings |
+| Scheduled agents never fire | Schedules are lazily initialized; first tick only sets `next_run_at` | Wait for the next matching minute after the first tick, or check `wrangler tail`; confirm Settings → Scheduled runs is on and the agent is enabled |
+| Saving Settings says to set `LLM_API_KEY` or add the Workers AI binding | Missing secret or binding for the chosen provider | Add it, redeploy if bindings changed, then save again |
+| "The API key may not be sent to …" | The provider host is not allowed | Add it to `LLM_ALLOWED_HOSTS` |
+| Vitest fails to start with cloudflare pool errors | Stale `dist/client` or missing deps | Run `npm install`, `npm run build`, then `npm test` |
