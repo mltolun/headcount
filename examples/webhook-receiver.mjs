@@ -25,6 +25,14 @@ export function decide(action) {
 // Keep these somewhere durable in a real receiver, so a restart does not forget them.
 const seen = new Set();
 
+/** The action in a verified body, or null for a repeat. The id is read from the body because it is signed. */
+export function accept(body) {
+  const { approval_id: id, action } = JSON.parse(body);
+  if (seen.has(id)) return null;
+  seen.add(id);
+  return { id, action };
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const secret = process.env.ACTION_WEBHOOK_SECRET;
   if (!secret) throw new Error('Set ACTION_WEBHOOK_SECRET.');
@@ -36,12 +44,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     }
     if (req.method !== 'POST' || !verify(secret, req.headers['x-headcount-signature'], body))
       return res.writeHead(401).end();
-    const key = req.headers['idempotency-key'];
-    if (!seen.has(key)) {
-      seen.add(key);
-      const { action } = JSON.parse(body);
+    const fresh = accept(body);
+    if (fresh) {
       // Your refund, publish, or send call goes here for 'automatic' actions.
-      console.log(key, decide(action), action);
+      console.log('%s', fresh.id, decide(fresh.action), fresh.action);
     }
     res.writeHead(200).end('ok');
   }).listen(Number(process.env.PORT) || 3000);

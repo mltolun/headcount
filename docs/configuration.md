@@ -345,7 +345,7 @@ By default, approving something only records your decision. To pass approved act
 Your receiver must:
 
 1. **Verify the signature.** `X-Headcount-Signature` is `t=<unix seconds>,v1=<hex>`, where the hex value is HMAC-SHA-256 of `<t>.<raw body>` with your secret. Compare in constant time and refuse requests more than a few minutes old.
-2. **Ignore repeats.** `Idempotency-Key` is the approval ID. The same action can arrive more than once.
+2. **Ignore repeats.** The same action can arrive more than once. Recognise it by `approval_id` in the body. The `Idempotency-Key` header holds the same ID, but the signature does not cover headers, so do not rely on it.
 3. **Act only on `source: "agent"`.** That is a typed request from the agent. `"policy"` means the Worker held the run on its own, so there is no typed amount: treat it as a task for a person.
 4. **Apply its own limits,** such as a maximum refund and the currencies you accept. The run's text was written by a model and must not be treated as instructions.
 
