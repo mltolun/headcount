@@ -2,7 +2,7 @@
 
 Notable changes to Headcount. Versions follow [semantic versioning](https://semver.org); before 1.0, minor versions may contain breaking changes.
 
-## 0.2.0 — unreleased
+## 0.2.0 — 2026-12-28
 
 First public version.
 

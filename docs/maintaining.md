@@ -3,7 +3,7 @@
 ## Reviewing changes
 
 - Anything touching `gates.ts`, `auth.ts`, `delivery.ts`, or `llm.ts` needs a test for the unsafe case, not only the normal one.
-- Until the first release, change `migrations/0001_init.sql` directly. Afterwards, never edit a released file; add a new one ([rules](../CONTRIBUTING.md#changing-the-schema-or-seed-data)).
+- Never edit a released migration file; add a new one ([rules](../CONTRIBUTING.md#changing-the-schema-or-seed-data)).
 - Check that docs, `openapi.json`, and the changelog match the change.
 
 ## Issues and reports
@@ -22,5 +22,4 @@ Follow [Releasing](../CONTRIBUTING.md#releasing).
 ## Still to do
 
 - [ ] Put a private contact on the maintainer profile, for [conduct reports](../CODE_OF_CONDUCT.md). This is set on GitHub, not in the code.
-- [ ] Publish the first release ([Releasing](../CONTRIBUTING.md#releasing)). From then on, `0001_init.sql` is frozen.
 

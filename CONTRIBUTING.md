@@ -49,7 +49,7 @@ CI runs the same checks, follows the README quick start without Cloudflare crede
 | `src/client/pages/` | One file per top-level screen. The Connect page's cards are in `pages/connect/`. |
 | `src/client/components/` | Shared UI: drawers, org chart, autonomy dial, signals dialog, primitives. |
 | `src/client/styles/` | Stylesheets, imported in order by `styles.css`. Reuse existing tokens and patterns before adding new ones. |
-| `migrations/` | The database. Until the first release, one file, `0001_init.sql`. |
+| `migrations/` | The database. `0001_init.sql` creates it; later changes are new numbered files. |
 | `seeds/` | Optional demo history. |
 | `docs/` | Guides (start at `docs/README.md`), glossary, OpenAPI description, and screenshots. |
 | `scripts/` | Setup, checks, and `screenshots.mjs`, which retakes the pictures in the docs. |
@@ -90,11 +90,9 @@ CI runs the same checks, follows the README quick start without Cloudflare crede
 
 ## Changing the schema or seed data
 
-**Until the first release,** edit `migrations/0001_init.sql` directly, so that a new installation is created in one step. Then run `npm run db:reset:local`, which erases your local data: a database that already ran the file does not run it again. A deployed copy has to be changed by hand, or recreated.
+**Never edit a released file,** because people's databases cannot be recreated without losing their work. Add `0002_<name>.sql`, then `0003`, and so on, with at most one new file per release: keep editing it until that release is out. A database that already ran a file does not run it again, so after editing one, run `npm run db:reset:local`, which erases your local data.
 
-**From the first release,** never edit a released file again, because people's databases cannot be recreated without losing their work. Add `0002_<name>.sql`, then `0003`, and so on, with at most one new file per release: keep editing it until that release is out.
-
-- The departments and agents live in the same SQL. What the code needs to know about each agent is in `src/shared/agents.ts`. Signal types live in `src/shared/catalog.ts`.
+- The departments and agents are defined in `0001_init.sql`. What the code needs to know about each agent is in `src/shared/agents.ts`. Signal types live in `src/shared/catalog.ts`.
 - Do not bake absolute dates into demo data; seed timestamps relative to `strftime('now')` so the dashboard always looks alive.
 
 ## Adding or changing an agent

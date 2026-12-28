@@ -127,7 +127,7 @@ Then open `<your address>/#setup=<your SETUP_CODE>`, create your passcode, and g
 
 `migrations/0001_init.sql` creates everything: the tables, five departments, twenty agents, and the default settings (`My Company`, simulation, UTC, a budget of 25). Wrangler records which files have run in the `d1_migrations` table and runs each only once.
 
-Until the first release, changes are made in that file, so an existing database does not pick them up: recreate it, or apply the change by hand. From the first release, changes arrive as new numbered files, and `npm run db:migrate:remote` applies them ([rules](../CONTRIBUTING.md#changing-the-schema-or-seed-data)).
+Changes after 0.2.0 arrive as new numbered files, and `npm run db:migrate:remote` applies them ([rules](../CONTRIBUTING.md#changing-the-schema-or-seed-data)).
 
 New installs start blank. The demo history in `seeds/demo.sql` is optional: load it with `npm run demo:local` or `npm run demo:remote`, and remove it from **Settings**. Until you remove it, it counts toward trust scores.
 
@@ -488,7 +488,7 @@ To upgrade:
 1. Read the [changelog](../CHANGELOG.md) for new settings or secrets.
 2. Back up: `npx wrangler d1 export headcount-db --remote --output backup.sql`, and note the current time.
 3. `git pull` and `npm install`.
-4. `npm run db:migrate:remote`, always before deploying. Before the first release this adds nothing; see [The database](#the-database).
+4. `npm run db:migrate:remote`, always before deploying.
 5. `npm run deploy`, then `npm run check:deploy -- <url>`.
 
 To roll back the code, run `npx wrangler rollback`. Migrations only add to the database, so the previous version normally works with the newer schema. To restore the data as well, use D1 Time Travel: `npx wrangler d1 time-travel restore headcount-db --timestamp=<time before the upgrade>`. This discards everything written since then.
@@ -515,7 +515,7 @@ To roll back the code, run `npx wrangler rollback`. Migrations only add to the d
 | `401` on every API call right after login | Visiting via `http://` on a non-localhost host (cookie is `Secure` on https only), or clock skew | Use `https://` in production; use `localhost`/`127.0.0.1` locally |
 | Runs stay `queued` | A retry is pending, or the queue consumer is not deployed or has a different name | Check `wrangler.jsonc` producer/consumer/DLQ names; check `wrangler tail`; on Cloudflare, ensure the queue exists |
 | "Failed to start the remote proxy session" | Started with the remote-only `AI` binding and no Cloudflare login | Use `npm run dev`, or run `npx wrangler login` before `npm run dev:ai` |
-| A page shows an error after an upgrade | The database is missing a change | `npm run db:migrate:remote`; before the first release, see [The database](#the-database) |
+| A page shows an error after an upgrade | The database is missing a change | `npm run db:migrate:remote` |
 | The console is empty | New installs start blank | Send a signal, run an agent, or load the demo with `npm run demo:local` |
 | A live run fails with a budget or daily limit message | The limit in Settings was reached | Raise it, or wait for the next day or month (UTC) |
 | A live run says the model was deprecated | The provider retired it | Choose a current model in Settings |
