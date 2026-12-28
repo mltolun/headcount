@@ -302,7 +302,7 @@ Each department has an `autonomy` integer from 0 to 100 (defaults: Support 80, C
 | Finance | `money` | Invoice clerk is always held; the other Finance simulators never ask |
 | Research | none | Read-only; always returns `gate: null` |
 
-For non-gated runs, a **spot check** is created with probability `100 − autonomy` percent. Sampling is deterministic:
+A live run that read outside text (run input or recent signals), or whose answer had something removed or worth checking, always gets a spot check. For other non-gated runs, a **spot check** is created with probability `100 − autonomy` percent. Sampling is deterministic:
 
 ```
 hashString(runId) % 100 < 100 - autonomy
@@ -490,7 +490,7 @@ To upgrade:
 4. `npm run db:migrate:remote`, always before deploying.
 5. `npm run deploy`, then `npm run check:deploy -- <url>`.
 
-To roll back the code, run `npx wrangler rollback`. Migrations only add to the database, so the previous version normally works with the newer schema. To restore the data as well, use D1 Time Travel: `npx wrangler d1 time-travel restore headcount-db --timestamp=<time before the upgrade>`. This discards everything written since then.
+To roll back the code, run `npx wrangler rollback`. Migrations normally only add to the database, so the previous version works with the newer schema. **`0002_security.sql` is an exception:** it rebuilds the tables, and earlier code cannot write to them. Rolling back past it means restoring the data too. To restore the data, use D1 Time Travel: `npx wrangler d1 time-travel restore headcount-db --timestamp=<time before the upgrade>`. This discards everything written since then.
 
 ## Questions
 

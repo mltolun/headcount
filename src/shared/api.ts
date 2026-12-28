@@ -10,7 +10,9 @@ import type {
   PerformanceResponse,
   Run,
   RunListResponse,
+  QuarantineListResponse,
   ScheduleResponse,
+  SecurityEventListResponse,
   SettingsResponse,
   SignalSource,
 } from './types';
@@ -80,4 +82,7 @@ export interface ApiResponses {
   'GET /api/connect': ConnectResponse;
   'POST /api/sources': { source: SignalSource; token: string };
   'DELETE /api/sources/{id}': { ok: boolean };
+  'GET /api/security/events': SecurityEventListResponse;
+  'GET /api/security/quarantine': QuarantineListResponse;
+  'POST /api/security/quarantine/{id}/review': { ok: boolean; status: string };
 }

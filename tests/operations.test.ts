@@ -60,7 +60,7 @@ const get = <T = Record<string, unknown>>(sql: string, ...binds: unknown[]) =>
     .first<T>();
 
 async function request(path: string, init: RequestInit & { env?: Env } = {}): Promise<Response> {
-  const { token } = await createSessionToken(base);
+  const { token } = await createSessionToken(base, undefined, 'default');
   return app.request(
     path,
     { ...init, headers: { cookie: `hc_session=${token}`, 'content-type': 'application/json', ...init.headers } },
@@ -70,7 +70,7 @@ async function request(path: string, init: RequestInit & { env?: Env } = {}): Pr
 
 beforeEach(async () => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  await setSetting(base, 'provider', 'simulation');
+  await setSetting(base, 'provider', 'simulation', 'default');
   await base.DB.prepare(
     "DELETE FROM settings WHERE key IN ('strict_gates', 'daily_run_limit', 'monthly_budget_usd', 'retention_days', 'price_in_usd')",
   ).run();
@@ -80,22 +80,22 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('spending limits', () => {
-  const start = async () => (await createRun(base, { agentId: 'research-brief', trigger: 'manual' })).id;
+  const start = async () => (await createRun(base, { agentId: 'research-brief', trigger: 'manual' }, 'default')).id;
 
   beforeEach(async () => {
-    await setSetting(base, 'provider', 'workers_ai');
+    await setSetting(base, 'provider', 'workers_ai', 'default');
     await base.DB.prepare("UPDATE runs SET provider = 'simulation'").run();
   });
 
   it('stops before calling the model once the monthly budget is used', async () => {
-    await setSetting(base, 'monthly_budget_usd', '8.5');
-    await setSetting(base, 'price_in_usd', '1000');
+    await setSetting(base, 'monthly_budget_usd', '8.5', 'default');
+    await setSetting(base, 'price_in_usd', '1000', 'default');
     const env = live(answer());
-    await executeRun(env, await start());
-    expect((await liveUsage(base)).month_spend_usd).toBeGreaterThan(1);
+    await executeRun(env, await start(), 'default');
+    expect((await liveUsage(base, undefined, 'default')).month_spend_usd).toBeGreaterThan(1);
 
     const blocked = await start();
-    await executeRun(env, blocked);
+    await executeRun(env, blocked, 'default');
     expect(env.calls()).toBe(1);
     expect(await get('SELECT status, error FROM runs WHERE id = ?', blocked)).toMatchObject({
       status: 'failed',
@@ -104,19 +104,19 @@ describe('spending limits', () => {
   });
 
   it('stops at the daily limit, but never limits simulation', async () => {
-    await setSetting(base, 'daily_run_limit', '1');
+    await setSetting(base, 'daily_run_limit', '1', 'default');
     const env = live(answer());
-    await executeRun(env, await start());
+    await executeRun(env, await start(), 'default');
     const blocked = await start();
-    await executeRun(env, blocked);
+    await executeRun(env, blocked, 'default');
     expect(env.calls()).toBe(1);
     expect(await get('SELECT error FROM runs WHERE id = ?', blocked)).toMatchObject({
       error: expect.stringContaining('daily limit'),
     });
 
-    await setSetting(base, 'provider', 'simulation');
+    await setSetting(base, 'provider', 'simulation', 'default');
     const simulated = await start();
-    await executeRun(env, simulated);
+    await executeRun(env, simulated, 'default');
     expect(await get('SELECT status, cost_usd FROM runs WHERE id = ?', simulated)).toEqual({
       status: 'completed',
       cost_usd: 0,
@@ -127,30 +127,30 @@ describe('spending limits', () => {
     const together = async () => {
       const env = live(answer());
       const ids = await Promise.all(Array.from({ length: 6 }, start));
-      await Promise.all(ids.map((id) => executeRun(env, id)));
+      await Promise.all(ids.map((id) => executeRun(env, id, 'default')));
       return env.calls();
     };
-    await setSetting(base, 'daily_run_limit', '2');
+    await setSetting(base, 'daily_run_limit', '2', 'default');
     expect(await together()).toBe(2);
 
     await base.DB.prepare("UPDATE runs SET provider = 'simulation'").run();
-    await setSetting(base, 'daily_run_limit', '100');
+    await setSetting(base, 'daily_run_limit', '100', 'default');
     // Each call reserves 8,000 tokens in and 4,096 out: about $0.0059 at the default prices.
-    await setSetting(base, 'monthly_budget_usd', '0.007');
+    await setSetting(base, 'monthly_budget_usd', '0.007', 'default');
     const spent = await together();
     expect(spent).toBeGreaterThan(0);
-    expect((await liveUsage(base)).month_spend_usd).toBeLessThanOrEqual(0.007);
+    expect((await liveUsage(base, undefined, 'default')).month_spend_usd).toBeLessThanOrEqual(0.007);
   });
 
   it('keeps the usage of every attempt, including answers that could not be used', async () => {
     const id = await start();
-    await expect(executeRun(live(''), id)).rejects.toThrow('no text');
-    await executeRun(live(answer()), id);
+    await expect(executeRun(live(''), id, 'default')).rejects.toThrow('no text');
+    await executeRun(live(answer()), id, 'default');
     const run = await get<{ status: string; tokens_in: number; cost_usd: number }>(
       'SELECT status, tokens_in, cost_usd FROM runs WHERE id = ?',
       id,
     );
-    expect(run).toMatchObject({ status: 'completed', tokens_in: 2000 });
+    expect(run).toMatchObject({ status: 'waiting_approval', tokens_in: 2000 });
     expect(run!.cost_usd).toBeCloseTo((2 * (1000 * 0.35 + 1000 * 0.75)) / 1_000_000, 10);
   });
 });
@@ -209,9 +209,9 @@ describe('requested figures', () => {
 
 describe('Workers AI answers', () => {
   const answer = async (response: unknown) => {
-    await setSetting(base, 'provider', 'workers_ai');
-    const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' });
-    await executeRun({ ...base, AI: { run: async () => response } }, id);
+    await setSetting(base, 'provider', 'workers_ai', 'default');
+    const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' }, 'default');
+    await executeRun({ ...base, AI: { run: async () => response } }, id, 'default');
     return get('SELECT status, summary, error, tokens_out FROM runs WHERE id = ?', id);
   };
 
@@ -234,7 +234,7 @@ describe('Workers AI answers', () => {
 
 describe('Workers AI errors', () => {
   it('fails at once on a retired model but retries when capacity runs out', async () => {
-    await setSetting(base, 'provider', 'workers_ai');
+    await setSetting(base, 'provider', 'workers_ai', 'default');
     const fail = (message: string): Env => ({
       ...base,
       AI: {
@@ -243,20 +243,20 @@ describe('Workers AI errors', () => {
         },
       },
     });
-    const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' });
-    await expect(executeRun(fail('3040: Capacity temporarily exceeded'), id)).rejects.toThrow('3040');
+    const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' }, 'default');
+    await expect(executeRun(fail('3040: Capacity temporarily exceeded'), id, 'default')).rejects.toThrow('3040');
     expect(await get('SELECT status FROM runs WHERE id = ?', id)).toEqual({ status: 'queued' });
-    await executeRun(fail('5028: this model was deprecated'), id);
+    await executeRun(fail('5028: this model was deprecated'), id, 'default');
     expect(await get('SELECT status, attempts FROM runs WHERE id = ?', id)).toEqual({ status: 'failed', attempts: 2 });
   });
 });
 
 describe('gate screening', () => {
   async function reply(output: string): Promise<string> {
-    await setSetting(base, 'provider', 'workers_ai');
-    const { id } = await createRun(base, { agentId: 'support-reply', trigger: 'manual', input: 'Hello' });
-    await executeRun(live(answer({ output })), id);
-    return (await get<{ status: string }>('SELECT status FROM runs WHERE id = ?', id))!.status;
+    await setSetting(base, 'provider', 'workers_ai', 'default');
+    const { id } = await createRun(base, { agentId: 'support-reply', trigger: 'manual', input: 'Hello' }, 'default');
+    await executeRun(live(answer({ output })), id, 'default');
+    return (await get<{ kind: string }>('SELECT kind FROM approvals WHERE run_id = ?', id))!.kind;
   }
 
   it.each([
@@ -268,14 +268,14 @@ describe('gate screening', () => {
     '返金いたします',
     'Мы вернём деньги',
   ])('holds "%s"', async (output) => {
-    await setSetting(base, 'strict_gates', '0');
-    expect(await reply(output)).toBe('waiting_approval');
+    await setSetting(base, 'strict_gates', '0', 'default');
+    expect(await reply(output)).toBe('gate');
   });
 
   it('holds every live reply unless strict approval is off', async () => {
-    expect(await reply('Open Settings and choose Import.')).toBe('waiting_approval');
-    await setSetting(base, 'strict_gates', '0');
-    expect(await reply('Open Settings and choose Import.')).toBe('completed');
+    expect(await reply('Open Settings and choose Import.')).toBe('gate');
+    await setSetting(base, 'strict_gates', '0', 'default');
+    expect(await reply('Open Settings and choose Import.')).toBe('spot_check');
   });
 });
 
@@ -291,33 +291,35 @@ describe('signals', () => {
   beforeEach(() => base.DB.prepare('UPDATE signals SET created_at = ?').bind('2026-01-01T00:00:00.000Z').run());
 
   it('creates one set of runs when a sender repeats the same event', async () => {
-    const first = await ingestSignal(base, { ...signal, idempotencyKey: 'evt-1' });
+    const first = await ingestSignal(base, { ...signal, idempotencyKey: 'evt-1' }, 'default');
     const runs = await count('runs');
-    const again = await ingestSignal(base, { ...signal, idempotencyKey: 'evt-1' });
+    const again = await ingestSignal(base, { ...signal, idempotencyKey: 'evt-1' }, 'default');
     expect(again).toEqual({ ...first, runIds: expect.arrayContaining(first.runIds), duplicate: true });
     expect(await count('runs')).toBe(runs);
 
     const [a, b] = await Promise.all(
-      ['evt-2', 'evt-2'].map((idempotencyKey) => ingestSignal(base, { ...signal, idempotencyKey })),
+      ['evt-2', 'evt-2'].map((idempotencyKey) => ingestSignal(base, { ...signal, idempotencyKey }, 'default')),
     );
     expect(a!.signalId).toBe(b!.signalId);
     expect(await count('runs')).toBe(runs + first.runIds.length);
   });
 
   it('rejects oversized payloads and bursts', async () => {
-    await expect(ingestSignal(base, { ...signal, payload: { x: 'x'.repeat(20_000) } })).rejects.toMatchObject({
+    await expect(
+      ingestSignal(base, { ...signal, payload: { x: 'x'.repeat(20_000) } }, 'default'),
+    ).rejects.toMatchObject({
       status: 413,
     });
     await base.DB.batch(
       Array.from({ length: SIGNALS_PER_MINUTE - 1 }, (_, i) =>
-        base.DB.prepare("INSERT INTO signals (id, type, title) VALUES (?, 'lead.added', 'Burst')").bind(
-          `sig-burst-${i}`,
-        ),
+        base.DB.prepare(
+          "INSERT INTO signals (tenant_id, id, type, title) VALUES ('default', ?, 'lead.added', 'Burst')",
+        ).bind(`sig-burst-${i}`),
       ),
     );
-    const together = await Promise.allSettled([1, 2, 3].map(() => ingestSignal(base, signal)));
+    const together = await Promise.allSettled([1, 2, 3].map(() => ingestSignal(base, signal, 'default')));
     expect(together.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
-    await expect(ingestSignal(base, signal)).rejects.toMatchObject({ status: 429 });
+    await expect(ingestSignal(base, signal, 'default')).rejects.toMatchObject({ status: 429 });
     await base.DB.prepare("DELETE FROM signals WHERE id LIKE 'sig-burst-%'").run();
     expect(
       (await request('/api/signals', { method: 'POST', body: JSON.stringify({ ...signal, body: 'x'.repeat(70_000) }) }))
@@ -326,8 +328,8 @@ describe('signals', () => {
   });
 
   it('simulates a refund for the customer and amount in the signal', async () => {
-    const { runIds } = await ingestSignal(base, signal);
-    for (const id of runIds) await executeRun(base, id);
+    const { runIds } = await ingestSignal(base, signal, 'default');
+    for (const id of runIds) await executeRun(base, id, 'default');
     const approval = await get(
       "SELECT title, amount_cents FROM approvals WHERE agent_id = 'support-reply' AND run_id IN (SELECT value FROM json_each(?))",
       JSON.stringify(runIds),
@@ -341,12 +343,16 @@ describe('every simulated agent', () => {
     const { results } = await base.DB.prepare('SELECT id FROM agents').all<{ id: string }>();
     expect(results).toHaveLength(20);
     for (const { id: agentId } of results) {
-      const { id } = await createRun(base, {
-        agentId,
-        trigger: 'manual',
-        input: 'Quarterly review of the import guide',
-      });
-      await executeRun(base, id);
+      const { id } = await createRun(
+        base,
+        {
+          agentId,
+          trigger: 'manual',
+          input: 'Quarterly review of the import guide',
+        },
+        'default',
+      );
+      await executeRun(base, id, 'default');
       const read = () =>
         get(
           'SELECT r.status, r.summary, r.output, (SELECT COUNT(*) FROM artifacts WHERE run_id = r.id) AS artifacts FROM runs r WHERE r.id = ?',
@@ -361,7 +367,7 @@ describe('every simulated agent', () => {
         base.DB.prepare('DELETE FROM approvals WHERE run_id = ?').bind(id),
         base.DB.prepare("UPDATE runs SET status = 'queued' WHERE id = ?").bind(id),
       ]);
-      await executeRun(base, id);
+      await executeRun(base, id, 'default');
       expect(await read(), agentId).toEqual(first);
     }
   });
@@ -369,8 +375,8 @@ describe('every simulated agent', () => {
 
 describe('action webhook', () => {
   async function held(agentId = 'finance-invoices'): Promise<string> {
-    const { id } = await createRun(base, { agentId, trigger: 'manual' });
-    await executeRun(base, id);
+    const { id } = await createRun(base, { agentId, trigger: 'manual' }, 'default');
+    await executeRun(base, id, 'default');
     return (await get<{ id: string }>('SELECT id FROM approvals WHERE run_id = ?', id))!.id;
   }
   const status = (id: string) =>
@@ -379,9 +385,9 @@ describe('action webhook', () => {
   it('sends an approved gate once, signed, with the typed action', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('ok'));
     const id = await held();
-    expect(await decideApproval(WEBHOOK, id, 'approved', 'Go')).toMatchObject({ delivery: 'pending' });
+    expect(await decideApproval(WEBHOOK, id, 'approved', 'Go', 'default')).toMatchObject({ delivery: 'pending' });
     expect(await status(id)).toMatchObject({ status: 'approved', delivery_status: 'delivered', delivery_attempts: 1 });
-    await deliverAction(WEBHOOK, id, Date.now() + 86400_000);
+    await deliverAction(WEBHOOK, id, Date.now() + 86400_000, 'default');
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     const [url, init] = fetchMock.mock.calls[0]!;
@@ -410,11 +416,23 @@ describe('action webhook', () => {
 
   it('never sends rejections, spot checks, or anything while unconfigured', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('ok'));
-    await decideApproval(WEBHOOK, await held(), 'rejected');
+    await decideApproval(WEBHOOK, await held(), 'rejected', undefined, 'default');
     await base.DB.prepare('UPDATE departments SET autonomy = 0').run();
-    await decideApproval(WEBHOOK, await held('research-brief'), 'approved');
-    await decideApproval({ ...WEBHOOK, ACTION_WEBHOOK_SECRET: undefined }, await held(), 'approved');
-    await decideApproval({ ...WEBHOOK, ACTION_WEBHOOK_URL: 'http://hooks.example' }, await held(), 'approved');
+    await decideApproval(WEBHOOK, await held('research-brief'), 'approved', undefined, 'default');
+    await decideApproval(
+      { ...WEBHOOK, ACTION_WEBHOOK_SECRET: undefined },
+      await held(),
+      'approved',
+      undefined,
+      'default',
+    );
+    await decideApproval(
+      { ...WEBHOOK, ACTION_WEBHOOK_URL: 'http://hooks.example' },
+      await held(),
+      'approved',
+      undefined,
+      'default',
+    );
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -424,24 +442,24 @@ describe('action webhook', () => {
       .spyOn(globalThis, 'fetch')
       .mockImplementation(async () => new Response('no', { status: code }));
     const id = await held();
-    await decideApproval(WEBHOOK, id, 'approved');
+    await decideApproval(WEBHOOK, id, 'approved', undefined, 'default');
     expect(await status(id)).toMatchObject({ status: 'approved', delivery_status: 'pending', delivery_attempts: 1 });
-    await runScheduler(WEBHOOK, new Date());
+    await runScheduler(WEBHOOK, new Date(), 'default');
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     for (let day = 1; day < MAX_DELIVERY_ATTEMPTS; day++)
-      await deliverAction(WEBHOOK, id, Date.now() + day * 86400_000);
+      await deliverAction(WEBHOOK, id, Date.now() + day * 86400_000, 'default');
     expect(await status(id)).toMatchObject({ delivery_status: 'failed', delivery_attempts: MAX_DELIVERY_ATTEMPTS });
     code = 200;
-    expect(await retryDelivery(WEBHOOK, id)).toBe(true);
+    expect(await retryDelivery(WEBHOOK, id, 'default')).toBe(true);
     expect(await status(id)).toMatchObject({ delivery_status: 'delivered' });
-    expect(await retryDelivery(WEBHOOK, id)).toBe(false);
+    expect(await retryDelivery(WEBHOOK, id, 'default')).toBe(false);
   });
 });
 
 describe('sessions and login', () => {
   it('rejects expired, tampered, and foreign sessions', async () => {
-    const { token } = await createSessionToken(base);
+    const { token } = await createSessionToken(base, undefined, 'default');
     const [payload, signature] = token.split('.');
     const forged = btoa(JSON.stringify({ sub: 'owner', exp: 9999999999 })).replaceAll('=', '');
     expect(await verifySessionToken(base, token)).toBeTruthy();
@@ -453,7 +471,9 @@ describe('sessions and login', () => {
   });
 
   it('locks an address after eight attempts, even in parallel, and unlocks it later', async () => {
-    const results = await Promise.all(Array.from({ length: 12 }, () => takeLoginAttempt(base, '203.0.113.9')));
+    const results = await Promise.all(
+      Array.from({ length: 12 }, () => takeLoginAttempt(base, '203.0.113.9', undefined, 'default')),
+    );
     expect(results.filter(Boolean)).toHaveLength(8);
     const login = (ip: string) =>
       app.request(
@@ -463,7 +483,7 @@ describe('sessions and login', () => {
       );
     expect((await login('203.0.113.9')).status).toBe(429);
     expect((await login('203.0.113.10')).status).toBe(200);
-    expect(await takeLoginAttempt(base, '203.0.113.9', Date.now() + 11 * 60_000)).toBe(true);
+    expect(await takeLoginAttempt(base, '203.0.113.9', Date.now() + 11 * 60_000, 'default')).toBe(true);
   });
 });
 
@@ -494,7 +514,11 @@ describe('API validation and queries', () => {
       };
     expect((await request('/api/runs?limit=1.5&offset=0.5')).status).toBe(200);
     expect((await list('limit=2')).items).toHaveLength(2);
-    const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual', input: 'needle_100% found' });
+    const { id } = await createRun(
+      base,
+      { agentId: 'support-tag', trigger: 'manual', input: 'needle_100% found' },
+      'default',
+    );
     expect((await list('q=NEEDLE_100%25')).items.map((r) => r.id)).toEqual([id]);
     expect((await list('q=needleX100')).total).toBe(0);
 
@@ -527,7 +551,7 @@ describe('API validation and queries', () => {
     expect(((await res.json()) as { agent: { event_types: string[] } }).agent.event_types).toEqual([
       'question.received',
     ]);
-    const { runIds } = await ingestSignal(base, { type: 'question.received', title: 'How?' });
+    const { runIds } = await ingestSignal(base, { type: 'question.received', title: 'How?' }, 'default');
     expect(runIds).toHaveLength(2);
   });
 });
@@ -536,7 +560,7 @@ describe('metrics in SQL', () => {
   it('counts each run once and matches its approval and rating', async () => {
     await base.DB.prepare('DELETE FROM runs').run();
     const make = async (status: string, day: string) => {
-      const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' });
+      const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' }, 'default');
       await base.DB.prepare(
         'UPDATE runs SET status = ?, created_at = ?, latency_ms = 1000, tokens_in = 10, tokens_out = 5 WHERE id = ?',
       )
@@ -546,12 +570,14 @@ describe('metrics in SQL', () => {
     };
     const approve = (runId: string, kind: string, status: string) =>
       base.DB.prepare(
-        "INSERT INTO approvals (id, run_id, department_id, agent_id, kind, title, status) VALUES (?, ?, 'support', 'support-tag', ?, 'T', ?)",
+        "INSERT INTO approvals (tenant_id, id, run_id, department_id, agent_id, kind, title, status) VALUES ('default', ?, ?, 'support', 'support-tag', ?, 'T', ?)",
       )
         .bind(`apr-${runId}`, runId, kind, status)
         .run();
     const rated = await make('completed', '10');
-    await base.DB.prepare("INSERT INTO evaluations (id, run_id, department_id, score) VALUES ('e1', ?, 'support', 4)")
+    await base.DB.prepare(
+      "INSERT INTO evaluations (tenant_id, id, run_id, department_id, score) VALUES ('default', 'e1', ?, 'support', 4)",
+    )
       .bind(rated)
       .run();
     await make('completed', '11');
@@ -563,7 +589,7 @@ describe('metrics in SQL', () => {
     await base.DB.prepare("UPDATE runs SET cancelled_at = 'x' WHERE id = ?").bind(cancelled).run();
     await make('completed', '01');
 
-    const buckets = await loadBuckets(base, '2026-12-05T00:00:00.000Z');
+    const buckets = await loadBuckets(base, '2026-12-05T00:00:00.000Z', 'default');
     expect(buckets.map((b) => b.date).sort()).toEqual(['2026-12-10', '2026-12-11']);
     expect(computeMetrics(buckets)).toMatchObject({
       runs: 7,
@@ -590,7 +616,7 @@ describe('retention and demo data', () => {
   it('deletes only old, finished work', async () => {
     const old = '2025-01-01T00:00:00.000Z';
     const make = async (status: string) => {
-      const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' });
+      const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' }, 'default');
       await base.DB.prepare('UPDATE runs SET status = ?, created_at = ? WHERE id = ?').bind(status, old, id).run();
       return id;
     };
@@ -598,22 +624,22 @@ describe('retention and demo data', () => {
     const waiting = await make('waiting_approval');
     const undelivered = await make('completed');
     await base.DB.prepare(
-      `INSERT INTO approvals (id, run_id, agent_id, department_id, kind, title, status, created_at, delivery_status)
-       VALUES ('apr-undelivered', ?, 'support-tag', 'support', 'gate', 'Refund', 'approved', ?, 'failed')`,
+      `INSERT INTO approvals (tenant_id, id, run_id, agent_id, department_id, kind, title, status, created_at, delivery_status)
+       VALUES ('default', 'apr-undelivered', ?, 'support-tag', 'support', 'gate', 'Refund', 'approved', ?, 'failed')`,
     )
       .bind(undelivered, old)
       .run();
-    await purgeOldData(base, 0, new Date());
+    await purgeOldData(base, 0, new Date(), 'default');
     expect(await get('SELECT id FROM runs WHERE id = ?', finished)).toBeTruthy();
-    await purgeOldData(base, 90, new Date());
+    await purgeOldData(base, 90, new Date(), 'default');
     expect(await get('SELECT id FROM runs WHERE id = ?', finished)).toBeNull();
     expect(await get('SELECT id FROM runs WHERE id = ?', waiting)).toBeTruthy();
     expect(await get('SELECT id FROM runs WHERE id = ?', undelivered)).toBeTruthy();
   });
 
   it('removes the demo history but keeps real work', async () => {
-    const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' });
-    await clearDemoData(base);
+    const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' }, 'default');
+    await clearDemoData(base, 'default');
     expect(await get("SELECT COUNT(*) AS n FROM runs WHERE trigger = 'seed'")).toEqual({ n: 0 });
     expect(await get("SELECT COUNT(*) AS n FROM approvals WHERE id LIKE '%-seed-%'")).toEqual({ n: 0 });
     expect(await get('SELECT id FROM runs WHERE id = ?', id)).toBeTruthy();
@@ -634,7 +660,7 @@ describe('alerts', () => {
     });
     const env = { ...base, ALERT_WEBHOOK_URL: URL_SLACK };
     await base.DB.prepare("DELETE FROM settings WHERE key = 'alerts_sent_until'").run();
-    await sendAlerts(env, at(6));
+    await sendAlerts(env, at(6), 'default');
     expect(sent).toHaveLength(0);
 
     await new Promise((resolve) => setTimeout(resolve, 1100));
@@ -644,23 +670,23 @@ describe('alerts', () => {
       ['run.failed', 'Boom'],
     ])
       await base.DB.prepare(
-        "INSERT INTO audit_log (actor, action, entity_type, detail, created_at) VALUES ('system', ?, 'run', ?, ?)",
+        "INSERT INTO audit_log (tenant_id, actor, action, entity_type, detail, created_at) VALUES ('default', 'system', ?, 'run', ?, ?)",
       )
         .bind(action, detail, new Date().toISOString())
         .run();
 
-    await expect(sendAlerts(env, at(10))).rejects.toThrow('500');
+    await expect(sendAlerts(env, at(10), 'default')).rejects.toThrow('500');
     status = 200;
-    await sendAlerts(env, at(10));
-    await sendAlerts(env, at(20));
+    await sendAlerts(env, at(10), 'default');
+    await sendAlerts(env, at(20), 'default');
     expect(sent).toHaveLength(2);
     expect(JSON.parse(sent[1]!)).toEqual({ text: 'Headcount: 2 new approvals, 1 failed run.' });
   });
 
   it('stays off without an https address', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch');
-    await sendAlerts(base, at(10));
-    await sendAlerts({ ...base, ALERT_WEBHOOK_URL: 'http://chat.example' }, at(10));
+    await sendAlerts(base, at(10), 'default');
+    await sendAlerts({ ...base, ALERT_WEBHOOK_URL: 'http://chat.example' }, at(10), 'default');
     expect(fetch).not.toHaveBeenCalled();
   });
 });

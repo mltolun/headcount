@@ -84,7 +84,7 @@ You can change each agent's instructions and schedule, pause it, or choose what 
 
 **Risky work waits.** The server decides what needs approval, so a model cannot skip it by not asking. With a real model, every message to a customer waits for you too, unless you turn that off.
 
-**Other work is spot-checked.** Each department has an autonomy setting. At 80%, about one ordinary run in five waits for you.
+**Other work is spot-checked.** Each department has an autonomy setting. At 80%, about one ordinary run in five waits for you. With a real model, work that read outside text (your input or recent signals) always waits, because it can carry hidden instructions.
 
 **You rate the work.** Ratings and approvals make up a trust score. When a department does well, Headcount suggests checking it less. When it does badly, it suggests checking more. Nothing changes until you agree.
 

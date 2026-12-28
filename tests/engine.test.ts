@@ -85,10 +85,11 @@ beforeEach(async () => {
 describe('hard gates with a live model', () => {
   async function runLive(agentId: string, response: string, input = 'Standard run'): Promise<RunRow> {
     await setProvider('workers_ai');
-    const { id } = await createRun(base, { agentId, trigger: 'manual', input });
+    const { id } = await createRun(base, { agentId, trigger: 'manual', input }, 'default');
     await executeRun(
       withModel(() => response),
       id,
+      'default',
     );
     return (await runRow(id))!;
   }
@@ -139,11 +140,11 @@ describe('hard gates with a live model', () => {
     });
   });
 
-  it('lets ordinary work through when strict approval is off and nothing gated is involved', async () => {
-    await setSetting(base, 'strict_gates', '0');
+  it('asks only for a spot check when strict approval is off and nothing gated is involved', async () => {
+    await setSetting(base, 'strict_gates', '0', 'default');
     expect(await runLive('support-reply', answer({ gate: null }), 'How do I import notes?')).toMatchObject({
-      status: 'completed',
-      approvals: 0,
+      status: 'waiting_approval',
+      kind: 'spot_check',
     });
   });
 
@@ -157,26 +158,26 @@ describe('hard gates with a live model', () => {
 
 describe('run recovery', () => {
   it('never saves a run without its approval', async () => {
-    const { id } = await createRun(base, { agentId: 'finance-invoices', trigger: 'manual' });
-    await expect(executeRun({ ...base, DB: failingDb('INSERT INTO approvals', 1) }, id)).rejects.toThrow(
+    const { id } = await createRun(base, { agentId: 'finance-invoices', trigger: 'manual' }, 'default');
+    await expect(executeRun({ ...base, DB: failingDb('INSERT INTO approvals', 1) }, id, 'default')).rejects.toThrow(
       'D1 unavailable',
     );
     expect(await runRow(id)).toMatchObject({ status: 'queued', approvals: 0, artifacts: 0 });
-    await executeRun(base, id);
+    await executeRun(base, id, 'default');
     expect(await runRow(id)).toMatchObject({ status: 'waiting_approval', approvals: 1, attempts: 2, error: null });
   });
 
   it('retries a temporary model failure, then fails once attempts run out', async () => {
     await setProvider('workers_ai');
-    const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' });
+    const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' }, 'default');
     const down = withModel(() => {
       throw new Error('503 overloaded');
     });
     for (let i = 1; i < MAX_ATTEMPTS; i++) {
-      await expect(executeRun(down, id)).rejects.toThrow('503');
+      await expect(executeRun(down, id, 'default')).rejects.toThrow('503');
       expect(await runRow(id)).toMatchObject({ status: 'queued', attempts: i });
     }
-    await executeRun(down, id);
+    await executeRun(down, id, 'default');
     expect(await runRow(id)).toMatchObject({ status: 'failed', error: '503 overloaded', attempts: MAX_ATTEMPTS });
   });
 
@@ -191,8 +192,8 @@ describe('run recovery', () => {
         [401, 'failed'],
       ] as const) {
         fetchMock.mockResolvedValueOnce(new Response('nope', { status }));
-        const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' });
-        await executeRun(env, id).catch(() => undefined);
+        const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' }, 'default');
+        await executeRun(env, id, 'default').catch(() => undefined);
         expect((await runRow(id))!.status, String(status)).toBe(expected);
       }
     } finally {
@@ -203,7 +204,7 @@ describe('run recovery', () => {
   it('re-dispatches lost runs and fails those with no attempts left', async () => {
     const old = '2026-01-01T00:00:00.000Z';
     const make = async (status: string, attempts: number) => {
-      const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' });
+      const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' }, 'default');
       await base.DB.prepare('UPDATE runs SET status = ?, attempts = ?, created_at = ?, started_at = ? WHERE id = ?')
         .bind(status, attempts, old, old, id)
         .run();
@@ -212,51 +213,58 @@ describe('run recovery', () => {
     const lost = await make('queued', 0);
     const interrupted = await make('running', 1);
     const exhausted = await make('running', MAX_ATTEMPTS);
-    const { id: fresh } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' });
+    const { id: fresh } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' }, 'default');
 
     const { sent, queue } = recordingQueue();
-    await recoverStaleRuns({ ...base, RUN_QUEUE: queue });
+    await recoverStaleRuns({ ...base, RUN_QUEUE: queue }, undefined, 'default');
     expect(sent).toEqual(expect.arrayContaining([lost, interrupted]));
     expect(sent).not.toContain(fresh);
     expect((await runRow(exhausted))!.status).toBe('failed');
-    expect(await recoverStaleRuns({ ...base, RUN_QUEUE: queue })).toEqual([]);
+    expect(await recoverStaleRuns({ ...base, RUN_QUEUE: queue }, undefined, 'default')).toEqual([]);
   });
 
   it('discards the result of a run cancelled while it was working', async () => {
     await setProvider('workers_ai');
-    const { id } = await createRun(base, { agentId: 'finance-invoices', trigger: 'manual' });
+    const { id } = await createRun(base, { agentId: 'finance-invoices', trigger: 'manual' }, 'default');
     await executeRun(
       {
         ...base,
         AI: {
           run: async () => {
-            await cancelRun(base, id);
+            await cancelRun(base, id, 'default');
             return { response: answer({ gate: null }) };
           },
         },
       },
       id,
+      'default',
     );
     expect(await runRow(id)).toMatchObject({ status: 'failed', error: null, approvals: 0, artifacts: 0 });
     expect(
       await base.DB.prepare('SELECT cancelled_at FROM runs WHERE id = ?').bind(id).first('cancelled_at'),
     ).toBeTruthy();
-    await expect(cancelRun(base, id)).rejects.toMatchObject({ status: 409 });
-    await expect(cancelRun(base, 'run-missing')).rejects.toMatchObject({ status: 404 });
+    await expect(cancelRun(base, id, 'default')).rejects.toMatchObject({ status: 409 });
+    await expect(cancelRun(base, 'run-missing', 'default')).rejects.toMatchObject({ status: 404 });
   });
 
   it('records a rejection on the approval, the run and the evaluation together', async () => {
-    const { id } = await createRun(base, { agentId: 'finance-invoices', trigger: 'manual' });
-    await executeRun(base, id);
+    const { id } = await createRun(base, { agentId: 'finance-invoices', trigger: 'manual' }, 'default');
+    await executeRun(base, id, 'default');
     const approval = await base.DB.prepare('SELECT id FROM approvals WHERE run_id = ?')
       .bind(id)
       .first<{ id: string }>();
     await expect(
-      decideApproval({ ...base, DB: failingDb('INSERT INTO evaluations') }, approval!.id, 'rejected'),
+      decideApproval(
+        { ...base, DB: failingDb('INSERT INTO evaluations') },
+        approval!.id,
+        'rejected',
+        undefined,
+        'default',
+      ),
     ).rejects.toThrow('D1 unavailable');
     expect((await runRow(id))!.status).toBe('waiting_approval');
 
-    await decideApproval(base, approval!.id, 'rejected', 'Wrong amount');
+    await decideApproval(base, approval!.id, 'rejected', 'Wrong amount', 'default');
     const saved = await base.DB.prepare(
       'SELECT r.status, r.verdict, a.status AS decision, e.verdict AS evaluation FROM runs r JOIN approvals a ON a.run_id = r.id JOIN evaluations e ON e.run_id = r.id WHERE r.id = ?',
     )
@@ -268,7 +276,9 @@ describe('run recovery', () => {
       decision: 'rejected',
       evaluation: 'needs_work',
     });
-    await expect(decideApproval(base, approval!.id, 'approved')).rejects.toMatchObject({ status: 409 });
+    await expect(decideApproval(base, approval!.id, 'approved', undefined, 'default')).rejects.toMatchObject({
+      status: 409,
+    });
   });
 });
 
@@ -278,14 +288,14 @@ describe('scheduler', () => {
   it('fires each due schedule once and moves it forward', async () => {
     await base.DB.prepare("UPDATE agents SET next_run_at = ? WHERE id = 'finance-weekly'").bind(window).run();
     const { sent, queue } = recordingQueue();
-    const first = await runScheduler({ ...base, RUN_QUEUE: queue });
+    const first = await runScheduler({ ...base, RUN_QUEUE: queue }, undefined, 'default');
     expect(first).toMatchObject({ due: 1, errors: 0 });
     expect(sent).toEqual(first.runIds);
     const run = await base.DB.prepare('SELECT agent_id, trigger, scheduled_for FROM runs WHERE id = ?')
       .bind(first.runIds[0]!)
       .first();
     expect(run).toEqual({ agent_id: 'finance-weekly', trigger: 'schedule', scheduled_for: window });
-    expect((await runScheduler({ ...base, RUN_QUEUE: queue })).due).toBe(0);
+    expect((await runScheduler({ ...base, RUN_QUEUE: queue }, undefined, 'default')).due).toBe(0);
   });
 
   it('keeps going when one agent fails and retries that window on the next tick', async () => {
@@ -295,10 +305,17 @@ describe('scheduler', () => {
       .bind(window)
       .all();
     const { sent, queue } = recordingQueue();
-    const partial = await runScheduler({ ...base, DB: failingDb('INSERT INTO runs', 1), RUN_QUEUE: queue });
+    const partial = await runScheduler(
+      { ...base, DB: failingDb('INSERT INTO runs', 1), RUN_QUEUE: queue },
+      undefined,
+      'default',
+    );
     expect(partial).toMatchObject({ due: results.length - 1, errors: 1 });
     expect(sent).toHaveLength(results.length - 1);
-    expect(await runScheduler({ ...base, RUN_QUEUE: queue })).toMatchObject({ due: 1, errors: 0 });
+    expect(await runScheduler({ ...base, RUN_QUEUE: queue }, undefined, 'default')).toMatchObject({
+      due: 1,
+      errors: 0,
+    });
   });
 });
 

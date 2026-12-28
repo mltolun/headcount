@@ -220,8 +220,8 @@ export function ProviderCard({ payload, onSaved }: SettingsCardProps) {
               <span style={{ fontSize: 13 }}>Approve every message to customers</span>
             </div>
             <span className="field-hint">
-              When off, Headcount looks for words such as “refund” or “discount” and holds those messages. It can miss
-              unusual wording.
+              When off, only messages with words such as “refund” or “discount” ask for approval, and it can miss
+              unusual wording. Live work that read outside text still waits for a spot check.
             </span>
           </div>
         </>

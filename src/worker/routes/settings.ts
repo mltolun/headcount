@@ -7,13 +7,14 @@ import { clearDemoData, liveUsage } from '../engine';
 import { body, boolean, numberIn, router } from '../http';
 import { ApiError, audit, getSettings, isDemoMode, nowIso, settingStatement, validTimezone } from '../lib';
 import { providerUrlError } from '../llm';
+import { guardConfig } from '../security/gateway';
 import type { Env } from '../types';
 
 export const settingsRoutes = router();
 
-async function settingsPayload(env: Env): Promise<SettingsResponse> {
-  const settings = await getSettings(env);
-  const usage = await liveUsage(env);
+async function settingsPayload(env: Env, tenantId: string): Promise<SettingsResponse> {
+  const settings = await getSettings(env, tenantId);
+  const usage = await liveUsage(env, new Date(), tenantId);
   return {
     settings,
     meta: {
@@ -22,39 +23,45 @@ async function settingsPayload(env: Env): Promise<SettingsResponse> {
       queue_binding: Boolean(env.RUN_QUEUE),
       schedule_cron: '* * * * *',
       app_version: APP_VERSION,
-      demo_mode: await isDemoMode(env),
+      demo_mode: await isDemoMode(env, tenantId),
       month_spend_usd: Math.round(usage.month_spend_usd * 10000) / 10000,
       live_calls_today: usage.live_calls_today,
-      action_webhook: deliveryConfigured(env),
-      alerts: alertsConfigured(env),
+      action_webhook: deliveryConfigured(env, tenantId),
+      alerts: alertsConfigured(env, tenantId),
     },
   };
 }
 
 /** Agents still on the workspace timezone follow it when it changes; agents with their own timezone do not. */
-async function scheduleMoves(env: Env, from: string, to: string): Promise<D1PreparedStatement[]> {
+async function scheduleMoves(env: Env, from: string, to: string, tenantId: string): Promise<D1PreparedStatement[]> {
   if (from === to) return [];
-  const { results } = await env.DB.prepare('SELECT id, schedule_cron, enabled FROM agents WHERE schedule_tz = ?')
-    .bind(from)
+  const { results } = await env.DB.prepare(
+    'SELECT id, schedule_cron, enabled FROM agents WHERE tenant_id = ? AND schedule_tz = ?',
+  )
+    .bind(tenantId, from)
     .all<{ id: string; schedule_cron: string | null; enabled: number }>();
   return results.map((a) =>
-    env.DB.prepare('UPDATE agents SET schedule_tz = ?, next_run_at = ?, updated_at = ? WHERE id = ?').bind(
+    env.DB.prepare(
+      'UPDATE agents SET schedule_tz = ?, next_run_at = ?, updated_at = ? WHERE tenant_id = ? AND id = ?',
+    ).bind(
       to,
       a.enabled && a.schedule_cron ? nextCronRun(a.schedule_cron, to, new Date()) : null,
       nowIso(),
+      tenantId,
       a.id,
     ),
   );
 }
 
 settingsRoutes.delete('/api/demo', async (c) => {
-  await clearDemoData(c.env);
-  return c.json(await settingsPayload(c.env));
+  await clearDemoData(c.env, c.get('tenantId'));
+  return c.json(await settingsPayload(c.env, c.get('tenantId')));
 });
 
-settingsRoutes.get('/api/settings', async (c) => c.json(await settingsPayload(c.env)));
+settingsRoutes.get('/api/settings', async (c) => c.json(await settingsPayload(c.env, c.get('tenantId'))));
 
 settingsRoutes.patch('/api/settings', async (c) => {
+  const tenantId = c.get('tenantId');
   const data = await body<Record<string, unknown>>(c);
   const updates: [string, string][] = [];
   const text = (value: unknown, min: number, max: number, label: string): string => {
@@ -64,10 +71,22 @@ settingsRoutes.patch('/api/settings', async (c) => {
       throw new ApiError(400, `${label} must be between ${min} and ${max} characters.`);
     return v;
   };
-  if (data.org_name !== undefined) updates.push(['org_name', text(data.org_name, 1, 60, 'Company name')]);
+  if (data.org_name !== undefined)
+    updates.push([
+      'org_name',
+      await guardConfig(c.env, tenantId, 'org_name', text(data.org_name, 1, 60, 'Company name')),
+    ]);
   if (data.owner_name !== undefined) updates.push(['owner_name', text(data.owner_name, 1, 40, 'Your name')]);
   if (data.company_notes !== undefined)
-    updates.push(['company_notes', text(data.company_notes, 0, MAX_COMPANY_NOTES_CHARS, 'Company notes')]);
+    updates.push([
+      'company_notes',
+      await guardConfig(
+        c.env,
+        tenantId,
+        'company_notes',
+        text(data.company_notes, 0, MAX_COMPANY_NOTES_CHARS, 'Company notes'),
+      ),
+    ]);
   if (data.provider !== undefined) {
     const providers: Provider[] = ['simulation', 'workers_ai', 'openai_compatible'];
     if (typeof data.provider !== 'string' || !providers.includes(data.provider as Provider))
@@ -125,7 +144,7 @@ settingsRoutes.patch('/api/settings', async (c) => {
 
   // Never let the workspace switch to a provider this deployment cannot actually call.
   if (data.provider !== undefined || data.base_url !== undefined) {
-    const current = await getSettings(c.env);
+    const current = await getSettings(c.env, tenantId);
     const nextProvider = (data.provider as Provider | undefined) ?? current.provider;
     const nextBaseUrl = typeof data.base_url === 'string' ? data.base_url.trim() : current.base_url;
     if (nextProvider === 'openai_compatible') {
@@ -146,10 +165,10 @@ settingsRoutes.patch('/api/settings', async (c) => {
 
   const moves =
     typeof data.timezone === 'string'
-      ? await scheduleMoves(c.env, (await getSettings(c.env)).timezone, data.timezone)
+      ? await scheduleMoves(c.env, (await getSettings(c.env, tenantId)).timezone, data.timezone, tenantId)
       : [];
   // One transaction, so a failure leaves every setting as it was.
-  await c.env.DB.batch([...updates.map(([key, value]) => settingStatement(c.env, key, value)), ...moves]);
-  await audit(c.env, 'owner', 'settings.updated', 'settings', null, updates.map(([k]) => k).join(', '));
-  return c.json(await settingsPayload(c.env));
+  await c.env.DB.batch([...updates.map(([key, value]) => settingStatement(c.env, key, value, tenantId)), ...moves]);
+  await audit(c.env, 'owner', 'settings.updated', 'settings', null, updates.map(([k]) => k).join(', '), tenantId);
+  return c.json(await settingsPayload(c.env, tenantId));
 });

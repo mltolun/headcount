@@ -8,6 +8,59 @@ export type ApprovalKind = 'gate' | 'spot_check';
 export type Verdict = 'good' | 'needs_work' | 'bad';
 export type Provider = 'simulation' | 'workers_ai' | 'openai_compatible';
 
+export type SecurityClassification = 'TRUSTED' | 'UNTRUSTED' | 'SUSPICIOUS' | 'SENSITIVE' | 'BLOCKED';
+export type SecurityDecision = 'ALLOW' | 'ALLOW_WITH_REDACTION' | 'QUARANTINE' | 'BLOCK' | 'ESCALATE';
+
+export interface SecurityMetadata {
+  classification: SecurityClassification;
+  decision: SecurityDecision;
+  risk_score: number;
+  correlation_id: string | null;
+}
+
+export interface SecurityEvent {
+  id: number;
+  correlation_id: string;
+  event_type: string;
+  stage: string;
+  source: string;
+  classification: SecurityClassification;
+  decision: SecurityDecision;
+  risk_score: number;
+  reasons: string[];
+  transformations: string[];
+  content_hash: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface QuarantineItem {
+  id: string;
+  correlation_id: string;
+  source: string;
+  content_kind: string;
+  classification: SecurityClassification;
+  risk_score: number;
+  content: string;
+  metadata: Record<string, unknown>;
+  status: 'pending_review' | 'approved' | 'discarded';
+  created_at: string;
+}
+
+export interface SecurityEventListResponse {
+  items: SecurityEvent[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface QuarantineListResponse {
+  items: QuarantineItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
 export interface GatedAction {
   type: string;
   title: string;
@@ -139,6 +192,8 @@ export interface Run {
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
+  /** Gateway classification and decision for the latest prompt/input on this run. */
+  security?: SecurityMetadata | null;
   // Joined / nested.
   agent_name?: string;
   agent_job?: string;

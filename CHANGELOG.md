@@ -4,6 +4,20 @@ Notable changes to Headcount. Versions follow [semantic versioning](https://semv
 
 ## Unreleased
 
+Security layer. See [the audit and design](docs/security-gateway.md). **Before upgrading**, back up the database:
+
+- Run `npm run db:migrate:remote`. Migration `0002_security.sql` rebuilds every table, and rolling back needs a database restore.
+- Everyone signs in again. The passcode does not change.
+- Content that looks like a prompt injection is refused (`400`) or quarantined instead of stored. This includes some ordinary messages.
+- Live agents no longer see email addresses, phone numbers, payment details, internal URLs, or source code blocks. Text marked confidential is withheld entirely, including messages with a confidentiality footer.
+- With a real model, every run that read outside text now waits for approval or a spot check, even at 100% autonomy.
+- Links are removed from live answers unless they are in your notes or instructions.
+- Saving notes or instructions that look like an injection is refused.
+- A sender with 20 refused items in a minute gets `429`. Refused messages are kept, redacted, in quarantine.
+- Security events and quarantine expire after 90 days, even when retention keeps everything else.
+- Every tenant-scoped row must name its tenant. Your own SQL scripts that insert rows need `tenant_id`.
+- Added: a security event log, a quarantine list (API only), and tenant scoping of all data. There is still one owner and no way to create a second tenant from the app.
+
 - Fixed: changes made through the Vite dev server (port 5173) were rejected as cross-origin.
 - Fixed: the sample webhook receiver recognised repeats by an unsigned header, so a captured request could be accepted again. It now uses `approval_id`. If you copied the sample, change yours too.
 - Corrected the documentation and API description.

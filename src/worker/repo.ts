@@ -8,6 +8,7 @@ import type {
   GatedAction,
   Run,
   RunStatus,
+  SecurityMetadata,
 } from '@shared/types';
 import { humanCron, nextCronRun } from './cron';
 import { parseJson } from './lib';
@@ -43,10 +44,18 @@ export interface AgentRow {
   department_name?: string;
 }
 
-export interface RunRow extends Omit<Run, 'gated_action' | 'status' | 'artifacts' | 'approval' | 'evaluation'> {
+export interface RunRow extends Omit<
+  Run,
+  'gated_action' | 'status' | 'artifacts' | 'approval' | 'evaluation' | 'security'
+> {
   status: Exclude<RunStatus, 'cancelled'>;
   gated_action: string | null;
   cancelled_at: string | null;
+  tenant_id?: string;
+  security_classification?: string | null;
+  security_decision?: string | null;
+  security_risk_score?: number | null;
+  correlation_id?: string | null;
 }
 
 type ApprovalRow = Omit<Approval, 'artifacts'>;
@@ -126,6 +135,15 @@ export function mapAgent(row: AgentRow): Agent {
 }
 
 function mapRun(row: RunRow): Run {
+  const security: SecurityMetadata | null =
+    row.security_classification || row.security_decision
+      ? {
+          classification: (row.security_classification ?? 'UNTRUSTED') as SecurityMetadata['classification'],
+          decision: (row.security_decision ?? 'ALLOW') as SecurityMetadata['decision'],
+          risk_score: Number(row.security_risk_score ?? 0),
+          correlation_id: row.correlation_id ?? null,
+        }
+      : null;
   return {
     id: row.id,
     agent_id: row.agent_id,
@@ -151,6 +169,7 @@ function mapRun(row: RunRow): Run {
     created_at: row.created_at,
     started_at: row.started_at ?? null,
     finished_at: row.finished_at ?? null,
+    security,
     agent_name: row.agent_name,
     agent_job: row.agent_job,
     department_name: row.department_name,
@@ -219,8 +238,8 @@ function mapEvaluation(row: EvaluationRow): Evaluation {
 const RUN_SELECT = `
   SELECT r.*, a.name AS agent_name, a.job AS agent_job, d.name AS department_name
   FROM runs r
-  JOIN agents a ON a.id = r.agent_id
-  JOIN departments d ON d.id = r.department_id
+  JOIN agents a ON a.id = r.agent_id AND a.tenant_id = r.tenant_id
+  JOIN departments d ON d.id = r.department_id AND d.tenant_id = r.tenant_id
 `;
 
 const APPROVAL_SELECT = `
@@ -228,9 +247,9 @@ const APPROVAL_SELECT = `
          CASE WHEN r.cancelled_at IS NOT NULL THEN 'cancelled' ELSE r.status END AS run_status, r.input AS run_input,
          a.name AS agent_name, a.job AS agent_job, d.name AS department_name, d.approval_label AS approval_label
   FROM approvals ap
-  JOIN runs r ON r.id = ap.run_id
-  JOIN agents a ON a.id = ap.agent_id
-  JOIN departments d ON d.id = ap.department_id
+  JOIN runs r ON r.id = ap.run_id AND r.tenant_id = ap.tenant_id
+  JOIN agents a ON a.id = ap.agent_id AND a.tenant_id = ap.tenant_id
+  JOIN departments d ON d.id = ap.department_id AND d.tenant_id = ap.tenant_id
 `;
 
 export interface ApprovalDetailRow {
@@ -248,86 +267,115 @@ export interface ApprovalDetailRow {
   gated_action: string | null;
   input: string | null;
   output: string | null;
+  status: string;
+  kind: string;
 }
 
-export async function getApprovalDetail(env: { DB: D1Database }, id: string): Promise<ApprovalDetailRow | null> {
+export async function getApprovalDetail(
+  env: { DB: D1Database },
+  id: string,
+  tenantId: string,
+): Promise<ApprovalDetailRow | null> {
   return env.DB.prepare(
-    'SELECT ap.*, r.gated_action, r.input, r.output FROM approvals ap JOIN runs r ON r.id = ap.run_id WHERE ap.id = ?',
+    'SELECT ap.*, r.gated_action, r.input, r.output FROM approvals ap JOIN runs r ON r.id = ap.run_id AND r.tenant_id = ap.tenant_id WHERE ap.id = ? AND ap.tenant_id = ?',
   )
-    .bind(id)
+    .bind(id, tenantId)
     .first<ApprovalDetailRow>();
 }
 
 type Db = { DB: D1Database };
 
-export async function getAgent(env: Db, id: string): Promise<Agent | null> {
-  const row = await env.DB.prepare('SELECT * FROM agents WHERE id = ?').bind(id).first<AgentRow>();
+export async function getAgent(env: Db, id: string, tenantId: string): Promise<Agent | null> {
+  const row = await env.DB.prepare('SELECT * FROM agents WHERE tenant_id = ? AND id = ?')
+    .bind(tenantId, id)
+    .first<AgentRow>();
   return row ? mapAgent(row) : null;
 }
 
-export async function getDepartment(env: Db, id: string): Promise<Department | null> {
-  const row = await env.DB.prepare('SELECT * FROM departments WHERE id = ?').bind(id).first<DepartmentRow>();
+export async function getDepartment(env: Db, id: string, tenantId: string): Promise<Department | null> {
+  const row = await env.DB.prepare('SELECT * FROM departments WHERE tenant_id = ? AND id = ?')
+    .bind(tenantId, id)
+    .first<DepartmentRow>();
   return row ? mapDepartment(row) : null;
 }
 
-export async function listDepartments(env: Db): Promise<Department[]> {
-  const { results } = await env.DB.prepare('SELECT * FROM departments ORDER BY sort_order').all<DepartmentRow>();
+export async function listDepartments(env: Db, tenantId: string): Promise<Department[]> {
+  const { results } = await env.DB.prepare('SELECT * FROM departments WHERE tenant_id = ? ORDER BY sort_order')
+    .bind(tenantId)
+    .all<DepartmentRow>();
   return results.map(mapDepartment);
 }
 
-export async function listAgentsWithCounts(env: Db, runsSince: string): Promise<Agent[]> {
+export async function listAgentsWithCounts(env: Db, runsSince: string, tenantId: string): Promise<Agent[]> {
   const { results } = await env.DB.prepare(
-    `SELECT a.*, (SELECT COUNT(*) FROM approvals ap WHERE ap.agent_id = a.id AND ap.status = 'pending') AS pending_approvals,
-            (SELECT COUNT(*) FROM runs r WHERE r.agent_id = a.id AND r.created_at >= ?) AS runs_7d
-     FROM agents a`,
+    `SELECT a.*,
+            (SELECT COUNT(*) FROM approvals ap WHERE ap.tenant_id = a.tenant_id AND ap.agent_id = a.id AND ap.status = 'pending') AS pending_approvals,
+            (SELECT COUNT(*) FROM runs r WHERE r.tenant_id = a.tenant_id AND r.agent_id = a.id AND r.created_at >= ?) AS runs_7d
+     FROM agents a WHERE a.tenant_id = ?`,
   )
-    .bind(runsSince)
+    .bind(runsSince, tenantId)
     .all<AgentRow>();
   return results.map(mapAgent);
 }
 
 /** Every agent with its department name, in organization order. */
-export async function listAgentsWithDepartment(env: Db): Promise<(Agent & { department_name: string })[]> {
+export async function listAgentsWithDepartment(
+  env: Db,
+  tenantId: string,
+): Promise<(Agent & { department_name: string })[]> {
   const { results } = await env.DB.prepare(
-    `SELECT a.*, d.name AS department_name FROM agents a JOIN departments d ON d.id = a.department_id
-     ORDER BY d.sort_order, a.sort_order`,
-  ).all<AgentRow>();
+    `SELECT a.*, d.name AS department_name FROM agents a JOIN departments d ON d.id = a.department_id AND d.tenant_id = a.tenant_id
+     WHERE a.tenant_id = ? ORDER BY d.sort_order, a.sort_order`,
+  )
+    .bind(tenantId)
+    .all<AgentRow>();
   return results.map((row) => ({ ...mapAgent(row), department_name: row.department_name || '' }));
 }
 
-export async function agentCountsByDepartment(env: Db): Promise<Map<string, { total: number; enabled: number }>> {
+export async function agentCountsByDepartment(
+  env: Db,
+  tenantId: string,
+): Promise<Map<string, { total: number; enabled: number }>> {
   const { results } = await env.DB.prepare(
-    'SELECT department_id, COUNT(*) AS total, SUM(enabled) AS enabled FROM agents GROUP BY department_id',
-  ).all<{ department_id: string; total: number; enabled: number }>();
+    'SELECT department_id, COUNT(*) AS total, SUM(enabled) AS enabled FROM agents WHERE tenant_id = ? GROUP BY department_id',
+  )
+    .bind(tenantId)
+    .all<{ department_id: string; total: number; enabled: number }>();
   return new Map(results.map((r) => [r.department_id, r]));
 }
 
-export async function pendingByDepartment(env: Db): Promise<Map<string, number>> {
+export async function pendingByDepartment(env: Db, tenantId: string): Promise<Map<string, number>> {
   const { results } = await env.DB.prepare(
-    "SELECT department_id, COUNT(*) AS total FROM approvals WHERE status = 'pending' GROUP BY department_id",
-  ).all<{ department_id: string; total: number }>();
+    "SELECT department_id, COUNT(*) AS total FROM approvals WHERE tenant_id = ? AND status = 'pending' GROUP BY department_id",
+  )
+    .bind(tenantId)
+    .all<{ department_id: string; total: number }>();
   return new Map(results.map((r) => [r.department_id, Number(r.total)]));
 }
 
-export async function recentActivity(env: Db, limit: number): Promise<AuditEntry[]> {
-  const { results } = await env.DB.prepare('SELECT * FROM audit_log ORDER BY created_at DESC, id DESC LIMIT ?')
-    .bind(limit)
+export async function recentActivity(env: Db, limit: number, tenantId: string): Promise<AuditEntry[]> {
+  const { results } = await env.DB.prepare(
+    'SELECT id, actor, action, entity_type, entity_id, detail, created_at FROM audit_log WHERE tenant_id = ? ORDER BY created_at DESC, id DESC LIMIT ?',
+  )
+    .bind(tenantId, limit)
     .all<AuditEntry>();
   return results;
 }
 
-export async function getRunRow(env: Db, id: string): Promise<RunRow | null> {
-  return env.DB.prepare(`${RUN_SELECT} WHERE r.id = ?`).bind(id).first<RunRow>();
+export async function getRunRow(env: Db, id: string, tenantId: string): Promise<RunRow | null> {
+  return env.DB.prepare(`${RUN_SELECT} WHERE r.tenant_id = ? AND r.id = ?`).bind(tenantId, id).first<RunRow>();
 }
 
-export async function getRun(env: Db, id: string): Promise<Run | null> {
-  const row = await getRunRow(env, id);
+export async function getRun(env: Db, id: string, tenantId: string): Promise<Run | null> {
+  const row = await getRunRow(env, id, tenantId);
   return row ? mapRun(row) : null;
 }
 
-export async function recentRuns(env: Db, since: string, limit: number): Promise<Run[]> {
-  const { results } = await env.DB.prepare(`${RUN_SELECT} WHERE r.created_at >= ? ORDER BY r.created_at DESC LIMIT ?`)
-    .bind(since, limit)
+export async function recentRuns(env: Db, since: string, limit: number, tenantId: string): Promise<Run[]> {
+  const { results } = await env.DB.prepare(
+    `${RUN_SELECT} WHERE r.tenant_id = ? AND r.created_at >= ? ORDER BY r.created_at DESC LIMIT ?`,
+  )
+    .bind(tenantId, since, limit)
     .all<RunRow>();
   return results.map(mapRun);
 }
@@ -341,9 +389,9 @@ export interface RunFilter {
   offset: number;
 }
 
-export async function listRuns(env: Db, filter: RunFilter): Promise<{ items: Run[]; total: number }> {
-  const where: string[] = [];
-  const binds: unknown[] = [];
+export async function listRuns(env: Db, filter: RunFilter, tenantId: string): Promise<{ items: Run[]; total: number }> {
+  const where: string[] = ['r.tenant_id = ?'];
+  const binds: unknown[] = [tenantId];
   if (filter.department) {
     where.push('r.department_id = ?');
     binds.push(filter.department);
@@ -365,9 +413,9 @@ export async function listRuns(env: Db, filter: RunFilter): Promise<{ items: Run
     );
     binds.push(filter.q);
   }
-  const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const clause = `WHERE ${where.join(' AND ')}`;
   const count = await env.DB.prepare(
-    `SELECT COUNT(*) AS total FROM runs r JOIN agents a ON a.id = r.agent_id ${clause}`,
+    `SELECT COUNT(*) AS total FROM runs r JOIN agents a ON a.id = r.agent_id AND a.tenant_id = r.tenant_id ${clause}`,
   )
     .bind(...binds)
     .first<{ total: number }>();
@@ -377,13 +425,17 @@ export async function listRuns(env: Db, filter: RunFilter): Promise<{ items: Run
   return { items: results.map(mapRun), total: Number(count?.total || 0) };
 }
 
-export async function getApproval(env: Db, id: string): Promise<Approval | null> {
-  const row = await env.DB.prepare(`${APPROVAL_SELECT} WHERE ap.id = ?`).bind(id).first<ApprovalRow>();
+export async function getApproval(env: Db, id: string, tenantId: string): Promise<Approval | null> {
+  const row = await env.DB.prepare(`${APPROVAL_SELECT} WHERE ap.tenant_id = ? AND ap.id = ?`)
+    .bind(tenantId, id)
+    .first<ApprovalRow>();
   return row ? mapApproval(row) : null;
 }
 
-export async function getApprovalForRun(env: Db, runId: string): Promise<Approval | null> {
-  const row = await env.DB.prepare(`${APPROVAL_SELECT} WHERE ap.run_id = ?`).bind(runId).first<ApprovalRow>();
+export async function getApprovalForRun(env: Db, runId: string, tenantId: string): Promise<Approval | null> {
+  const row = await env.DB.prepare(`${APPROVAL_SELECT} WHERE ap.tenant_id = ? AND ap.run_id = ?`)
+    .bind(tenantId, runId)
+    .first<ApprovalRow>();
   return row ? mapApproval(row) : null;
 }
 
@@ -392,32 +444,39 @@ export async function listApprovals(
   status: 'pending' | 'decided' | 'all',
   limit: number,
   offset = 0,
+  tenantId: string,
 ): Promise<{ items: Approval[]; total: number }> {
   const clause =
-    status === 'pending' ? "WHERE ap.status = 'pending'" : status === 'decided' ? "WHERE ap.status != 'pending'" : '';
+    status === 'pending'
+      ? "WHERE ap.tenant_id = ? AND ap.status = 'pending'"
+      : status === 'decided'
+        ? "WHERE ap.tenant_id = ? AND ap.status != 'pending'"
+        : 'WHERE ap.tenant_id = ?';
   const order = status === 'pending' ? 'ASC' : 'DESC';
   const [list, count] = await Promise.all([
     env.DB.prepare(`${APPROVAL_SELECT} ${clause} ORDER BY ap.created_at ${order}, ap.id LIMIT ? OFFSET ?`)
-      .bind(limit, offset)
+      .bind(tenantId, limit, offset)
       .all<ApprovalRow>(),
-    env.DB.prepare(`SELECT COUNT(*) AS total FROM approvals ap ${clause}`).first<{ total: number }>(),
+    env.DB.prepare(`SELECT COUNT(*) AS total FROM approvals ap ${clause}`).bind(tenantId).first<{ total: number }>(),
   ]);
   return { items: list.results.map(mapApproval), total: Number(count?.total ?? 0) };
 }
 
 /** Artifacts of the given runs, oldest first. */
-export async function listArtifacts(env: Db, runIds: string[]): Promise<Artifact[]> {
+export async function listArtifacts(env: Db, runIds: string[], tenantId: string): Promise<Artifact[]> {
   if (!runIds.length) return [];
   // One JSON parameter, because D1 limits the number of bound values.
   const { results } = await env.DB.prepare(
-    'SELECT * FROM artifacts WHERE run_id IN (SELECT value FROM json_each(?)) ORDER BY created_at ASC, id ASC',
+    'SELECT * FROM artifacts WHERE tenant_id = ? AND run_id IN (SELECT value FROM json_each(?)) ORDER BY created_at ASC, id ASC',
   )
-    .bind(JSON.stringify(runIds))
+    .bind(tenantId, JSON.stringify(runIds))
     .all<ArtifactRow>();
   return results.map(mapArtifact);
 }
 
-export async function getEvaluation(env: Db, runId: string): Promise<Evaluation | null> {
-  const row = await env.DB.prepare('SELECT * FROM evaluations WHERE run_id = ?').bind(runId).first<EvaluationRow>();
+export async function getEvaluation(env: Db, runId: string, tenantId: string): Promise<Evaluation | null> {
+  const row = await env.DB.prepare('SELECT * FROM evaluations WHERE tenant_id = ? AND run_id = ?')
+    .bind(tenantId, runId)
+    .first<EvaluationRow>();
   return row ? mapEvaluation(row) : null;
 }

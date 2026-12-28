@@ -2,6 +2,7 @@ import { createMiddleware } from 'hono/factory';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { hmacSha256 } from './hmac';
 import { sha256 } from './lib';
+import { DEFAULT_TENANT, activeTenant } from './tenant';
 import type { AppEnv, Env } from './types';
 
 const SESSION_COOKIE = 'hc_session';
@@ -57,23 +58,28 @@ export function authSetupMessage(missing: string[]): string {
   return `Authentication is not configured. Fix ${missing.join(' and ')} in the Worker secrets. SESSION_SECRET needs ${MIN_SECRET_CHARS} characters, APP_PASSWORD ${MIN_PASSWORD_CHARS} if you set it, and the example values are refused.`;
 }
 
-function storedPasscode(env: Env): Promise<{ salt: string; hash: string } | null> {
-  return env.DB.prepare('SELECT salt, hash FROM owner_auth WHERE id = 1').first<{ salt: string; hash: string }>();
+function storedPasscode(env: Env, tenantId: string): Promise<{ salt: string; hash: string } | null> {
+  return env.DB.prepare('SELECT salt, hash FROM owner_auth WHERE tenant_id = ? AND id = 1')
+    .bind(tenantId)
+    .first<{ salt: string; hash: string }>();
 }
 
 /** Keyed with SESSION_SECRET, so a copy of the database alone cannot be used to guess the passcode. */
-async function passcodeHash(env: Env, salt: string, passcode: string): Promise<string> {
-  return b64url(await hmacSha256(env.SESSION_SECRET!, `passcode\0${salt}\0${passcode}`));
+async function passcodeHash(env: Env, salt: string, passcode: string, tenantId: string): Promise<string> {
+  // The default workspace keeps the original format, so passcodes created before tenants still work.
+  const scope = tenantId === DEFAULT_TENANT ? '' : `${tenantId}\0`;
+  return b64url(await hmacSha256(env.SESSION_SECRET!, `passcode\0${scope}${salt}\0${passcode}`));
 }
 
-export async function hasPasscode(env: Env): Promise<boolean> {
-  return Boolean(env.APP_PASSWORD) || Boolean(await storedPasscode(env));
+export async function hasPasscode(env: Env, tenantId: string): Promise<boolean> {
+  if (tenantId === DEFAULT_TENANT && env.APP_PASSWORD) return true;
+  return Boolean(await storedPasscode(env, tenantId));
 }
 
-export async function checkPasscode(env: Env, passcode: string): Promise<boolean> {
-  if (env.APP_PASSWORD) return safeEqual(passcode, env.APP_PASSWORD);
-  const stored = await storedPasscode(env);
-  return stored ? safeEqual(await passcodeHash(env, stored.salt, passcode), stored.hash) : false;
+export async function checkPasscode(env: Env, passcode: string, tenantId: string): Promise<boolean> {
+  if (tenantId === DEFAULT_TENANT && env.APP_PASSWORD) return safeEqual(passcode, env.APP_PASSWORD);
+  const stored = await storedPasscode(env, tenantId);
+  return stored ? safeEqual(await passcodeHash(env, stored.salt, passcode, tenantId), stored.hash) : false;
 }
 
 export function setupCodeAvailable(env: Env): boolean {
@@ -81,25 +87,32 @@ export function setupCodeAvailable(env: Env): boolean {
 }
 
 /** Returns false when a passcode already exists, so only the first of two callers wins. */
-export async function createPasscode(env: Env, passcode: string): Promise<boolean> {
+export async function createPasscode(env: Env, passcode: string, tenantId: string): Promise<boolean> {
   const salt = b64url(crypto.getRandomValues(new Uint8Array(16)));
-  const res = await env.DB.prepare('INSERT OR IGNORE INTO owner_auth (id, salt, hash, created_at) VALUES (1, ?, ?, ?)')
-    .bind(salt, await passcodeHash(env, salt, passcode), new Date().toISOString())
+  const res = await env.DB.prepare(
+    'INSERT OR IGNORE INTO owner_auth (tenant_id, id, salt, hash, created_at) VALUES (?, 1, ?, ?, ?)',
+  )
+    .bind(tenantId, salt, await passcodeHash(env, salt, passcode, tenantId), new Date().toISOString())
     .run();
   return res.meta.changes > 0;
 }
 
 /** The passcode is part of the key, so changing it signs everyone out. */
-async function sessionSignature(env: Env, payload: string): Promise<string | null> {
-  const passcode = env.APP_PASSWORD || (await storedPasscode(env))?.hash;
+async function sessionSignature(env: Env, payload: string, tenantId: string): Promise<string | null> {
+  const passcode =
+    (tenantId === DEFAULT_TENANT ? env.APP_PASSWORD : undefined) || (await storedPasscode(env, tenantId))?.hash;
   return passcode ? b64url(await hmacSha256(`${env.SESSION_SECRET}\0${passcode}`, payload)) : null;
 }
 
-export async function createSessionToken(env: Env, now = Date.now()): Promise<{ token: string; exp: number }> {
+export async function createSessionToken(
+  env: Env,
+  now = Date.now(),
+  tenantId: string,
+): Promise<{ token: string; exp: number }> {
   const exp = Math.floor(now / 1000) + SESSION_TTL_SECONDS;
-  const payload = b64url(enc.encode(JSON.stringify({ sub: 'owner', exp })));
+  const payload = b64url(enc.encode(JSON.stringify({ sub: 'owner', tid: tenantId, exp })));
   if (!env.SESSION_SECRET) throw new Error('SESSION_SECRET is not configured.');
-  const sig = await sessionSignature(env, payload);
+  const sig = await sessionSignature(env, payload, tenantId);
   if (!sig) throw new Error('No passcode has been created.');
   return { token: `${payload}.${sig}`, exp };
 }
@@ -108,19 +121,22 @@ export async function verifySessionToken(
   env: Env,
   token: string | undefined,
   now = Date.now(),
-): Promise<{ exp: number } | null> {
+): Promise<{ exp: number; tenantId: string } | null> {
   if (!token || !env.SESSION_SECRET) return null;
   const [payload, sig] = token.split('.');
   if (!payload || !sig) return null;
-  const expected = await sessionSignature(env, payload);
-  if (!expected || !(await safeEqual(sig, expected))) return null;
+  let data: { sub?: string; tid?: unknown; exp?: number };
   try {
-    const data = JSON.parse(new TextDecoder().decode(fromB64url(payload))) as { sub?: string; exp?: number };
-    if (data.sub !== 'owner' || typeof data.exp !== 'number' || data.exp * 1000 <= now) return null;
-    return { exp: data.exp };
+    data = JSON.parse(new TextDecoder().decode(fromB64url(payload))) as { sub?: string; tid?: unknown; exp?: number };
   } catch {
     return null;
   }
+  // Old tokens without a tenant are rejected rather than guessed into a workspace.
+  if (typeof data.tid !== 'string' || !data.tid) return null;
+  const expected = await sessionSignature(env, payload, data.tid);
+  if (!expected || !(await safeEqual(sig, expected))) return null;
+  if (data.sub !== 'owner' || typeof data.exp !== 'number' || data.exp * 1000 <= now) return null;
+  return { exp: data.exp, tenantId: data.tid };
 }
 
 export function setSessionCookie(c: Parameters<typeof setCookie>[0], token: string, secure: boolean): void {
@@ -148,22 +164,22 @@ const LOGIN_WINDOW_MS = 10 * 60 * 1000;
  * Count this attempt before checking the passcode, so parallel guesses cannot slip past the limit.
  * Stored in D1, so it holds across Worker isolates and regions.
  */
-export async function takeLoginAttempt(env: Env, ip: string, now = Date.now()): Promise<boolean> {
+export async function takeLoginAttempt(env: Env, ip: string, now = Date.now(), tenantId: string): Promise<boolean> {
   const nowIso = new Date(now).toISOString();
   const row = await env.DB.prepare(
-    `INSERT INTO login_attempts (ip, count, reset_at) VALUES (?1, 1, ?2)
-     ON CONFLICT(ip) DO UPDATE SET
-       count = CASE WHEN reset_at <= ?3 THEN 1 ELSE count + 1 END,
-       reset_at = CASE WHEN reset_at <= ?3 THEN ?2 ELSE reset_at END
+    `INSERT INTO login_attempts (tenant_id, ip, count, reset_at) VALUES (?1, ?2, 1, ?3)
+     ON CONFLICT(tenant_id, ip) DO UPDATE SET
+       count = CASE WHEN reset_at <= ?4 THEN 1 ELSE count + 1 END,
+       reset_at = CASE WHEN reset_at <= ?4 THEN ?3 ELSE reset_at END
      RETURNING count`,
   )
-    .bind(ip, new Date(now + LOGIN_WINDOW_MS).toISOString(), nowIso)
+    .bind(tenantId, ip, new Date(now + LOGIN_WINDOW_MS).toISOString(), nowIso)
     .first<{ count: number }>();
   return (row?.count ?? 0) <= MAX_LOGIN_ATTEMPTS;
 }
 
-export async function clearLoginAttempts(env: Env, ip: string): Promise<void> {
-  await env.DB.prepare('DELETE FROM login_attempts WHERE ip = ?').bind(ip).run();
+export async function clearLoginAttempts(env: Env, ip: string, tenantId: string): Promise<void> {
+  await env.DB.prepare('DELETE FROM login_attempts WHERE tenant_id = ? AND ip = ?').bind(tenantId, ip).run();
 }
 
 const SOURCE_TOKEN_PREFIX = 'hcs_';
@@ -174,13 +190,19 @@ export async function newSourceToken(): Promise<{ token: string; hash: string }>
   return { token, hash: await sha256(token) };
 }
 
-async function findSource(env: Env, token: string): Promise<{ id: string; name: string; mask: boolean } | null> {
+async function findSource(
+  env: Env,
+  token: string,
+): Promise<{ id: string; name: string; mask: boolean; tenantId: string } | null> {
   const row = await env.DB.prepare(
-    'UPDATE signal_sources SET last_used_at = ? WHERE token_hash = ? RETURNING id, name, mask',
+    'UPDATE signal_sources SET last_used_at = ? WHERE token_hash = ? RETURNING id, name, mask, tenant_id',
   )
     .bind(new Date().toISOString(), await sha256(token))
-    .first<{ id: string; name: string; mask: number }>();
-  return row ? { ...row, mask: row.mask === 1 } : null;
+    .first<{ id: string; name: string; mask: number; tenant_id: string }>();
+  if (!row) return null;
+  const tenant = await activeTenant(env, row.tenant_id);
+  if (!tenant) return null;
+  return { id: row.id, name: row.name, mask: row.mask === 1, tenantId: row.tenant_id };
 }
 
 /** Origin check for state-changing requests, as defense-in-depth alongside SameSite=Lax cookies. */
@@ -220,6 +242,8 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
       const source = await findSource(c.env, match[1]!);
       if (source) {
         c.set('source', source);
+        c.set('tenantId', source.tenantId);
+        c.set('actor', 'source');
         await next();
         return;
       }
@@ -231,15 +255,25 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
       );
     }
     if (match && c.env.SIGNALS_TOKEN && (await safeEqual(match[1]!, c.env.SIGNALS_TOKEN))) {
+      if (!(await activeTenant(c.env, DEFAULT_TENANT))) {
+        return c.json({ error: 'Workspace is unavailable.', code: 'TENANT_UNAVAILABLE' }, 403);
+      }
+      c.set('tenantId', DEFAULT_TENANT);
+      c.set('actor', 'signal');
       await next();
       return;
     }
   }
   const session = await verifySessionToken(c.env, getSessionCookie(c));
   if (!session) return c.json({ error: 'Sign in to continue.', code: 'UNAUTHENTICATED' }, 401);
+  if (!(await activeTenant(c.env, session.tenantId))) {
+    return c.json({ error: 'Workspace is unavailable.', code: 'TENANT_UNAVAILABLE' }, 403);
+  }
   if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
     const blocked = sameOrigin(c);
     if (blocked) return blocked;
   }
+  c.set('tenantId', session.tenantId);
+  c.set('actor', 'owner');
   await next();
 });

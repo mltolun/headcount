@@ -81,7 +81,10 @@ export function OrgChart({
                 </span>
                 <span className="dept-tagline">{dept.tagline}</span>
                 <span className="dept-head-meta">
-                  <span className="autonomy-chip" title="Chance that ordinary work skips a spot check">
+                  <span
+                    className="autonomy-chip"
+                    title="Chance that ordinary work skips a spot check. Live work that read outside text is always checked."
+                  >
                     {dept.autonomy}% autonomy
                   </span>
                   {pending > 0 ? (

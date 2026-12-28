@@ -25,7 +25,7 @@ const get = <T = Record<string, unknown>>(sql: string, ...binds: unknown[]) =>
     .first<T>();
 
 async function request(path: string, init: RequestInit = {}, env: Env = base): Promise<Response> {
-  const { token } = await createSessionToken(env);
+  const { token } = await createSessionToken(env, undefined, 'default');
   return app.request(
     path,
     { ...init, headers: { cookie: `hc_session=${token}`, 'content-type': 'application/json' } },
@@ -38,7 +38,7 @@ const patchSettings = (changes: Record<string, unknown>, env: Env = base) =>
 
 /** Run the support agent against a stand-in model that asks for one refund. */
 async function refund(input: string, gate: Record<string, unknown>) {
-  await setSetting(base, 'provider', 'workers_ai');
+  await setSetting(base, 'provider', 'workers_ai', 'default');
   const response = JSON.stringify({
     summary: 'Done',
     output: 'Done',
@@ -46,8 +46,8 @@ async function refund(input: string, gate: Record<string, unknown>) {
     gate: { type: 'refund', title: 'Refund', description: 'Duplicate.', ...gate },
   });
   const env = { ...base, AI: { run: async () => ({ response }) } };
-  const { id } = await createRun(env, { agentId: 'support-reply', trigger: 'manual', input });
-  await executeRun(env, id);
+  const { id } = await createRun(env, { agentId: 'support-reply', trigger: 'manual', input }, 'default');
+  await executeRun(env, id, 'default');
   return (await get<{
     id: string;
     run_id: string;
@@ -60,13 +60,13 @@ async function refund(input: string, gate: Record<string, unknown>) {
 /** Approve and return what the action webhook received. */
 async function sent(approvalId: string) {
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('ok'));
-  await decideApproval(WEBHOOK, approvalId, 'approved');
+  await decideApproval(WEBHOOK, approvalId, 'approved', undefined, 'default');
   return (JSON.parse(String(fetchMock.mock.calls[0]![1]!.body)) as { action: Record<string, unknown> }).action;
 }
 
 beforeEach(async () => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  await setSetting(base, 'provider', 'simulation');
+  await setSetting(base, 'provider', 'simulation', 'default');
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -87,8 +87,12 @@ describe('currency', () => {
   });
 
   it('keeps the currency of a simulated refund', async () => {
-    const { id } = await createRun(base, { agentId: 'support-reply', trigger: 'manual', input: 'Refund my €49' });
-    await executeRun(base, id);
+    const { id } = await createRun(
+      base,
+      { agentId: 'support-reply', trigger: 'manual', input: 'Refund my €49' },
+      'default',
+    );
+    await executeRun(base, id, 'default');
     expect(await get('SELECT title, amount_cents, currency FROM approvals WHERE run_id = ?', id)).toEqual({
       title: 'Refund €49.00 to the customer',
       amount_cents: 4900,
@@ -140,27 +144,27 @@ describe('provider address', () => {
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')
       .mockImplementation(async () => new Response('', { status: 302, headers: { location: 'https://x.example' } }));
-    await setSetting(base, 'provider', 'openai_compatible');
+    await setSetting(base, 'provider', 'openai_compatible', 'default');
     const run = async () => {
-      const { id } = await createRun(keyed, { agentId: 'support-tag', trigger: 'manual' });
-      await executeRun(keyed, id);
+      const { id } = await createRun(keyed, { agentId: 'support-tag', trigger: 'manual' }, 'default');
+      await executeRun(keyed, id, 'default');
       return get('SELECT status, error FROM runs WHERE id = ?', id);
     };
 
-    await setSetting(base, 'base_url', 'https://attacker.example/v1');
+    await setSetting(base, 'base_url', 'https://attacker.example/v1', 'default');
     expect(await run()).toMatchObject({ status: 'failed', error: expect.stringContaining('may not be sent') });
     expect(fetchMock).not.toHaveBeenCalled();
 
-    await setSetting(base, 'base_url', 'https://api.openai.com/v1');
+    await setSetting(base, 'base_url', 'https://api.openai.com/v1', 'default');
     expect(await run()).toMatchObject({ status: 'failed', error: expect.stringContaining('302') });
     expect(fetchMock.mock.calls[0]![1]).toMatchObject({ redirect: 'manual' });
-    await setSetting(base, 'base_url', '');
+    await setSetting(base, 'base_url', '', 'default');
   });
 });
 
 describe('sign-in', () => {
   it('ends every session when the passcode changes', async () => {
-    const { token } = await createSessionToken(base);
+    const { token } = await createSessionToken(base, undefined, 'default');
     expect(await verifySessionToken(base, token)).not.toBeNull();
     expect(await verifySessionToken({ ...base, APP_PASSWORD: 'another-long-passcode' }, token)).toBeNull();
   });
@@ -204,8 +208,8 @@ describe('robustness', () => {
   });
 
   it('returns the work with each pending approval', async () => {
-    const { id } = await createRun(base, { agentId: 'content-draft', trigger: 'manual' });
-    await executeRun(base, id);
+    const { id } = await createRun(base, { agentId: 'content-draft', trigger: 'manual' }, 'default');
+    await executeRun(base, id, 'default');
     const { items } = (await (await request('/api/approvals?limit=200')).json()) as {
       items: { run_id: string; artifacts?: { run_id: string }[] }[];
     };
@@ -227,8 +231,8 @@ describe('robustness', () => {
   it('moves the alert watermark when there is nothing to report', async () => {
     const env = { ...base, ALERT_WEBHOOK_URL: 'https://hooks.example/alerts' };
     await base.DB.prepare('DELETE FROM audit_log').run();
-    await setSetting(base, 'alerts_sent_until', '2020-01-01T00:00:00.000Z');
-    await sendAlerts(env, new Date('2030-01-01T00:00:05.000Z'));
+    await setSetting(base, 'alerts_sent_until', '2020-01-01T00:00:00.000Z', 'default');
+    await sendAlerts(env, new Date('2030-01-01T00:00:05.000Z'), 'default');
     expect(await get('SELECT value FROM settings WHERE key = ?', 'alerts_sent_until')).toEqual({
       value: '2030-01-01T00:00:00.000Z',
     });
@@ -251,7 +255,7 @@ describe('registries', () => {
 
 describe('what a live agent is given', () => {
   async function prompt(agentId: string): Promise<string> {
-    await setSetting(base, 'provider', 'workers_ai');
+    await setSetting(base, 'provider', 'workers_ai', 'default');
     let sentText = '';
     const env = {
       ...base,
@@ -262,8 +266,8 @@ describe('what a live agent is given', () => {
         },
       },
     } as unknown as Env;
-    const { id } = await createRun(env, { agentId, trigger: 'manual' });
-    await executeRun(env, id);
+    const { id } = await createRun(env, { agentId, trigger: 'manual' }, 'default');
+    await executeRun(env, id, 'default');
     return sentText;
   }
 

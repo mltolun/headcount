@@ -15,20 +15,21 @@ import {
 export const insightRoutes = router();
 
 insightRoutes.get('/api/overview', async (c) => {
+  const tenantId = c.get('tenantId');
   const days = parseWindow(c.req.query('window'), 7);
   const since = windowStartIso(days);
   const [departments, buckets, pending, recent, upcoming, activity, agentCounts, pendingCounts, settings, demo] =
     await Promise.all([
-      listDepartments(c.env),
-      loadBuckets(c.env, since),
-      listApprovals(c.env, 'pending', 6),
-      recentRuns(c.env, since, 8),
-      listUpcoming(c.env, 6),
-      recentActivity(c.env, 8),
-      agentCountsByDepartment(c.env),
-      pendingByDepartment(c.env),
-      getSettings(c.env),
-      isDemoMode(c.env),
+      listDepartments(c.env, tenantId),
+      loadBuckets(c.env, since, tenantId),
+      listApprovals(c.env, 'pending', 6, 0, tenantId),
+      recentRuns(c.env, since, 8, tenantId),
+      listUpcoming(c.env, 6, tenantId),
+      recentActivity(c.env, 8, tenantId),
+      agentCountsByDepartment(c.env, tenantId),
+      pendingByDepartment(c.env, tenantId),
+      getSettings(c.env, tenantId),
+      isDemoMode(c.env, tenantId),
     ]);
 
   const response: OverviewResponse = {
@@ -58,12 +59,13 @@ insightRoutes.get('/api/overview', async (c) => {
 });
 
 insightRoutes.get('/api/performance', async (c) => {
+  const tenantId = c.get('tenantId');
   const windowDays = parseWindow(c.req.query('window'), 30);
   const trendDays = parseWindow(c.req.query('days'), 14, 30);
   const now = new Date();
   const [allDepartments, buckets] = await Promise.all([
-    listDepartments(c.env),
-    loadBuckets(c.env, windowStartIso(windowDays, now)),
+    listDepartments(c.env, tenantId),
+    loadBuckets(c.env, windowStartIso(windowDays, now), tenantId),
   ]);
   const departments = allDepartments.map((d) => {
     const mine = buckets.filter((b) => b.department_id === d.id);

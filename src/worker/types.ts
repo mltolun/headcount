@@ -26,10 +26,16 @@ export interface Env {
 export interface RunQueueMessage {
   type: 'run';
   runId: string;
+  /** Server-set. The consumer reads the tenant from the stored run and refuses a message that disagrees. */
+  tenantId: string;
 }
 
 export interface AppEnv {
   Bindings: Env;
-  /** Set when a connected tool's own token signed the request. */
-  Variables: { source?: { id: string; name: string; mask: boolean } };
+  /** Set by auth middleware from a verified session or connected-tool token, never from client input. */
+  Variables: {
+    source?: { id: string; name: string; mask: boolean; tenantId: string };
+    tenantId: string;
+    actor: 'owner' | 'source' | 'signal';
+  };
 }

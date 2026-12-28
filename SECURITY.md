@@ -23,7 +23,9 @@ Please avoid accessing data that is not yours, running destructive tests against
 
 ## Security model
 
-Headcount is designed for **one owner** per deployment.
+Headcount is designed for **one owner** per deployment. Data access is scoped by tenant, but nothing creates a second tenant; [read the limits](docs/security-gateway.md#7-known-limitations) before hosting more than one customer.
+
+Outside content is inspected before it is stored and again before it reaches a model, and model output is inspected before it is stored. Pattern rules can be evaded, so this lowers risk and does not remove it. For that reason a live run that read outside text always waits for you, and links you did not write are removed from answers. The [security gateway document](docs/security-gateway.md) describes what it does and what it misses.
 
 ### Authentication and sessions
 
@@ -55,7 +57,7 @@ Headcount is designed for **one owner** per deployment.
 - The bearer token is compared to the secret with a constant-time digest comparison, only on `POST /api/signals`, and only when the secret is set. An absent or incorrect token falls through to the normal session check and returns `401`.
 - Bearer callers skip the browser `Origin` check by design (non-browser clients do not send `Origin`). Protect the token like an API key: send it only over HTTPS, store it in the calling system's secret store, and rotate it by updating the Worker secret and every sender together.
 - Each agent is shown only the recent signal types its job needs, plus your company notes and your notes for its department. Do not put secrets in the notes; they are sent to the model provider.
-- Signals can inject arbitrary text into agent prompts. They cannot execute code or carry out actions, because only an approval you give can send an action out of Headcount. Injected text can still influence what a live model writes or requests, so read approvals carefully. The API accepts 60 signals per minute, 64,000 characters per request, and 16,000 characters of `payload`; add Cloudflare rate limiting if the endpoint is public.
+- Signals are inspected, but hostile text can still get past the rules and into agent prompts. It cannot execute code or carry out actions, because only an approval you give can send an action out of Headcount. Injected text can still influence what a live model writes or requests, so read approvals carefully. The API accepts 60 signals per minute, 64,000 characters per request, and 16,000 characters of `payload`; add Cloudflare rate limiting if the endpoint is public.
 
 ### Request and browser hardening
 

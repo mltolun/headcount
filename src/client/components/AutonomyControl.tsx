@@ -97,7 +97,7 @@ export function AutonomyControl({
       />
       <div className="dial-caption">
         {caption}
-        {always}
+        {always} With a real model, work that read outside text is always checked.
       </div>
     </div>
   );

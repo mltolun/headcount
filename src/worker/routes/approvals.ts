@@ -8,15 +8,17 @@ import { getApproval, listApprovals, listArtifacts } from '../repo';
 export const approvalRoutes = router();
 
 approvalRoutes.get('/api/approvals', async (c) => {
+  const tenantId = c.get('tenantId');
   const status =
     choiceQuery(c.req.query('status'), ['pending', 'decided', 'all'] as const, 'status') ?? ('pending' as const);
   const limit = intQuery(c.req.query('limit'), 50, 1, 200);
   const offset = intQuery(c.req.query('offset'), 0, 0, 1_000_000);
-  const { items, total } = await listApprovals(c.env, status, limit, offset);
+  const { items, total } = await listApprovals(c.env, status, limit, offset, tenantId);
   // The work travels with each open request, so it is in front of the owner when they decide.
   const artifacts = await listArtifacts(
     c.env,
     items.filter((a) => a.status === 'pending').map((a) => a.run_id),
+    tenantId,
   );
   const response: ApprovalListResponse = {
     items: items.map((a) =>
@@ -30,19 +32,27 @@ approvalRoutes.get('/api/approvals', async (c) => {
 });
 
 approvalRoutes.post('/api/approvals/:id/decide', async (c) => {
+  const tenantId = c.get('tenantId');
   const id = c.req.param('id');
   const data = await body<{ decision?: unknown; note?: unknown }>(c);
   if (data.decision !== 'approved' && data.decision !== 'rejected')
     throw new ApiError(400, 'Decision must be approved or rejected.');
   if (data.note !== undefined && data.note !== null && typeof data.note !== 'string')
     throw new ApiError(400, 'Note must be text.');
-  const result = await decideApproval(c.env, id, data.decision, typeof data.note === 'string' ? data.note : null);
-  return c.json({ ...result, approval: await getApproval(c.env, id) });
+  const result = await decideApproval(
+    c.env,
+    id,
+    data.decision,
+    typeof data.note === 'string' ? data.note : null,
+    tenantId,
+  );
+  return c.json({ ...result, approval: await getApproval(c.env, id, tenantId) });
 });
 
 approvalRoutes.post('/api/approvals/:id/redeliver', async (c) => {
+  const tenantId = c.get('tenantId');
   const id = c.req.param('id');
-  if (!deliveryConfigured(c.env)) throw new ApiError(409, 'No action webhook is configured.');
-  if (!(await retryDelivery(c.env, id))) throw new ApiError(409, 'Only a failed delivery can be retried.');
-  return c.json({ approval: await getApproval(c.env, id) });
+  if (!deliveryConfigured(c.env, tenantId)) throw new ApiError(409, 'No action webhook is configured.');
+  if (!(await retryDelivery(c.env, id, tenantId))) throw new ApiError(409, 'Only a failed delivery can be retried.');
+  return c.json({ approval: await getApproval(c.env, id, tenantId) });
 });
