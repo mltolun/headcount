@@ -18,12 +18,15 @@ const paths = openapi.paths as unknown as Record<string, Record<string, Operatio
 const checked = new Set<string>();
 
 /** Call an endpoint and check the body against what openapi.json promises for that status. */
-async function call(route: string, id = '', body?: unknown, query = '', using: Env = env) {
+async function call(route: string, id = '', body?: unknown, query = '', using: Env = env, last = '') {
   const [method, path] = route.split(' ') as [string, string];
   // Setup happens before there is anything to sign a session with.
   const { token } = route === 'POST /api/auth/setup' ? { token: '' } : await createSessionToken(using);
   const res = await app.request(
-    path.replace('{id}', id) + query,
+    path
+      .replace('{id}', id)
+      .replace(/\{(name|type)\}/, last)
+      .replace('{agent}', 'support-reply') + query,
     {
       method,
       headers: { cookie: `hc_session=${token}`, 'content-type': 'application/json' },
@@ -52,7 +55,7 @@ it('answers every JSON endpoint as described', async () => {
   await call('POST /api/auth/setup', '', { code: fresh.SETUP_CODE, password: 'a-long-passcode' }, '', fresh);
 
   await call('PATCH /api/departments/{id}', 'support', { notes: 'A note.' });
-  await call('PATCH /api/agents/{id}', 'support-docs', { schedule_cron: '0 7 * * *' });
+  await call('PATCH /api/agents/{id}', 'research-brief', { schedule_cron: '0 7 * * *' });
   const { run } = await call('POST /api/agents/{id}/run', 'support-reply', { input: 'Refund my $49' });
   await call('GET /api/runs/{id}', run.id);
   const pending = await call('GET /api/approvals');
@@ -62,7 +65,7 @@ it('answers every JSON endpoint as described', async () => {
   await call('POST /api/runs/{id}/rerun', run.id);
 
   const queued: Env = { ...env, RUN_QUEUE: { send: async () => undefined } as unknown as Env['RUN_QUEUE'] };
-  const waiting = await call('POST /api/agents/{id}/run', 'support-tag', {}, '', queued);
+  const waiting = await call('POST /api/agents/{id}/run', 'content-idea', {}, '', queued);
   await call('POST /api/runs/{id}/cancel', waiting.run.id);
 
   // A delivery that failed, so that there is one to retry.
@@ -75,12 +78,75 @@ it('answers every JSON endpoint as described', async () => {
   const { source } = await call('POST /api/sources', '', { name: 'Schema' });
   await call('GET /api/connect');
   await call('DELETE /api/sources/{id}', source.id);
+
+  // A product, from its manifest to its result.
+  const made = await call('POST /api/sources', '', { name: 'Product' });
+  const bearer = { authorization: `Bearer ${made.token}`, 'content-type': 'application/json' };
+  const asProduct = async (route: string, path: string, body?: unknown) => {
+    const method = route.split(' ')[0]!;
+    const res = await app.request(
+      path,
+      { method, headers: bearer, body: body === undefined ? undefined : JSON.stringify(body) },
+      env,
+    );
+    const data = (await res.json()) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const schema = paths[route.split(' ')[1]!]![method.toLowerCase()]!.responses[String(res.status)]!.content![
+      'application/json'
+    ]!.schema as Schema;
+    const result = new Validator({ ...schema, components: openapi.components } as Schema, '2020-12', false).validate(
+      data,
+    );
+    expect(result.errors, route).toEqual([]);
+    checked.add(route);
+    return data;
+  };
+  const sourceId = made.source.id as string;
+  await asProduct('PUT /api/connect/v1/manifest', '/api/connect/v1/manifest', {
+    events: [{ type: 'org.example.contact', department: 'support' }],
+    operations: [
+      {
+        name: 'email.reply',
+        description: 'Reply',
+        params: { type: 'object', properties: { text: { type: 'string' } } },
+      },
+    ],
+  });
+  await call('PATCH /api/sources/{id}/operations/{name}', sourceId, { enabled: true }, '', env, 'email.reply');
+  const work = { feed: 'event', source_id: sourceId, type: 'org.example.contact', operations: ['email.reply'] };
+  await call('POST /api/agents/{id}/add', 'support-reply', work);
+  await asProduct('POST /api/connect/v1/events', '/api/connect/v1/events', {
+    specversion: '1.0',
+    id: 'one',
+    source: 'urn:product:example',
+    type: 'org.example.contact',
+    subject: 'message/1',
+    data: { title: 'Hello' },
+  });
+  const opened = (await call('GET /api/approvals')).items.find((a: { operations?: unknown }) => a.operations);
+  await call('POST /api/approvals/{id}/decide', opened.id, { decision: 'approved' });
+  const { decisions } = await asProduct('GET /api/connect/v1/decisions', '/api/connect/v1/decisions');
+  await asProduct('POST /api/connect/v1/results', '/api/connect/v1/results', {
+    operation_id: decisions[0].operations[0].id,
+    status: 'done',
+  });
+  await asProduct('DELETE /api/connect/v1/subjects/{type}/{id}', '/api/connect/v1/subjects/message/1');
+  await call(
+    'DELETE /api/sources/{id}/events/{type}/agents/{agent}',
+    sourceId,
+    undefined,
+    '',
+    env,
+    'org.example.contact',
+  );
   await call('POST /api/scheduler/tick');
   for (const route of ['overview', 'org', 'runs', 'approvals', 'schedule', 'performance', 'settings'])
     await call(`GET /api/${route}`);
   await call('GET /api/approvals', '', undefined, '?status=decided');
   await call('PATCH /api/settings', '', { owner_name: 'Sam' });
   await call('DELETE /api/demo');
+  await call('POST /api/start', '', { org_name: 'Acme', owner_name: 'Sam', timezone: 'UTC' });
+  await call('POST /api/agents/{id}/add', 'content-idea', { feed: 'manual' });
+  await call('DELETE /api/agents/{id}', 'content-idea');
   await call('GET /api/security/events');
   await env.DB.prepare(
     "INSERT INTO security_quarantine (id, correlation_id, source, content_kind, classification, risk_score, content) VALUES ('quar-schema', 'corr-schema', 'test', 'signal', 'SUSPICIOUS', 0.5, 'redacted')",

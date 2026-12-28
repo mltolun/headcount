@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import type { Agent, Department, OrgResponse } from '@shared/types';
 import { api } from '../api';
 import { CompanyNotes } from '../components/CompanyNotes';
+import type { AddAgentStart } from '../components/AddAgent';
 import { DeptNotes } from '../components/DeptNotes';
+import { EmptyTeam } from '../components/EmptyTeam';
 import { OrgChart } from '../components/OrgChart';
 import { PageError, PageLoading } from '../components/ui';
 import { deptColor, friendlyError } from '../utils';
@@ -13,9 +15,10 @@ interface OrganizationProps {
   onOpenAgent: (agent: Agent, dept: Department) => void;
   onNavigate: (path: string) => void;
   onOpenSignals: () => void;
+  onAddAgent: (start: AddAgentStart) => void;
 }
 
-export function Organization({ tick, onOpenAgent, onNavigate, onOpenSignals }: OrganizationProps) {
+export function Organization({ tick, onOpenAgent, onNavigate, onOpenSignals, onAddAgent }: OrganizationProps) {
   const [org, setOrg] = useState<OrgResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -51,17 +54,21 @@ export function Organization({ tick, onOpenAgent, onNavigate, onOpenSignals }: O
       <div className="page-head">
         <div className="page-head-main">
           <h1 className="page-title">Organization</h1>
-          <p className="page-sub">Select an agent to change its instructions or schedule, or to run it.</p>
+          <p className="page-sub">Add an agent when there is a job for it. Select one to change or run it.</p>
         </div>
         <div className="head-actions">
           <button type="button" className="btn" onClick={onOpenSignals}>
-            <Plus size={15} /> Send a signal
+            Send a signal
           </button>
-          <button type="button" className="btn btn-primary" onClick={() => onNavigate('/performance')}>
-            Performance <ArrowRight size={15} />
-          </button>
+          {org.totals.agents ? (
+            <button type="button" className="btn btn-primary" onClick={() => onAddAgent({})}>
+              <Plus size={15} /> Add an agent
+            </button>
+          ) : null}
         </div>
       </div>
+
+      {org.totals.agents ? null : <EmptyTeam onAdd={() => onAddAgent({})} onNavigate={onNavigate} />}
 
       <OrgChart
         owner="You"
@@ -69,6 +76,7 @@ export function Organization({ tick, onOpenAgent, onNavigate, onOpenSignals }: O
         onAgent={onOpenAgent}
         onDept={(d) => onNavigate(`/performance?dept=${d.id}`)}
         onGate={() => onNavigate('/approvals')}
+        onAdd={(d) => onAddAgent({ departmentId: d.id })}
       />
 
       <section className="card card-pad notes-card" aria-labelledby="notes-title">

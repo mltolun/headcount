@@ -60,88 +60,6 @@ export function draftSim(c: Ctx): Simulated {
   };
 }
 
-export function imageSim(c: Ctx): Simulated {
-  const concepts = [
-    {
-      title: 'Inbox → roadmap',
-      headline: 'Your roadmap is in your inbox.',
-      shape: 'Three stacked sticky notes on a cream card; the top note, “Asked 12 times”, is circled in yellow marker.',
-    },
-    {
-      title: '3 questions before launch',
-      headline: '3 questions before you launch.',
-      shape: 'Three hand-drawn yellow checkboxes; the first is ticked in black ink.',
-    },
-    {
-      title: 'The 60-second reply',
-      headline: 'Answer first. Polish later.',
-      shape: 'A bold stopwatch face made of a yellow circle and black tick marks on cream paper.',
-    },
-  ];
-  const v = c.customInput
-    ? {
-        title: c.input.slice(0, 48),
-        headline: c.input.slice(0, 60),
-        shape: `An editorial cream poster with a single yellow focal shape illustrating “${c.input.slice(0, 48)}”.`,
-      }
-    : c.pick(concepts);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000"><rect width="800" height="1000" fill="#FFFDF7"/><rect x="48" y="48" width="704" height="904" fill="none" stroke="#1A1A1A" stroke-width="4"/><text x="80" y="120" font-family="Arial, sans-serif" font-size="24" font-weight="700" fill="#1A1A1A">FIELDNOTE / STUDIO NOTE</text><text x="80" y="420" font-family="Arial, sans-serif" font-size="72" font-weight="800" fill="#1A1A1A">${escapeXml(v.headline.slice(0, 28))}</text><text x="80" y="510" font-family="Arial, sans-serif" font-size="72" font-weight="800" fill="#1A1A1A">${escapeXml(v.headline.slice(28, 56))}</text><rect x="80" y="560" width="360" height="28" fill="#FFD84D"/><rect x="80" y="700" width="250" height="170" fill="#FFD84D" stroke="#1A1A1A" stroke-width="4"/><rect x="360" y="650" width="250" height="170" fill="#FFFFFF" stroke="#1A1A1A" stroke-width="4"/><text x="100" y="760" font-family="Arial, sans-serif" font-size="22" font-weight="700" fill="#1A1A1A">ASKED 12 TIMES</text><text x="380" y="710" font-family="Arial, sans-serif" font-size="22" font-weight="700" fill="#1A1A1A">ASKED 7 TIMES</text><text x="80" y="930" font-family="Arial, sans-serif" font-size="20" fill="#5B5B5B">fieldnote.app / customer notes</text></svg>`;
-  return {
-    summary: `Made a cream-and-yellow editorial graphic: “${v.title}”.`,
-    output: `Created a 4:5 editorial image in the Fieldnote palette, with a bold headline and one yellow focal shape. Included alt text and a suggested crop for LinkedIn. This agent never publishes on its own.`,
-    gate: null,
-    artifacts: [
-      {
-        kind: 'image',
-        title: v.title,
-        body: `${v.shape}\nHeadline: “${v.headline}”.\nPalette: cream #FFFDF7, yellow #FFD84D, ink #1A1A1A.`,
-        meta: { ratio: '4:5', alt: `${v.shape} Headline: ${v.headline}`, svg },
-      },
-    ],
-  };
-}
-
-export function clipsSim(c: Ctx): Simulated {
-  const sets = [
-    [
-      {
-        range: '02:06–02:41',
-        title: 'The bug that paid for itself',
-        why: 'Opens on the customer quote, then lands the punchline.',
-      },
-      {
-        range: '07:05–07:38',
-        title: 'Why we killed the roadmap',
-        why: 'Complete argument in 33 seconds; strong contrarian hook.',
-      },
-      { range: '12:20–12:49', title: 'One inbox, zero status meetings', why: 'Tactical and self-contained.' },
-    ],
-    [
-      { range: '01:12–01:44', title: 'The 60-second rule', why: 'Clear promise and payoff in one breath.' },
-      { range: '04:30–05:02', title: 'What we stopped measuring', why: 'Surprising admission with a concrete number.' },
-      { range: '09:18–09:51', title: 'One question, three teams', why: 'Ends on a question that invites comments.' },
-    ],
-  ];
-  const clips = c.pick(sets);
-  return {
-    summary: `Selected 3 clips from the long video, starting on the strongest hook in each.`,
-    output: `Found ${clips.length} self-contained moments from the 18-minute video. Each starts on a hook, ends on a complete thought, and runs under 40 seconds\n\nClip 1: ${clips[0]!.range} — “${clips[0]!.title}”\nClip 2: ${clips[1]!.range} — “${clips[1]!.title}”\nClip 3: ${clips[2]!.range} — “${clips[2]!.title}”\n\nAll three are queued as a publish package. Nothing gets posted without your go.`,
-    gate: {
-      type: 'publish',
-      title: `Post 3 clips: “${clips[0]!.title}” + 2 more`,
-      description: 'Three vertical clips ready for LinkedIn, X, and Shorts. Review hooks and captions before posting.',
-    },
-    artifacts: [
-      {
-        kind: 'clips',
-        title: '3 proposed clips',
-        body: clips.map((cl, i) => `${i + 1}. ${cl.range} — “${cl.title}”\n   Why: ${cl.why}`).join('\n\n'),
-        meta: { clips },
-      },
-    ],
-  };
-}
-
 export function ideaSim(c: Ctx): Simulated {
   const q = c.signal
     ? { title: c.signal.title, body: c.signal.body }
@@ -172,8 +90,4 @@ export function ideaSim(c: Ctx): Simulated {
       },
     ],
   };
-}
-
-function escapeXml(s: string): string {
-  return s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 }

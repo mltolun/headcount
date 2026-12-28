@@ -18,8 +18,10 @@ import {
   shouldSpotCheck,
   sha256,
   safeError,
+  settingStatement,
 } from './lib';
 import { MAX_TOKENS, callLlm } from './llm';
+import { checkProposals, decisionStatements, productContext, proposalStatements } from './products';
 import { getAgent, getApproval, getDepartment, getEvaluation, getRun, type AgentRow } from './repo';
 import { evaluateGateway, isBlockedDecision, SecurityBlockedError } from './security/gateway';
 import { redactSecrets } from './security/redact';
@@ -35,13 +37,19 @@ export interface CreateRunInput {
   runId?: string;
 }
 
+/** Marks a run the owner started to see an agent work before switching it on. */
+export const TEST_RUN = 'test';
+
 export async function createRun(
   env: Env,
   params: CreateRunInput,
 ): Promise<{ id: string; agent_id: string; department_id: string; status: 'queued' }> {
   const agent = await getAgent(env, params.agentId);
   if (!agent) throw new ApiError(404, 'Agent not found.');
-  if (!agent.enabled) throw new ApiError(409, `${agent.name} is paused. Enable it before running.`);
+  if (!AGENT_PROFILES[agent.id]) throw new ApiError(409, `${agent.name} is no longer part of Headcount.`);
+  if (!agent.added) throw new ApiError(409, `Add ${agent.name} to your team before running it.`);
+  if (!agent.enabled && params.triggerRef !== TEST_RUN)
+    throw new ApiError(409, `${agent.name} is paused. Enable it before running.`);
   const id = params.runId || newId('run');
   let input: string | null = null;
   let security: { classification: string; decision: string; riskScore: number; correlationId: string } | null = null;
@@ -185,7 +193,12 @@ export async function liveUsage(
 }
 
 /** Set aside for each call in progress, until its real cost is known. */
-const RESERVED_TOKENS_IN = 8_000;
+const RESERVED_TOKENS_IN = 12_000;
+
+/** What a run is shown of the workspace, in signals and in characters. */
+const RECENT_SIGNALS = 8;
+const WEEK_SIGNALS = 100;
+const WEEK_CHARS = 20_000;
 
 /**
  * Claim room for one paid call, or stop. The check and the claim are one statement, so runs that start together
@@ -235,17 +248,40 @@ async function performRun(env: Env, run: Run, attempt: number, startedAt: number
   let security: SecurityMetadata | null = run.security ?? null;
   let readOutsideText = false;
   let warning = '';
+  const product = await productContext(env, run.trigger_ref, run.agent_id);
+  let proposed: { name: string; params: unknown }[];
   if (!live) {
-    result = await simulateAgent({ env, agent, dept, run, customInput: run.input || undefined });
+    const sample = await simulateAgent({ env, agent, dept, run, customInput: run.input || undefined });
+    result = sample;
+    // A sample reply, so the owner can try the whole loop without a model.
+    proposed = (product?.operations ?? []).map((o) => ({ name: o.name, params: { text: sample.artifacts[0]?.body } }));
   } else {
+    const profile = AGENT_PROFILES[agent.id];
     const { results: sigRows } = await env.DB.prepare(
-      'SELECT type, subject, title, body FROM signals WHERE type IN (SELECT value FROM json_each(?)) ORDER BY created_at DESC LIMIT 8',
+      `SELECT type, subject, title, body, COUNT(*) OVER () AS total FROM signals
+       WHERE COALESCE(kind, type) IN (SELECT value FROM json_each(?)) AND created_at >= ?
+       ORDER BY created_at DESC LIMIT ?`,
     )
-      .bind(JSON.stringify(AGENT_PROFILES[agent.id]?.reads ?? []))
-      .all<{ type: string; subject: string | null; title: string; body: string }>();
-    const lines = (sigRows || []).map(
-      (s) => `- [${s.type}] ${s.subject ? `${s.subject}: ` : ''}${s.title}${s.body ? ` — ${s.body}` : ''}`,
-    );
+      .bind(
+        // An answer to one person is written without seeing what others wrote.
+        JSON.stringify(product ? [] : (profile?.reads ?? [])),
+        profile?.week ? new Date(Date.now() - 7 * 86_400_000).toISOString() : '',
+        profile?.week ? WEEK_SIGNALS : RECENT_SIGNALS,
+      )
+      .all<{ type: string; subject: string | null; title: string; body: string; total: number }>();
+    const lines: string[] = [];
+    let room = WEEK_CHARS;
+    for (const s of sigRows) {
+      const line = `- [${s.type}] ${s.subject ? `${s.subject}: ` : ''}${s.title}${s.body ? ` — ${s.body}` : ''}`.slice(
+        0,
+        700,
+      );
+      room -= line.length;
+      if (room < 0) break;
+      lines.push(line);
+    }
+    // Without this the model would count what it was shown as the whole week.
+    const shown = profile?.week && sigRows.length ? { count: lines.length, total: sigRows[0]!.total } : null;
     await reserveLiveCall(env, settings, run.id);
     const llmResult = await callLlm({
       env,
@@ -255,6 +291,8 @@ async function performRun(env: Env, run: Run, attempt: number, startedAt: number
       run,
       input: run.input || '',
       signalLines: lines,
+      week: shown,
+      product,
       correlationId: run.security?.correlation_id ?? undefined,
       onUsage: async (usage) => {
         await env.DB.prepare(
@@ -265,15 +303,25 @@ async function performRun(env: Env, run: Run, attempt: number, startedAt: number
       },
     });
     result = llmResult;
+    proposed = llmResult.operations;
     ({ readOutsideText, warning, security } = llmResult);
   }
 
   const finishedIso = nowIso();
+  const { accepted, refused } = product ? checkProposals(product.operations, proposed) : { accepted: [], refused: 0 };
+  // Only a live answer can be wrong about what it may ask for.
+  if (live && refused) warning += ' An action it proposed did not match what the product declared, so it was left out.';
+  const proposedText = accepted.map((a) => ({
+    kind: 'proposal',
+    title: a.operation.name,
+    body: Object.values(a.params).join('\n'),
+  }));
   const { gate, forceReview } = resolveGate(
     agent,
     dept,
     run.input,
-    result,
+    // Figures in what would be sent are checked like the rest of the work.
+    { ...result, artifacts: [...result.artifacts, ...proposedText] },
     live,
     settings.strict_gates,
     settings.max_amount * 100,
@@ -288,7 +336,24 @@ async function performRun(env: Env, run: Run, attempt: number, startedAt: number
     amount_cents: number | null;
     currency: string | null;
   } | null = null;
-  if (gate) {
+  if (run.trigger_ref === TEST_RUN) {
+    // The owner is reading it in the setup steps, and a test must never lead to an action.
+    approval = null;
+  } else if (product) {
+    // Every operation needs the owner, and the product hears the decision even when nothing was proposed.
+    const names = accepted.map((a) => a.operation.name).join(', ');
+    const asked = gate?.source === 'agent';
+    const note = names ? '' : ' No action was proposed, so approving sends nothing.';
+    approval = {
+      id: newId('apr'),
+      kind: 'gate',
+      title: (asked ? gate.title : `Review ${agent.name}: ${names || 'no action proposed'}`).slice(0, 240),
+      description: `${(asked ? gate.description : result.summary).slice(0, 1100 - warning.length)}${note}${warning}`,
+      action_type: asked ? gate.type : 'operation',
+      amount_cents: gate?.amount_cents ?? null,
+      currency: gate?.currency ?? null,
+    };
+  } else if (gate) {
     approval = {
       id: newId('apr'),
       kind: 'gate',
@@ -359,6 +424,7 @@ async function performRun(env: Env, run: Run, attempt: number, startedAt: number
         attempt,
       ),
     );
+    if (product) statements.push(...proposalStatements(env, approval.id, product, accepted));
   }
   statements.push(
     env.DB.prepare(`UPDATE agents SET last_run_at = ? WHERE id = ? AND ${owned}`).bind(
@@ -479,6 +545,7 @@ export async function decideApproval(
   approvalId: string,
   decision: 'approved' | 'rejected',
   note?: string | null,
+  edits: { id: string; params: unknown }[] = [],
 ): Promise<{ approvalId: string; runId: string; status: string; delivery: DeliveryStatus | null }> {
   const approval = await getApproval(env, approvalId);
   if (!approval) throw new ApiError(404, 'Approval not found.');
@@ -488,13 +555,18 @@ export async function decideApproval(
   const cleanNote = note?.trim() ? note.trim().slice(0, 600) : null;
   const runStatus = decision === 'approved' ? 'completed' : 'rejected';
   const verdict: Verdict = decision === 'approved' ? 'good' : 'needs_work';
+  const product = await decisionStatements(env, approvalId, decision, edits);
+  // A product fetches its own decisions. Sending them to the webhook too could carry an action out twice.
   const delivery: DeliveryStatus | null =
-    decision === 'approved' && approval.kind === 'gate' && deliveryConfigured(env) ? 'pending' : null;
+    decision === 'approved' && approval.kind === 'gate' && !product.proposals && deliveryConfigured(env)
+      ? 'pending'
+      : null;
   const undecided = "EXISTS (SELECT 1 FROM approvals WHERE id = ? AND status = 'pending')";
 
   // A decision is a lightweight evaluation. It never overwrites an owner's fuller evaluation.
   // The approval itself is updated last because the other writes depend on it still being pending.
   const saved = await env.DB.batch([
+    ...product.statements,
     env.DB.prepare(
       `UPDATE runs SET status = ?, finished_at = ?, verdict = COALESCE(verdict, ?) WHERE id = ? AND ${undecided}`,
     ).bind(runStatus, now, verdict, approval.run_id, approvalId),
@@ -507,7 +579,7 @@ export async function decideApproval(
       "UPDATE approvals SET status = ?, decision_note = ?, decided_by = 'owner', decided_at = ?, delivery_status = ?, delivery_next_at = ? WHERE id = ? AND status = 'pending'",
     ).bind(decision, cleanNote, now, delivery, delivery && now, approvalId),
   ]);
-  if (!saved[2]!.meta.changes) throw new ApiError(409, 'This request has already been decided.');
+  if (!saved.at(-1)!.meta.changes) throw new ApiError(409, 'This request has already been decided.');
 
   await audit(
     env,
@@ -590,6 +662,8 @@ export async function purgeOldData(env: Env, retentionDays: number, now: Date): 
       `DELETE FROM runs WHERE id IN (
          SELECT id FROM runs WHERE created_at < ? AND status IN ('completed', 'rejected', 'failed')
            AND NOT EXISTS (SELECT 1 FROM approvals WHERE run_id = runs.id AND delivery_status IN ('pending', 'failed'))
+           AND NOT EXISTS (SELECT 1 FROM approvals ap JOIN proposals p ON p.approval_id = ap.id
+             WHERE ap.run_id = runs.id AND (p.status IS NULL OR p.retryable = 1))
          ORDER BY created_at LIMIT ?)`,
     ).bind(cutoff, PURGE_BATCH),
     env.DB.prepare(
@@ -701,6 +775,16 @@ export interface SignalInput {
   idempotencyKey?: string | null;
   /** Keeps one sender's ids apart from another's. */
   keyScope?: string;
+  /** Set for an event from a connected product. It starts the agents the owner gave it to. */
+  product?: {
+    sourceId: string;
+    kind: string;
+    agentIds: string[];
+    eventId: string;
+    record: string;
+    version: string | null;
+    language: string | null;
+  };
 }
 
 export const SIGNALS_PER_MINUTE = 60;
@@ -728,7 +812,8 @@ async function findSignal(env: Env, idempotencyKey: string): Promise<SignalResul
 /** Record an inbound signal (ticket, question, lead, charge) and trigger matching agents. */
 export async function ingestSignal(env: Env, input: SignalInput): Promise<SignalResult> {
   const type = input.type.trim();
-  if (!SIGNAL_TYPES.includes(type as SignalType))
+  const product = input.product;
+  if (!product && !SIGNAL_TYPES.includes(type as SignalType))
     throw new ApiError(400, `Unsupported signal type. Use one of: ${SIGNAL_TYPES.join(', ')}.`);
   const title = input.title.trim().slice(0, 240);
   if (!title) throw new ApiError(400, 'A signal needs a title.');
@@ -772,15 +857,18 @@ export async function ingestSignal(env: Env, input: SignalInput): Promise<Signal
     'SELECT id, department_id, event_types FROM agents WHERE enabled = 1 ORDER BY department_id, sort_order',
   ).all<{ id: string; department_id: string; event_types: string }>();
   const runs = results
-    .filter((agent) => parseJson<string[]>(agent.event_types, []).includes(type))
+    .filter((agent) =>
+      product ? product.agentIds.includes(agent.id) : parseJson<string[]>(agent.event_types, []).includes(type),
+    )
     .map((agent) => ({ id: newId('run'), agent }));
 
   // One transaction: a sender that retries finds either everything or nothing, and a burst cannot pass the limit.
   const saved = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO signals (id, type, source, subject, title, body, payload, idempotency_key, created_at,
-         security_classification, security_decision, security_risk_score, correlation_id)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+         security_classification, security_decision, security_risk_score, correlation_id, source_id, external_id,
+         record, record_version, language, kind)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
          WHERE (SELECT COUNT(*) FROM signals WHERE created_at > ? AND source != '${IMPORT_SOURCE}') < ?
          ON CONFLICT DO NOTHING`,
     ).bind(
@@ -799,6 +887,12 @@ export async function ingestSignal(env: Env, input: SignalInput): Promise<Signal
       gate.decision,
       gate.riskScore,
       gate.correlationId,
+      product?.sourceId ?? null,
+      product?.eventId ?? null,
+      product?.record ?? null,
+      product?.version ?? null,
+      product?.language ?? null,
+      product?.kind ?? null,
       new Date(Date.now() - 60_000).toISOString(),
       SIGNALS_PER_MINUTE,
     ),
@@ -896,4 +990,73 @@ export async function clearDemoData(env: Env): Promise<void> {
     ),
   ]);
   await audit(env, 'owner', 'demo.cleared', 'workspace', null, 'Removed the demo data');
+}
+
+export interface StartInput {
+  orgName: string;
+  ownerName: string;
+  timezone: string;
+}
+
+/**
+ * Turn a trial workspace into a real one: remove the demo data and all simulated work, set who it is for, and return
+ * every agent to the catalogue, so that the owner adds only those there is work for.
+ * Work from live models, imported rows, notes, instructions, connected tools, and the passcode are kept.
+ */
+export async function startForReal(env: Env, input: StartInput): Promise<{ removed_runs: number }> {
+  const settings = await getSettings(env);
+  const simulating = settings.provider === 'simulation';
+  // A run without a provider has not reached a model yet. While simulating, it never will have been real.
+  const fake = `(provider = 'simulation' OR trigger = 'seed'${simulating ? ' OR provider IS NULL' : ''})`;
+  const fakeRuns = `SELECT id FROM runs WHERE ${fake}`;
+  // While simulating, every signal was a test. Later, only those that nothing but simulation worked on.
+  const fakeSignals = `SELECT id FROM signals WHERE id LIKE 'sig-seed-%' OR ${
+    simulating
+      ? `source != '${IMPORT_SOURCE}'`
+      : `('signal:' || id IN (SELECT trigger_ref FROM runs WHERE ${fake} AND trigger_ref IS NOT NULL)
+          AND 'signal:' || id NOT IN (SELECT trigger_ref FROM runs WHERE NOT ${fake} AND trigger_ref IS NOT NULL))`
+  }`;
+  const count = await env.DB.prepare(`SELECT COUNT(*) AS n FROM runs WHERE ${fake}`).first<{ n: number }>();
+  // One transaction. The order matters: each statement finds its rows through those deleted after it.
+  await env.DB.batch([
+    env.DB.prepare(
+      `DELETE FROM audit_log WHERE action = 'seeded' OR entity_id LIKE '%-seed-%' OR entity_id IN (${fakeRuns})
+         OR entity_id IN (SELECT id FROM approvals WHERE run_id IN (${fakeRuns})) OR entity_id IN (${fakeSignals})`,
+    ),
+    env.DB.prepare(`DELETE FROM signals WHERE id IN (${fakeSignals})`),
+    env.DB.prepare(`DELETE FROM runs WHERE ${fake}`),
+    env.DB.prepare(
+      `UPDATE agents SET last_run_at = (SELECT MAX(finished_at) FROM runs WHERE runs.agent_id = agents.id),
+         next_run_at = NULL, added = 0, enabled = 0, updated_at = ?`,
+    ).bind(nowIso()),
+    env.DB.prepare('DELETE FROM product_event_agents'),
+    env.DB.prepare('UPDATE agents SET schedule_tz = ? WHERE schedule_tz = ?').bind(input.timezone, settings.timezone),
+    settingStatement(env, 'org_name', input.orgName),
+    settingStatement(env, 'owner_name', input.ownerName),
+    settingStatement(env, 'timezone', input.timezone),
+    settingStatement(env, 'demo_mode', '0'),
+    // Schedules would only fill the workspace with made-up work again.
+    ...(simulating ? [settingStatement(env, 'schedule_enabled', '0')] : []),
+  ]);
+  const removed = count?.n ?? 0;
+  await audit(env, 'owner', 'workspace.started', 'workspace', null, `Removed ${removed} simulated runs`);
+  return { removed_runs: removed };
+}
+
+/** Remove every copy of one product record: its events, the work on it, and what the audit log says about them. */
+export async function eraseRecord(env: Env, sourceId: string, record: string): Promise<number> {
+  const signals = 'SELECT id FROM signals WHERE source_id = ?1 AND record = ?2';
+  const runs = `SELECT id FROM runs WHERE trigger_ref IN (SELECT 'signal:' || id FROM (${signals}))`;
+  const approvals = `SELECT id FROM approvals WHERE run_id IN (${runs})`;
+  const operations = `SELECT id FROM proposals WHERE approval_id IN (${approvals})`;
+  // The order matters: each statement finds its rows through those deleted after it.
+  const saved = await env.DB.batch(
+    [
+      `DELETE FROM audit_log WHERE entity_id IN (${signals}) OR entity_id IN (${runs})
+         OR entity_id IN (${approvals}) OR entity_id IN (${operations})`,
+      `DELETE FROM runs WHERE id IN (${runs})`,
+      `DELETE FROM signals WHERE id IN (${signals})`,
+    ].map((sql) => env.DB.prepare(sql).bind(sourceId, record)),
+  );
+  return saved[2]!.meta.changes ? 1 : 0;
 }

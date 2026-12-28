@@ -86,19 +86,29 @@ CI runs the same checks, follows the README quick start without Cloudflare crede
 3. **Never cut off what is being approved.** The whole draft and input are shown next to the Approve button.
 4. **Promise only what happens.** An agent drafts from what it is given. Its description must not say it sends, pays, posts, or browses.
 5. **Check a phone width** as well as a desktop; `npm run test:e2e` does both.
-6. **Retake the pictures** with `npm run screenshots`, look at them, and commit them with the change. Use the [glossary](docs/glossary.md)'s words.
+6. **Design for an empty workspace first.** Say what to do next, and do not offer an agent or a control that has nothing to work on.
+7. **Retake the pictures** with `npm run screenshots`, look at them, and commit them with the change. Use the [glossary](docs/glossary.md)'s words.
 
 ## Changing the schema or seed data
 
 **Never edit a released file,** because people's databases cannot be recreated without losing their work. Add `0002_<name>.sql`, then `0003`, and so on, with at most one new file per release: keep editing it until that release is out. A database that already ran a file does not run it again, so after editing one, run `npm run db:reset:local`, which erases your local data.
 
-- The departments and agents are defined in `0001_init.sql`. What the code needs to know about each agent is in `src/shared/agents.ts`. Signal types live in `src/shared/catalog.ts`.
+- The departments and agents are defined in `0001_init.sql` and changed in `0004_products_and_agents.sql`. What the code needs to know about each agent is in `src/shared/agents.ts`. Signal types live in `src/shared/catalog.ts`.
 - Do not bake absolute dates into demo data; seed timestamps relative to `strftime('now')` so the dashboard always looks alive.
 
 ## Adding or changing an agent
 
+**An agent has to earn its place.** Seven that are fed beat twenty that are not. Before adding one, check that:
+
+- **Something feeds it:** an event, a schedule with signals to read, or something the owner already has at hand.
+- **No other agent does it.** If only the wording differs, it is guidance for an existing agent.
+- **It can do the job with what it is given.** Agents cannot open the web, files, or accounts.
+- **Its result goes somewhere:** an approval, an operation of a connected product, or something the owner reads and acts on.
+
+Write the role for any company. What only fits one belongs in the owner's guidance.
+
 1. Insert or update the agent in SQL, as described above.
-2. Add its gate mode and input hint to `src/shared/agents.ts`. Agents missing from that list are always held.
+2. Add its profile to `src/shared/agents.ts`: the role, what it must never do, questions that help the owner write guidance, what it needs, its gate mode, and what it reads. List it in `STARTED_BY` if an event starts it. Agents missing from that list are treated as removed and cannot run. To retire one, delete its profile and simulator, and switch it off in the migration; keep its row, because past runs point to it.
 3. Add or update the simulator in `src/worker/simulation/`, including whether and when it returns a `gate`. Keep it deterministic given the same input/run.
 4. Check live behavior: the prompt in `src/worker/llm.ts` reads the agent from the database, so no prompt edit is needed unless you introduce a new gate type or output shape.
 5. Add tests for any new gates or special behavior, and run `npm run typecheck && npm test`.

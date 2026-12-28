@@ -70,7 +70,7 @@ export function Login({
           <span>
             <span className="brand-name">Headcount</span>
             <span className="brand-sub" style={{ display: 'block' }}>
-              One person · five departments · twenty agents
+              One person · a team of agents
             </span>
           </span>
         </div>
@@ -80,7 +80,7 @@ export function Login({
             <i /> Open source · runs on Cloudflare
           </span>
           <h1 className="login-title">
-            Twenty agents.
+            Your agents work.
             <br />
             <span className="hl">You approve.</span>
           </h1>

@@ -5,10 +5,9 @@ Headcount is an alpha for one owner. This page lists what it does not do, and wh
 ## Integrations
 
 - **Headcount does not carry out actions itself.** By default, approving a refund, post, offer, or invoice only records your decision. If you set up the [action webhook](configuration.md#action-webhook), approved actions are sent to a system you build. There are no ready-made email, payment, CRM, or publishing integrations. Incoming data has a [Zendesk relay](connect-zendesk.md), not yet tried against a real Zendesk account, and [no-code routes](connect-no-code.md), of which only n8n is tested.
-- **No lookups.** Headcount cannot fetch a customer's or order's history, and agents read only the 8 newest signals, so an imported file is not a searchable history.
+- **No lookups.** Headcount cannot fetch a customer's or order's history, and most agents read only the 8 newest signals, so an imported file is not a searchable history.
 - **Hiding personal details is by pattern.** Names and street addresses are not detected. See [what it covers](data-integration.md#hiding-personal-details).
-- **Agent tools are labels.** Names such as `refund.request` describe a role. No tool is called, and live models cannot browse, read your accounts, or fetch competitor pages. Agents know only what is listed in [company data](data-integration.md).
-- **Some default instructions ask for more than an agent can do.** For example, Pricing watcher is told to check competitor pages, which it cannot open. A live model may make up results to comply. Edit the instructions of the agents you use, and give them the facts to work from.
+- **Agents have no tools.** Live models cannot browse, read your accounts, or fetch competitor pages. Agents know only what is listed in [company data](data-integration.md).
 - **Simulated work is fiction.** Simulators use the amount in your input and the customer named on a signal where they can, and prepared examples otherwise.
 
 ## Live models
@@ -17,15 +16,15 @@ Headcount is an alpha for one owner. This page lists what it does not do, and wh
 - **A model's summary can be wrong about what happened.** In one test it said "Sent" about a message that was only drafted. Only you, or a webhook you connect, can carry anything out.
 - **Currencies are read from a short list.** Symbols and three-letter codes are recognised; spelled-out names other than "euro" are not. When unsure, Headcount shows the currency as not known.
 - **Tested with real Workers AI models by hand, not in CI.** On 28 December 2026 the default model answered 10 of 10 sample tasks in the expected format, twice, and all gated work was held. OpenAI-compatible providers are covered only by automated tests with stand-in responses.
-- **Screening is not a guarantee.** For First responder, First-touch writer, and Follow-up, the Worker looks for keywords in English, Spanish, Portuguese, French, Italian, and German, and holds text in non-Latin scripts. Unusual wording can slip through. **Approve every message to customers** in Settings is on by default and holds every live run of these agents. If you turn it off, the keywords decide which messages ask for approval; the rest wait as spot checks if they read outside text.
-- **Agents that only prepare or read work are not screened.** For example, Tagger and Expense sorter need your approval only when the model asks or its answer is unreadable. They can still be picked for a spot check.
+- **Screening is not a guarantee.** For First responder and Sales writer, the Worker looks for keywords in English, Spanish, Portuguese, French, Italian, and German, and holds text in non-Latin scripts. Unusual wording can slip through. **Approve every message to customers** in Settings is on by default and holds every live run of these agents. If you turn it off, the keywords decide which messages ask for approval; the rest wait as spot checks if they read outside text.
+- **Agents that only prepare or read work are not screened.** For example, Idea miner and Expense sorter need your approval only when the model asks or its answer is unreadable. They can still be picked for a spot check.
 - **The budget is an estimate.** Spend is calculated from the prices you enter in Settings and the usage your provider reports. Set a hard limit at your provider too.
 - **Cancelling does not stop a model call already in progress.** Its result is discarded, but it still costs money.
 
 ## Deliberate limits
 
 - **One owner.** There are no user accounts, roles, or teams.
-- **Five departments and twenty agents.** You can edit, schedule, and pause agents in the console, but adding or renaming them needs code, because the approval policy is written per agent. See [CONTRIBUTING.md](../CONTRIBUTING.md#adding-or-changing-an-agent).
+- **Seven agents in five departments.** You add ready-made agents from a catalogue and give them guidance. Making a new kind of agent, or renaming one, needs code, because the approval policy is written per agent. See [CONTRIBUTING.md](../CONTRIBUTING.md#adding-or-changing-an-agent).
 - **English interface only.**
 
 ## Operations
@@ -34,7 +33,7 @@ Headcount is an alpha for one owner. This page lists what it does not do, and wh
 - **Nothing is deleted unless you turn on retention** in Settings.
 - **Alerts go to one webhook,** such as Slack or Discord. There are no email or phone notifications, and nothing warns you if the every-minute check itself stops.
 - **Schedules do not fire by themselves in local development.** Use **Schedule → Start due agents now**.
-- **It has had only a small load test,** on one computer with simulated work: of 70 signals sent at once, the limit accepted 60, and all 120 runs they started finished. It has not run in production over a long period.
+- **It has had only a small load test,** on one computer with simulated work: of 70 signals sent at once, the limit accepted 60, and all 120 runs they started finished (two agents handled each ticket then). It has not run in production over a long period.
 
 ## Project
 

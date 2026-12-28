@@ -10,9 +10,10 @@ import { WorkspaceCard } from './settings/WorkspaceCard';
 
 interface SettingsProps {
   onChanged: () => void;
+  onNavigate: (path: string) => void;
 }
 
-export function Settings({ onChanged }: SettingsProps) {
+export function Settings({ onChanged, onNavigate }: SettingsProps) {
   const [payload, setPayload] = useState<SettingsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -77,7 +78,7 @@ export function Settings({ onChanged }: SettingsProps) {
           <ActivityCard />
         </div>
 
-        <StatusColumn payload={payload} onSaved={onSaved} />
+        <StatusColumn payload={payload} onSaved={onSaved} onNavigate={onNavigate} />
       </div>
     </div>
   );

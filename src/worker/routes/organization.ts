@@ -1,20 +1,40 @@
+import { AGENT_PROFILES } from '@shared/agents';
 import { MAX_NOTES_CHARS, SIGNAL_TYPES, type SignalType } from '@shared/catalog';
-import type { OrgResponse } from '@shared/types';
+import type { Agent, OrgResponse } from '@shared/types';
 import { nextCronRun, validateCron } from '../cron';
-import { createRun, dispatchRuns } from '../engine';
+import { createRun, dispatchRuns, TEST_RUN } from '../engine';
 import { body, boolean, numberIn, router } from '../http';
-import { ApiError, audit, nowIso, validTimezone, windowStartIso } from '../lib';
+import { ApiError, audit, getSettings, nowIso, validTimezone, windowStartIso } from '../lib';
 import { guardConfig } from '../security/gateway';
-import { getAgent, getDepartment, getRun, listAgentsWithCounts, listDepartments, pendingByDepartment } from '../repo';
+import {
+  getAgent,
+  getDepartment,
+  getRun,
+  listAgentsWithCounts,
+  listDepartments,
+  pendingByDepartment,
+  readableSignals,
+  withFeeds,
+} from '../repo';
+import type { Env } from '../types';
 
 export const organizationRoutes = router();
 
+async function agentWithFeeds(env: Env, id: string): Promise<Agent> {
+  const { schedule_enabled } = await getSettings(env);
+  return (await withFeeds(env, [(await getAgent(env, id))!], await readableSignals(env), schedule_enabled))[0]!;
+}
+
 organizationRoutes.get('/api/org', async (c) => {
-  const [allDepartments, agents, pending] = await Promise.all([
+  const [allDepartments, everyone, pending, readable, settings] = await Promise.all([
     listDepartments(c.env),
     listAgentsWithCounts(c.env, windowStartIso(7)),
     pendingByDepartment(c.env),
+    readableSignals(c.env),
+    getSettings(c.env),
   ]);
+  const all = await withFeeds(c.env, everyone, readable, settings.schedule_enabled);
+  const agents = all.filter((a) => a.added);
   const departments = allDepartments.map((d) => {
     const mine = agents.filter((a) => a.department_id === d.id).sort((a, b) => a.sort_order - b.sort_order);
     return {
@@ -27,6 +47,8 @@ organizationRoutes.get('/api/org', async (c) => {
   });
   const response: OrgResponse = {
     departments,
+    catalogue: all.filter((a) => !a.added && AGENT_PROFILES[a.id]).sort((a, b) => a.sort_order - b.sort_order),
+    readable,
     totals: {
       agents: agents.length,
       enabled: agents.filter((a) => a.enabled).length,
@@ -114,6 +136,8 @@ organizationRoutes.patch('/api/agents/:id', async (c) => {
   }
   if (data.enabled !== undefined) {
     enabled = boolean(data.enabled, 'Enabled');
+    if (enabled && !AGENT_PROFILES[id]) throw new ApiError(409, `${agent.name} is no longer part of Headcount.`);
+    if (enabled && !agent.added) throw new ApiError(409, `Add ${agent.name} to your team first.`);
     if (enabled !== agent.enabled) changed.push(enabled ? 'resumed' : 'paused');
   }
   if (data.event_types !== undefined) {
@@ -134,17 +158,133 @@ organizationRoutes.patch('/api/agents/:id', async (c) => {
     .bind(instructions, scheduleCron, scheduleTz, enabled ? 1 : 0, JSON.stringify(eventTypes), nextRun, nowIso(), id)
     .run();
   await audit(c.env, 'owner', 'agent.updated', 'agent', id, `${agent.name}: ${changed.join(', ') || 'no changes'}`);
-  return c.json({ agent: await getAgent(c.env, id) });
+  return c.json({ agent: await agentWithFeeds(c.env, id) });
+});
+
+/**
+ * Put an agent on the team and give it a source of work. One that is new stays off until the owner has seen it work
+ * and switches it on. For one already on the team, this only adds the source.
+ */
+organizationRoutes.post('/api/agents/:id/add', async (c) => {
+  const id = c.req.param('id');
+  const agent = await getAgent(c.env, id);
+  if (!agent || !AGENT_PROFILES[id]) throw new ApiError(404, 'Agent not found.');
+  const data = await body<{
+    feed?: unknown;
+    source_id?: unknown;
+    type?: unknown;
+    operations?: unknown;
+    schedule_cron?: unknown;
+    schedule_tz?: unknown;
+    instructions?: unknown;
+  }>(c);
+  const feed = data.feed;
+  if (feed !== 'event' && feed !== 'signal' && feed !== 'schedule' && feed !== 'manual')
+    throw new ApiError(400, 'feed must be event, signal, schedule, or manual.');
+
+  let instructions = agent.instructions;
+  if (data.instructions !== undefined) {
+    if (typeof data.instructions !== 'string' || data.instructions.length > 6000)
+      throw new ApiError(400, 'Instructions must be text under 6,000 characters.');
+    instructions = await guardConfig(c.env, 'agent_instructions', data.instructions.trim());
+  }
+  // What a catalogue agent came with is only a suggestion. It starts with the chosen source and nothing else.
+  let cron = agent.added ? agent.schedule_cron : null;
+  let tz = agent.schedule_tz;
+  let types = agent.added ? agent.event_types : [];
+  const statements: D1PreparedStatement[] = [];
+  if (feed === 'schedule') {
+    if (typeof data.schedule_tz !== 'string' || !validTimezone(data.schedule_tz))
+      throw new ApiError(400, 'Choose a valid IANA timezone (for example Europe/Madrid).');
+    tz = data.schedule_tz;
+    const validation = validateCron(String(data.schedule_cron ?? ''), tz);
+    if (!validation.ok) throw new ApiError(400, validation.error);
+    cron = String(data.schedule_cron).trim().replace(/\s+/g, ' ');
+  } else if (feed === 'signal') {
+    if (!SIGNAL_TYPES.includes(data.type as SignalType))
+      throw new ApiError(400, `type must be one of: ${SIGNAL_TYPES.join(', ')}.`);
+    types = SIGNAL_TYPES.filter((t) => types.includes(t) || t === data.type);
+  } else if (feed === 'event') {
+    const operations = data.operations ?? [];
+    if (typeof data.source_id !== 'string' || typeof data.type !== 'string' || !Array.isArray(operations))
+      throw new ApiError(400, 'source_id and type are required.');
+    const declared = await c.env.DB.prepare('SELECT 1 FROM product_events WHERE source_id = ? AND type = ?')
+      .bind(data.source_id, data.type)
+      .first();
+    if (!declared) throw new ApiError(404, 'Event not found.');
+    const { results: known } = await c.env.DB.prepare('SELECT name FROM product_operations WHERE source_id = ?')
+      .bind(data.source_id)
+      .all<{ name: string }>();
+    if (!operations.every((name) => known.some((o) => o.name === name)))
+      throw new ApiError(404, 'Operation not found.');
+    const acts = operations.length > 0;
+    if (acts) {
+      // Two agents answering the same message would send two answers.
+      statements.push(
+        c.env.DB.prepare('UPDATE product_event_agents SET acts = 0 WHERE source_id = ? AND type = ?').bind(
+          data.source_id,
+          data.type,
+        ),
+        c.env.DB.prepare(
+          'UPDATE product_operations SET enabled = 1 WHERE source_id = ? AND name IN (SELECT value FROM json_each(?))',
+        ).bind(data.source_id, JSON.stringify(operations)),
+      );
+    }
+    statements.push(
+      c.env.DB.prepare(
+        `INSERT INTO product_event_agents (source_id, type, agent_id, acts) VALUES (?, ?, ?, ?)
+         ON CONFLICT(source_id, type, agent_id) DO UPDATE SET acts = excluded.acts`,
+      ).bind(data.source_id, data.type, id, acts ? 1 : 0),
+    );
+  }
+  const enabled = agent.added && agent.enabled;
+  const nextRun = enabled && cron ? nextCronRun(cron, tz, new Date()) : null;
+  statements.push(
+    c.env.DB.prepare(
+      `UPDATE agents SET added = 1, enabled = ?, instructions = ?, schedule_cron = ?, schedule_tz = ?, event_types = ?,
+         next_run_at = ?, by_hand = ?, updated_at = ? WHERE id = ?`,
+    ).bind(
+      enabled ? 1 : 0,
+      instructions,
+      cron,
+      tz,
+      JSON.stringify(types),
+      nextRun,
+      feed === 'manual' ? 1 : 0,
+      nowIso(),
+      id,
+    ),
+  );
+  await c.env.DB.batch(statements);
+  await audit(c.env, 'owner', 'agent.added', 'agent', id, `${agent.name}: fed by ${feed}`);
+  return c.json({ agent: await agentWithFeeds(c.env, id) });
+});
+
+/** Back to the catalogue. Its past work and instructions are kept. */
+organizationRoutes.delete('/api/agents/:id', async (c) => {
+  const id = c.req.param('id');
+  const agent = await getAgent(c.env, id);
+  if (!agent?.added) throw new ApiError(404, 'That agent is not on your team.');
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM product_event_agents WHERE agent_id = ?').bind(id),
+    c.env.DB.prepare('UPDATE agents SET added = 0, enabled = 0, next_run_at = NULL, updated_at = ? WHERE id = ?').bind(
+      nowIso(),
+      id,
+    ),
+  ]);
+  await audit(c.env, 'owner', 'agent.removed', 'agent', id, agent.name);
+  return c.json({ ok: true });
 });
 
 organizationRoutes.post('/api/agents/:id/run', async (c) => {
   const id = c.req.param('id');
-  const data = await body<{ input?: unknown }>(c, true);
+  const data = await body<{ input?: unknown; test?: unknown }>(c, true);
   if (data.input !== undefined && typeof data.input !== 'string') throw new ApiError(400, 'Input must be text.');
   const run = await createRun(c.env, {
     agentId: id,
     trigger: 'manual',
     input: typeof data.input === 'string' ? data.input : null,
+    triggerRef: data.test === true ? TEST_RUN : null,
   });
   await audit(c.env, 'owner', 'run.requested', 'run', run.id, `${(await getAgent(c.env, id))?.name}: started by hand`);
   await dispatchRuns(c.env, [run.id]);

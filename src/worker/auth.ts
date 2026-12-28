@@ -211,6 +211,15 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
       503,
     );
   }
+  // A product exchanges events and decisions with its own token only.
+  if (c.req.path.startsWith('/api/connect/v1/')) {
+    const token = /^Bearer (.+)$/i.exec(c.req.header('authorization')?.trim() ?? '')?.[1];
+    const source = token?.startsWith(SOURCE_TOKEN_PREFIX) ? await findSource(c.env, token) : null;
+    if (!source) return c.json({ error: 'A valid product token is required.', code: 'UNAUTHENTICATED' }, 401);
+    c.set('source', source);
+    await next();
+    return;
+  }
   // Machine callers may deliver signals with `Authorization: Bearer <token>`: a token made on the Connect page,
   // or the optional SIGNALS_TOKEN secret. Only POST /api/signals accepts them.
   if (c.req.method === 'POST' && c.req.path === '/api/signals') {

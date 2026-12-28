@@ -147,7 +147,7 @@ export function Approvals({ tick, onOpenRun, onChanged }: ApprovalsProps) {
               note={notes[a.id] ?? ''}
               busy={busy}
               onNote={(note) => setNotes((prev) => ({ ...prev, [a.id]: note }))}
-              onDecide={(decision) => decide(a.id, decision, notes[a.id] ?? '')}
+              onDecide={(decision, operations) => decide(a.id, decision, notes[a.id] ?? '', operations)}
               onOpenRun={onOpenRun}
               onChanged={() => void load()}
             />

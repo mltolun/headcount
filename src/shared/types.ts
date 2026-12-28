@@ -98,7 +98,6 @@ export interface Agent {
   schedule_cron: string | null;
   schedule_tz: string;
   event_types: string[];
-  tools: string[];
   enabled: boolean;
   next_run_at: string | null;
   last_run_at: string | null;
@@ -109,6 +108,12 @@ export interface Agent {
   schedule_label?: string;
   pending_approvals?: number;
   runs_7d?: number;
+  /** On the owner's team. The rest are in the catalogue and never run. */
+  added: boolean;
+  /** Where its work comes from. */
+  feeds?: { kind: 'event' | 'signal' | 'schedule' | 'manual'; label: string }[];
+  /** Why it has nothing to do, if so. */
+  feed_warning?: string | null;
 }
 
 export interface Artifact {
@@ -121,6 +126,21 @@ export interface Artifact {
   body: string;
   meta: Record<string, unknown>;
   created_at: string;
+}
+
+export type ProposalStatus = 'done' | 'failed' | 'stale' | 'expired' | 'unsupported';
+
+/** Something an agent proposes that a connected product does, and what the product said about it. */
+export interface Proposal {
+  id: string;
+  /** `none` when there is nothing to do but the product should hear the decision. */
+  name: string;
+  params: Record<string, unknown>;
+  /** The product's id of what this is about, as `type/id`. */
+  record: string;
+  status: ProposalStatus | null;
+  retryable: boolean;
+  detail: string | null;
 }
 
 export interface Approval {
@@ -150,6 +170,8 @@ export interface Approval {
   run_input?: string | null;
   /** The work to be approved. Sent with pending approvals in the list. */
   artifacts?: Artifact[];
+  /** Set when a connected product's event led to this request. */
+  operations?: Proposal[];
   agent_name?: string;
   agent_job?: string;
   department_name?: string;
@@ -283,7 +305,12 @@ export interface OverviewResponse {
 }
 
 export interface OrgResponse {
+  /** With the agents on the owner's team. */
   departments: (Department & { agents: Agent[] })[];
+  /** Agents that can be added. */
+  catalogue: Agent[];
+  /** Signals agents can read now, by type. */
+  readable: { [type: string]: number };
   totals: { agents: number; enabled: number; approvals: number };
 }
 
@@ -380,6 +407,15 @@ export interface SignalSource {
   mask: boolean;
   created_at: string;
   last_used_at: string | null;
+  /** What a product declared, empty for a tool that only sends signals. */
+  events: {
+    type: string;
+    department: string;
+    description: string;
+    kind: string;
+    agents: { id: string; name: string; enabled: boolean; acts: boolean }[];
+  }[];
+  operations: { name: string; description: string; enabled: boolean }[];
 }
 
 export interface ConnectResponse {
@@ -388,6 +424,7 @@ export interface ConnectResponse {
     facts: boolean;
     source: boolean;
     first_event: boolean;
+    agent: boolean;
     approve_all: boolean;
   };
   sources: SignalSource[];

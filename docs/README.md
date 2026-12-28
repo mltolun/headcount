@@ -7,6 +7,7 @@
 | Put it online | [Put it online](../README.md#put-it-online), then the [configuration guide](configuration.md) for detail |
 | Know what a word means | [Glossary](glossary.md) |
 | Give agents my own facts and data | [Company data](data-integration.md) |
+| See how my tools send events in and get decisions back | [Integration definition](integrations.md) |
 | Send in new tickets from Zendesk | [Zendesk](connect-zendesk.md) |
 | Connect another tool without code | [Zapier, Make, or n8n](connect-no-code.md) |
 | Know what it cannot do | [What is not implemented](not-implemented.md) |

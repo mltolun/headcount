@@ -1,4 +1,4 @@
-import { Bot, ChevronRight, Lock, PauseCircle } from 'lucide-react';
+import { Bot, ChevronRight, Lock, PauseCircle, Plus, TriangleAlert } from 'lucide-react';
 import type { Agent, Department } from '@shared/types';
 import { eventTypeLabel } from '../labels';
 import { deptColor, utcChip } from '../utils';
@@ -13,12 +13,10 @@ interface OrgChartProps {
   onAgent: (agent: Agent, dept: Department) => void;
   onDept?: (dept: Department) => void;
   onGate?: (dept: Department) => void;
+  onAdd: (dept: Department) => void;
 }
 
-/**
- * The 1 → 5 → 20 chart. Each column is one department: its head, four agents,
- * and what needs the owner's approval.
- */
+/** Each column is one department: its head, the agents the owner added, and what needs the owner's approval. */
 export function OrgChart({
   departments,
   owner,
@@ -27,6 +25,7 @@ export function OrgChart({
   onAgent,
   onDept,
   onGate,
+  onAdd,
 }: OrgChartProps) {
   const totalAgents = departments.reduce((sum, d) => sum + (d.agents?.length ?? d.agent_count ?? 0), 0);
   const gateCount = departments.filter((d) => Boolean(d.gate_action)).length;
@@ -36,13 +35,15 @@ export function OrgChart({
       <div className="org-head">
         <div>
           <h2 className="card-title" style={{ marginBottom: 4 }}>
-            {totalAgents} agents in {departments.length} departments
+            {totalAgents
+              ? `${totalAgents} ${totalAgents === 1 ? 'agent' : 'agents'} in ${departments.length} departments`
+              : 'No agents yet'}
           </h2>
           <p className="muted" style={{ margin: 0, fontSize: 12.5, lineHeight: 1.4 }}>
             {gateCount} departments need your approval before anything risky. Research only reads.
           </p>
         </div>
-        {!compact && (
+        {!compact && totalAgents > 0 && (
           <div className="tag-row" style={{ marginTop: 0, justifyContent: 'flex-end' }}>
             <span className="badge badge-yellow">Yellow: needs your approval</span>
             <span className="badge badge-neutral">White: works on its own</span>
@@ -77,7 +78,7 @@ export function OrgChart({
               >
                 <span className="dept-head-top">
                   <span className="dept-name">{dept.name}</span>
-                  <span className="dept-count">{count} agents</span>
+                  <span className="dept-count">{count === 1 ? '1 agent' : `${count} agents`}</span>
                 </span>
                 <span className="dept-tagline">{dept.tagline}</span>
                 <span className="dept-head-meta">
@@ -89,7 +90,7 @@ export function OrgChart({
                   </span>
                   {pending > 0 ? (
                     <span className="pending-chip">{pending} waiting</span>
-                  ) : !compact ? (
+                  ) : !compact && count ? (
                     <span className="muted" style={{ fontSize: 10, fontWeight: 650 }}>
                       {enabledCount}/{count || agents.length} active
                     </span>
@@ -117,7 +118,11 @@ export function OrgChart({
                     <span className="agent-box-job">{agent.job}</span>
                     {!compact && (
                       <span className="agent-box-meta">
-                        {agent.enabled && agent.next_run_at_effective ? (
+                        {agent.enabled && agent.feed_warning ? (
+                          <span className="feed-warning" title={agent.feed_warning}>
+                            <TriangleAlert size={10} aria-hidden="true" /> No work yet
+                          </span>
+                        ) : agent.enabled && agent.next_run_at_effective ? (
                           <>
                             <span>
                               Next: {utcChip(agent.next_run_at_effective).weekday}{' '}
@@ -125,9 +130,11 @@ export function OrgChart({
                             </span>
                           </>
                         ) : !agent.enabled ? (
-                          <span>Paused</span>
+                          <span>Off</span>
                         ) : agent.event_types.length ? (
                           <span>On: {eventTypeLabel(agent.event_types[0]!).toLowerCase()}</span>
+                        ) : agent.feeds?.[0]?.kind === 'event' ? (
+                          <span title={agent.feeds[0].label}>{agent.feeds[0].label}</span>
                         ) : (
                           <span>On demand</span>
                         )}
@@ -137,9 +144,17 @@ export function OrgChart({
                 </div>
               ))}
 
-              {agents.length === 0 && !compact && <div className="chain-link" aria-hidden="true" />}
               <div className="chain-link" />
-              {dept.gate_action ? (
+              <button
+                type="button"
+                className="add-agent"
+                aria-label={`Add an agent to ${dept.name}`}
+                onClick={() => onAdd(dept)}
+              >
+                <Plus size={13} aria-hidden="true" /> Add agent
+              </button>
+              {agents.length ? <div className="chain-link" /> : null}
+              {!agents.length ? null : dept.gate_action ? (
                 <button
                   type="button"
                   className="gate-box"

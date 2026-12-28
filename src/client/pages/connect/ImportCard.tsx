@@ -116,8 +116,8 @@ export function ImportCard({ onChanged }: { onChanged: () => void }) {
         Hide emails, phone numbers, and card numbers
       </label>
       <div className="callout import-limit">
-        Agents read only the <strong>8 newest</strong> signals of the types their job needs. A large file does not give
-        them a full history or totals.
+        Most agents read only the <strong>8 newest</strong> signals of the types their job needs. Weekly review reads up
+        to 100. A large file does not give them a full history or totals.
       </div>
 
       {problem ? (

@@ -40,6 +40,7 @@
     "screenshots": "npm run build && node scripts/screenshots.mjs"
   },
   "dependencies": {
+    "@cfworker/json-schema": "^4.2.0",
     "@fontsource-variable/bricolage-grotesque": "^6.0.1",
     "@fontsource-variable/instrument-sans": "^6.0.0",
     "croner": "^11.2.1",
@@ -50,7 +51,6 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
-    "@cfworker/json-schema": "^4.2.0",
     "@cloudflare/vitest-plugin": "^1.13.2",
     "@cloudflare/workers-types": "^5.20261223.1",
     "@eslint/js": "^10.0.1",

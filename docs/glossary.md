@@ -2,8 +2,11 @@
 
 | Word | Meaning |
 | --- | --- |
-| **Agent** | One job with its own instructions, such as First responder. It drafts work; it cannot send, pay, post, or browse |
-| **Department** | Four agents that share notes, an autonomy setting, and an approval rule |
+| **Agent** | One job with a built-in role and your guidance, such as First responder. It drafts work; it cannot send, pay, post, or browse |
+| **Role** | What an agent does and never does. Built in, because its approval rule depends on it |
+| **Guidance** | Your own words for one agent: how to sound, what people ask, what never to promise |
+| **Notes** | Facts you give to all agents (company notes) or to one department (reference notes) |
+| **Department** | A group of agents that share notes, an autonomy setting, and an approval rule |
 | **Run** | One piece of work by one agent |
 | **Signal** | A report that something happened: a new ticket, customer question, lead, or card charge. It starts the agents that listen for it |
 | **Approval** | A run waiting for your yes or no |
@@ -14,4 +17,5 @@
 | **Trust score** | A number out of 100 made from your ratings and approvals. Headcount uses it to suggest an autonomy change |
 | **Simulation** | The starting mode. Made-up example work, with no model and no cost |
 | **Live model** | Workers AI or an OpenAI-compatible provider |
+| **Product** | A connected tool, such as your website, that sends events, fetches your decisions, and carries them out |
 | **Token** | The password one connected tool uses to send signals |

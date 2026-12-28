@@ -9,13 +9,14 @@ This takes you from a test ticket on your own computer to real tickets from your
 No accounts or API keys are needed.
 
 1. Follow [Try it](../README.md#try-it) in the README, and leave `npm run dev` running.
-2. In a second terminal, in the same folder, send a test ticket:
+2. On **Organization**, press **Add an agent** and choose **First responder**. For its work, choose the signal **New ticket**, then finish the steps and press **Switch on**. If you loaded the example work, it is already there.
+3. In a second terminal, in the same folder, send a test ticket:
 
    ```bash
    npm run signal:test
    ```
 
-3. **Check:** it prints `Accepted. 2 agent run(s) started.` Open <http://localhost:8787/runs>. **First responder** and **Tagger** each have a new run, and **Approvals** has a refund request.
+4. **Check:** it prints `Accepted. 1 agent run(s) started.` Open <http://localhost:8787/runs>. **First responder** has a new run, and **Approvals** has a refund request.
 
 `npm run init:local` put a `SIGNALS_TOKEN` in `.dev.vars`, and the test uses it. If you made that file yourself, set `SIGNALS_TOKEN` to 32 or more random characters and restart `npm run dev`.
 
@@ -27,8 +28,9 @@ No accounts or API keys are needed.
    ![The Connect page](screenshots/connect.jpg)
 
    Copy the token and keep it; it is shown once.
-3. Press **Send a test ticket** under the token.
-4. **Check:** it says the token works, and the ticket appears under **Latest signals** and on **Runs**. Reject its refund request.
+3. Add **First responder** as in part 1, so that something handles the ticket.
+4. Press **Send a test ticket** under the token.
+5. **Check:** it says the token works, and the ticket appears under **Latest signals** and on **Runs**. Reject its refund request.
 
 The `SIGNALS_TOKEN` Worker secret still works for tools already set up with it. To send the test from a terminal instead:
 
@@ -44,7 +46,7 @@ Simulation, the starting mode, ignores your facts and makes up example work. Bef
 
 1. In **Settings**, choose a live model ([model providers](configuration.md#model-providers)), and set **Monthly budget** and **Live runs per day**.
 2. On **Organization**, under **Notes for your agents**, open **Reference notes** next to Support, and paste your refund policy and most common help articles. Press **Save notes**.
-3. **Check:** on **Organization**, press **Send a signal** and send a new ticket. The drafted reply should follow your policy. If it does not, improve the notes.
+3. **Check:** on **Organization**, press **Send a signal** and send a new ticket. The drafted reply should follow your policy. If it does not, improve the notes, or the guidance on First responder.
 
 ## Part 4: connect your own helpdesk
 
@@ -71,6 +73,6 @@ Before real customer data, read [Before turning it on](data-integration.md#befor
 | `Refused with 503` about `SIGNALS_TOKEN` | The token is shorter than 32 characters |
 | `Refused with 503` about authentication | Run `npm run init:local`, or replace a short value in `.dev.vars`, then restart `npm run dev` |
 | `Refused with 429` | More than 60 signals in a minute. Wait and send again |
-| `0 agent run(s) started` | The agents that listen for this signal are paused |
+| `0 agent run(s) started` | No agent that is switched on listens for this signal. Add one, or switch it on, on **Organization** |
 | Runs stay `queued` | See [troubleshooting](configuration.md#troubleshooting) |
 | The relay answers `401` | The helpdesk's signature does not match `verify`, or the secrets differ. It can also be Headcount refusing the relay's token, which the relay passes back |

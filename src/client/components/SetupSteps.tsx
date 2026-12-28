@@ -24,6 +24,13 @@ const STEPS: { key: keyof ConnectResponse['checklist']; label: string; detail: s
     go: 'Connect',
   },
   {
+    key: 'agent',
+    label: 'Add your first agent',
+    detail: 'Pick one that has work from the tool you connected.',
+    path: '/organization',
+    go: 'Add an agent',
+  },
+  {
     key: 'first_event',
     label: 'Receive the first signal',
     detail: 'Send a test, then open a real ticket.',

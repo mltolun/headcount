@@ -7,6 +7,7 @@ export type Simulated = Omit<SimulationResult, 'tokens_in' | 'tokens_out' | 'cos
 export interface SignalRow {
   id: string;
   type: string;
+  kind: string | null;
   subject: string | null;
   title: string;
   body: string;
@@ -31,11 +32,6 @@ export type Ctx = {
 /** The demo company works in US dollars. */
 export const money = (cents: number) =>
   `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-export const usd = (n: number) => `$${n.toFixed(2)}`;
-
-export function pickFrom<T>(arr: T[], seed: number): T {
-  return arr[seed % arr.length]!;
-}
 
 /** The first amount written with a currency sign or code, so simulated work never converts or invents one. */
 export function amountFrom(text: string): { cents: number; currency: string | null } | null {

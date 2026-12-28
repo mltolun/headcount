@@ -94,6 +94,24 @@ try {
     }, BASE);
     await shoot(name);
   }
+  // Last on Connect, so that the other pictures show the demo as it is.
+  const { token } = await (await page.request.post(`${BASE}/api/sources`, { data: { name: 'Our website' } })).json();
+  await page.request.put(`${BASE}/api/connect/v1/manifest`, {
+    headers: { authorization: `Bearer ${token}` },
+    data: {
+      events: [{ type: 'com.example.contact', department: 'support', description: 'Message from the contact form' }],
+      operations: [
+        { name: 'email.reply', description: 'Email the answer to the person who wrote', params: { type: 'object' } },
+      ],
+    },
+  });
+  await open('/connect');
+  await page.getByRole('button', { name: /^Add an agent for/ }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /First responder/ })
+    .waitFor();
+  await shoot('add-agent');
   await open('/organization');
   await page.locator('.agent-box', { hasText: 'First responder' }).click();
   await page.getByLabel(/Optional input/).fill('Maya was charged $49 twice and wants a refund');

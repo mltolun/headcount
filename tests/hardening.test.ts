@@ -142,7 +142,7 @@ describe('provider address', () => {
       .mockImplementation(async () => new Response('', { status: 302, headers: { location: 'https://x.example' } }));
     await setSetting(base, 'provider', 'openai_compatible');
     const run = async () => {
-      const { id } = await createRun(keyed, { agentId: 'support-tag', trigger: 'manual' });
+      const { id } = await createRun(keyed, { agentId: 'content-idea', trigger: 'manual' });
       await executeRun(keyed, id);
       return get('SELECT status, error FROM runs WHERE id = ?', id);
     };
@@ -236,8 +236,10 @@ describe('robustness', () => {
 });
 
 describe('registries', () => {
-  it('covers every seeded agent and department', async () => {
-    const { results: agents } = await base.DB.prepare('SELECT id FROM agents ORDER BY id').all<{ id: string }>();
+  it('covers every agent that can be added, and every department', async () => {
+    const { results: agents } = await base.DB.prepare('SELECT id FROM agents WHERE added = 1 ORDER BY id').all<{
+      id: string;
+    }>();
     const ids = agents.map((a) => a.id);
     expect(Object.keys(AGENT_PROFILES).sort()).toEqual(ids);
     expect(Object.keys(SIMULATORS).sort()).toEqual(ids);
@@ -281,7 +283,23 @@ describe('what a live agent is given', () => {
     expect(sales).toContain('Lead text');
     expect(sales).not.toContain('Private ticket text');
     expect(sales).not.toContain('Private charge text');
-    expect(await prompt('sales-research')).not.toContain('Recent workspace signals');
+    expect(await prompt('support-reply')).not.toContain('Recent workspace signals');
+  });
+
+  it('shows the weekly review the whole week, and says when some was left out', async () => {
+    await base.DB.prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 120)
+       INSERT INTO signals (id, type, title, body, created_at) SELECT 'sig-week-' || i, 'ticket.created', 'Week ' || i, '',
+         strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-' || i || ' minutes') FROM n`,
+    ).run();
+    await base.DB.prepare(
+      "INSERT INTO signals (id, type, title, body, created_at) VALUES ('sig-week-old', 'ticket.created', 'Last month', '', '2020-01-01T00:00:00Z')",
+    ).run();
+    const text = await prompt('research-brief');
+    expect(text).toMatch(/The newest 100 of \d+ signals from the last 7 days/);
+    expect(text).toContain('Week 90');
+    expect(text).not.toContain('Last month');
+    await base.DB.prepare("DELETE FROM signals WHERE id LIKE 'sig-week-%'").run();
   });
 
   it('includes the company name and only that department’s notes', async () => {
@@ -299,7 +317,7 @@ describe('what a live agent is given', () => {
 
   it('starts new installations without schedules for jobs that have no data', async () => {
     const row = await get<{ total: number }>(
-      "SELECT COUNT(*) AS total FROM agents WHERE schedule_cron IS NOT NULL AND id IN ('research-pricing', 'finance-invoices')",
+      "SELECT COUNT(*) AS total FROM agents WHERE schedule_cron IS NOT NULL AND id IN ('support-reply', 'finance-invoices')",
     );
     expect(row!.total).toBe(0);
   });

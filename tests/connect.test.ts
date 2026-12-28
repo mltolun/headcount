@@ -64,7 +64,7 @@ describe('connected tools', () => {
       payload: { phone: '600123456' },
     });
     expect(sent.status).toBe(202);
-    expect(sent.data.run_ids).toHaveLength(2);
+    expect(sent.data.run_ids).toHaveLength(1);
     expect(await signal(sent.data.signal_id)).toEqual({
       source: 'Helpdesk',
       title: 'Call [number]',
@@ -149,6 +149,7 @@ describe('setup checklist and company notes', () => {
       facts: false,
       source: true,
       first_event: true,
+      agent: true,
       approve_all: true,
     });
     expect(data.sources.length).toBeGreaterThan(0);
@@ -166,7 +167,7 @@ describe('setup checklist and company notes', () => {
     await callLlm({
       env: { ...env, AI: { run: ai } },
       settings: { ...(await getSettings(env)), provider: 'workers_ai' },
-      agent: (await getAgent(env, 'finance-weekly'))!,
+      agent: (await getAgent(env, 'finance-charges'))!,
       dept: (await getDepartment(env, 'finance'))!,
       run: { id: 'r', trigger: 'manual', trigger_ref: null },
       input: '',
