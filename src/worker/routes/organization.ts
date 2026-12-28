@@ -10,11 +10,10 @@ import { getAgent, getDepartment, getRun, listAgentsWithCounts, listDepartments,
 export const organizationRoutes = router();
 
 organizationRoutes.get('/api/org', async (c) => {
-  const tenantId = c.get('tenantId');
   const [allDepartments, agents, pending] = await Promise.all([
-    listDepartments(c.env, tenantId),
-    listAgentsWithCounts(c.env, windowStartIso(7), tenantId),
-    pendingByDepartment(c.env, tenantId),
+    listDepartments(c.env),
+    listAgentsWithCounts(c.env, windowStartIso(7)),
+    pendingByDepartment(c.env),
   ]);
   const departments = allDepartments.map((d) => {
     const mine = agents.filter((a) => a.department_id === d.id).sort((a, b) => a.sort_order - b.sort_order);
@@ -38,9 +37,8 @@ organizationRoutes.get('/api/org', async (c) => {
 });
 
 organizationRoutes.patch('/api/departments/:id', async (c) => {
-  const tenantId = c.get('tenantId');
   const id = c.req.param('id');
-  const current = await getDepartment(c.env, id, tenantId);
+  const current = await getDepartment(c.env, id);
   if (!current) throw new ApiError(404, 'Department not found.');
   const data = await body<{ autonomy?: unknown; notes?: unknown }>(c);
   if (data.autonomy === undefined && data.notes === undefined) throw new ApiError(400, 'Nothing to update.');
@@ -49,12 +47,10 @@ organizationRoutes.patch('/api/departments/:id', async (c) => {
   if (data.notes !== undefined) {
     if (typeof data.notes !== 'string' || data.notes.trim().length > MAX_NOTES_CHARS)
       throw new ApiError(400, `Notes must be text under ${MAX_NOTES_CHARS.toLocaleString('en-US')} characters.`);
-    notes = await guardConfig(c.env, tenantId, 'department_notes', data.notes.trim());
+    notes = await guardConfig(c.env, 'department_notes', data.notes.trim());
   }
-  await c.env.DB.prepare(
-    'UPDATE departments SET autonomy = ?, notes = ?, updated_at = ? WHERE tenant_id = ? AND id = ?',
-  )
-    .bind(autonomy, notes, nowIso(), tenantId, id)
+  await c.env.DB.prepare('UPDATE departments SET autonomy = ?, notes = ?, updated_at = ? WHERE id = ?')
+    .bind(autonomy, notes, nowIso(), id)
     .run();
   if (data.autonomy !== undefined)
     await audit(
@@ -64,25 +60,15 @@ organizationRoutes.patch('/api/departments/:id', async (c) => {
       'department',
       id,
       `${current.name}: ${current.autonomy}% → ${autonomy}% runs without you`,
-      tenantId,
     );
   if (data.notes !== undefined)
-    await audit(
-      c.env,
-      'owner',
-      'notes.updated',
-      'department',
-      id,
-      `${current.name}: reference notes changed`,
-      tenantId,
-    );
-  return c.json({ department: await getDepartment(c.env, id, tenantId) });
+    await audit(c.env, 'owner', 'notes.updated', 'department', id, `${current.name}: reference notes changed`);
+  return c.json({ department: await getDepartment(c.env, id) });
 });
 
 organizationRoutes.patch('/api/agents/:id', async (c) => {
-  const tenantId = c.get('tenantId');
   const id = c.req.param('id');
-  const agent = await getAgent(c.env, id, tenantId);
+  const agent = await getAgent(c.env, id);
   if (!agent) throw new ApiError(404, 'Agent not found.');
   const data = await body<{
     instructions?: unknown;
@@ -102,7 +88,7 @@ organizationRoutes.patch('/api/agents/:id', async (c) => {
   if (data.instructions !== undefined) {
     if (typeof data.instructions !== 'string' || data.instructions.length > 6000)
       throw new ApiError(400, 'Instructions must be text under 6,000 characters.');
-    instructions = await guardConfig(c.env, tenantId, 'agent_instructions', data.instructions.trim());
+    instructions = await guardConfig(c.env, 'agent_instructions', data.instructions.trim());
     changed.push('instructions');
   }
   if (data.schedule_tz !== undefined) {
@@ -143,55 +129,24 @@ organizationRoutes.patch('/api/agents/:id', async (c) => {
 
   const nextRun = enabled && scheduleCron ? nextCronRun(scheduleCron, scheduleTz, new Date()) : null;
   await c.env.DB.prepare(
-    'UPDATE agents SET instructions = ?, schedule_cron = ?, schedule_tz = ?, enabled = ?, event_types = ?, next_run_at = ?, updated_at = ? WHERE tenant_id = ? AND id = ?',
+    'UPDATE agents SET instructions = ?, schedule_cron = ?, schedule_tz = ?, enabled = ?, event_types = ?, next_run_at = ?, updated_at = ? WHERE id = ?',
   )
-    .bind(
-      instructions,
-      scheduleCron,
-      scheduleTz,
-      enabled ? 1 : 0,
-      JSON.stringify(eventTypes),
-      nextRun,
-      nowIso(),
-      tenantId,
-      id,
-    )
+    .bind(instructions, scheduleCron, scheduleTz, enabled ? 1 : 0, JSON.stringify(eventTypes), nextRun, nowIso(), id)
     .run();
-  await audit(
-    c.env,
-    'owner',
-    'agent.updated',
-    'agent',
-    id,
-    `${agent.name}: ${changed.join(', ') || 'no changes'}`,
-    tenantId,
-  );
-  return c.json({ agent: await getAgent(c.env, id, tenantId) });
+  await audit(c.env, 'owner', 'agent.updated', 'agent', id, `${agent.name}: ${changed.join(', ') || 'no changes'}`);
+  return c.json({ agent: await getAgent(c.env, id) });
 });
 
 organizationRoutes.post('/api/agents/:id/run', async (c) => {
-  const tenantId = c.get('tenantId');
   const id = c.req.param('id');
   const data = await body<{ input?: unknown }>(c, true);
   if (data.input !== undefined && typeof data.input !== 'string') throw new ApiError(400, 'Input must be text.');
-  const run = await createRun(
-    c.env,
-    {
-      agentId: id,
-      trigger: 'manual',
-      input: typeof data.input === 'string' ? data.input : null,
-    },
-    tenantId,
-  );
-  await audit(
-    c.env,
-    'owner',
-    'run.requested',
-    'run',
-    run.id,
-    `${(await getAgent(c.env, id, tenantId))?.name}: started by hand`,
-    tenantId,
-  );
-  await dispatchRuns(c.env, [run.id], tenantId);
-  return c.json({ run: (await getRun(c.env, run.id, tenantId)) ?? run }, 202);
+  const run = await createRun(c.env, {
+    agentId: id,
+    trigger: 'manual',
+    input: typeof data.input === 'string' ? data.input : null,
+  });
+  await audit(c.env, 'owner', 'run.requested', 'run', run.id, `${(await getAgent(c.env, id))?.name}: started by hand`);
+  await dispatchRuns(c.env, [run.id]);
+  return c.json({ run: (await getRun(c.env, run.id)) ?? run }, 202);
 });

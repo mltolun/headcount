@@ -52,7 +52,7 @@ export function inspectContent(input: Pick<GatewayInput, 'content' | 'trust' | '
       riskScore = Math.max(0.85, riskScore);
     } else {
       classification = 'SUSPICIOUS';
-      decision = sensitiveFindings.length ? 'ESCALATE' : 'QUARANTINE';
+      decision = 'QUARANTINE';
       riskScore = Math.max(0.4, Math.min(0.84, riskScore));
     }
   } else if (sensitiveFindings.length) {
@@ -83,21 +83,25 @@ export function inspectContent(input: Pick<GatewayInput, 'content' | 'trust' | '
 
 /** Runs the mandatory gateway stage, records a safe audit event, and quarantines held content. */
 export async function evaluateGateway(env: Env, input: GatewayInput): Promise<GatewayResult> {
-  if (!input.tenantId || typeof input.tenantId !== 'string') {
-    throw new Error('Security gateway requires a trusted tenant context.');
-  }
   const correlationId = input.correlationId || newCorrelationId();
   const stage = input.stage || 'gateway';
   const inspection = inspectContent(input);
+  // Pattern rules misfire, so by default they only flag: the content passes and a person reviews the result.
+  if (env.INJECTION_FILTER !== 'block' && isBlockedDecision(inspection.decision)) {
+    inspection.classification = 'SUSPICIOUS';
+    inspection.decision = 'ESCALATE';
+  }
   const contentHash = await sha256(input.content || '');
   const result: GatewayResult = {
     ...inspection,
-    tenantId: input.tenantId,
     correlationId,
     source: input.source,
     kind: input.kind,
     stage,
   };
+
+  // A refused message from outside is kept (redacted) too, so a false alarm does not lose it.
+  const held = inspection.decision === 'QUARANTINE' || (inspection.decision === 'BLOCK' && stage === 'ingest');
 
   const codeCounts: Record<string, number> = {};
   for (const finding of inspection.findings) {
@@ -105,7 +109,6 @@ export async function evaluateGateway(env: Env, input: GatewayInput): Promise<Ga
   }
 
   await recordSecurityEvent(env, {
-    tenantId: input.tenantId,
     correlationId,
     eventType: `${stage}.gateway`,
     stage,
@@ -122,15 +125,12 @@ export async function evaluateGateway(env: Env, input: GatewayInput): Promise<Ga
       content_length: (input.content || '').length,
       finding_counts: codeCounts,
       data_classes: inspection.dataClasses,
-      quarantined: isBlockedDecision(inspection.decision) && (stage === 'ingest' || inspection.decision !== 'BLOCK'),
+      quarantined: held,
     },
   });
 
-  // A refused message from outside is kept (redacted) too, so a false alarm does not lose it.
-  const held = inspection.decision === 'QUARANTINE' || inspection.decision === 'ESCALATE';
-  if (held || (stage === 'ingest' && inspection.decision === 'BLOCK')) {
+  if (held) {
     await recordQuarantine(env, {
-      tenantId: input.tenantId,
       correlationId,
       source: input.source,
       contentKind: input.kind,
@@ -173,7 +173,8 @@ export class SecurityBlockedError extends PermanentError {
 }
 
 export function isBlockedDecision(decision: SecurityDecision): boolean {
-  return decision !== 'ALLOW' && decision !== 'ALLOW_WITH_REDACTION';
+  // ESCALATE releases the content; a person reviews what comes of it.
+  return decision === 'BLOCK' || decision === 'QUARANTINE';
 }
 
 /** Throws a terminal security error when the gateway decided not to release content to the model. */
@@ -185,10 +186,9 @@ function assertGatewayAllows(result: GatewayResult): void {
  * Check owner-written configuration when it is saved, so the owner learns about a refusal at once. Returns the text
  * to store, without credentials.
  */
-export async function guardConfig(env: Env, tenantId: string, kind: string, content: string): Promise<string> {
+export async function guardConfig(env: Env, kind: string, content: string): Promise<string> {
   if (!content) return content;
   const result = await evaluateGateway(env, {
-    tenantId,
     source: 'owner_config',
     kind,
     trust: 'trusted',

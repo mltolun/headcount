@@ -21,8 +21,7 @@ const checked = new Set<string>();
 async function call(route: string, id = '', body?: unknown, query = '', using: Env = env) {
   const [method, path] = route.split(' ') as [string, string];
   // Setup happens before there is anything to sign a session with.
-  const { token } =
-    route === 'POST /api/auth/setup' ? { token: '' } : await createSessionToken(using, undefined, 'default');
+  const { token } = route === 'POST /api/auth/setup' ? { token: '' } : await createSessionToken(using);
   const res = await app.request(
     path.replace('{id}', id) + query,
     {
@@ -84,7 +83,7 @@ it('answers every JSON endpoint as described', async () => {
   await call('DELETE /api/demo');
   await call('GET /api/security/events');
   await env.DB.prepare(
-    "INSERT INTO security_quarantine (tenant_id, id, correlation_id, source, content_kind, classification, risk_score, content) VALUES ('default', 'quar-schema', 'corr-schema', 'test', 'signal', 'SUSPICIOUS', 0.5, 'redacted')",
+    "INSERT INTO security_quarantine (id, correlation_id, source, content_kind, classification, risk_score, content) VALUES ('quar-schema', 'corr-schema', 'test', 'signal', 'SUSPICIOUS', 0.5, 'redacted')",
   ).run();
   const quarantine = await call('GET /api/security/quarantine');
   await call('POST /api/security/quarantine/{id}/review', quarantine.items[0].id, { decision: 'discard' });

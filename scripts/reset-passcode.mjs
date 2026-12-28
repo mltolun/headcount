@@ -7,8 +7,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const local = process.argv.includes('--local');
 const code = randomBytes(18).toString('base64url');
 // Quoted for the Windows shell, which would otherwise split it.
-const DELETE = "DELETE FROM owner_auth WHERE tenant_id = 'default'";
-const SQL = process.platform === 'win32' ? `"${DELETE}"` : DELETE;
+const SQL = process.platform === 'win32' ? '"DELETE FROM owner_auth"' : 'DELETE FROM owner_auth';
 
 function wrangler(args, input) {
   const res = spawnSync('npx', ['wrangler', ...args], {

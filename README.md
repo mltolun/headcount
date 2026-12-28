@@ -84,6 +84,8 @@ You can change each agent's instructions and schedule, pause it, or choose what 
 
 **Risky work waits.** The server decides what needs approval, so a model cannot skip it by not asking. With a real model, every message to a customer waits for you too, unless you turn that off.
 
+**Outside text is not trusted.** Credentials and most contact details are removed before a model sees them, and links you did not write are removed from its answers. This lowers the risk of prompt injection and does not remove it, so [read what it misses](docs/security-gateway.md).
+
 **Other work is spot-checked.** Each department has an autonomy setting. At 80%, about one ordinary run in five waits for you. With a real model, work that read outside text (your input or recent signals) always waits, because it can carry hidden instructions.
 
 **You rate the work.** Ratings and approvals make up a trust score. When a department does well, Headcount suggests checking it less. When it does badly, it suggests checking more. Nothing changes until you agree.
@@ -172,6 +174,7 @@ Start with the [documentation index](docs/README.md).
 - [Glossary](docs/glossary.md): what the words mean
 - [What is not implemented](docs/not-implemented.md): missing features and known limits
 - [Security](SECURITY.md): how access and approvals work, and how to report a problem
+- [Prompt injection and sensitive data](docs/security-gateway.md): what is checked, and what gets through
 - [API description](docs/openapi.json) (OpenAPI)
 - [Contributing](CONTRIBUTING.md): code layout, tests, and releases
 - [Roadmap](docs/roadmap.md) and [maintainer guide](docs/maintaining.md)
