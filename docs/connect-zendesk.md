@@ -1,6 +1,6 @@
 # Connect Zendesk
 
-New Zendesk tickets start First responder and Tagger. A small relay, [`examples/zendesk-relay`](../examples/zendesk-relay/worker.mjs), runs as its own Worker in your Cloudflare account. It checks that each request is from Zendesk, keeps the subject and description, hides contact and payment details, and forwards them.
+New Zendesk tickets start First responder. A small relay, [`examples/zendesk-relay`](../examples/zendesk-relay/worker.mjs), runs as its own Worker in your Cloudflare account. It checks that each request is from Zendesk, keeps the subject and description, hides contact and payment details, and forwards them.
 
 **Tested:** the relay has run locally against Headcount with requests signed the way [Zendesk documents](https://developer.zendesk.com/documentation/webhooks/verifying/). It has not been run against a real Zendesk account or deployed to Cloudflare. Do the check at the end before relying on it.
 

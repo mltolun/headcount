@@ -2,7 +2,7 @@
 
 Run a small company with AI agents, and approve anything risky yourself.
 
-Headcount gives you 20 agents in five departments. They draft support replies, posts, sales emails, research, and invoices. Before any refund, post, offer, or payment, they stop and ask you. You rate their work, and the ratings help you decide how closely to check each department.
+Headcount has seven ready-made agents in five departments, and you add the ones you need. They draft support replies, posts, sales emails, research, and invoices. Before any refund, post, offer, or payment, they stop and ask you. You rate their work, and the ratings help you decide how closely to check each department.
 
 It runs in your own Cloudflare account. You can try it on your computer first, with example work and no accounts or API keys.
 
@@ -46,7 +46,7 @@ Press `Ctrl+C` to stop. Next time, only `npm run dev` is needed.
 
 Then try this:
 
-1. Open **Organization** and select **First responder**.
+1. Open **Organization** and select **First responder**. Without the example work your team is empty, so press **Add an agent** first.
 2. Type `Maya was charged $49 twice and wants a refund`, then press **Run now**.
 3. The agent drafts a reply and asks for a $49 refund. Approve or reject it.
 4. Rate the work from 1 to 5.
@@ -66,21 +66,25 @@ Wrangler warns that `ai` and `secrets` are missing from `env.local`. Both are ex
 
 ## The agents
 
+**Your team starts empty.** Add an agent when there is a job for it, in four steps: choose the agent, say what gives it work, add your guidance, and try it on one example. It stays off until you switch it on.
+
+![Choosing an agent that has work waiting](docs/screenshots/add-agent.jpg)
+
 | Department | Agents | Always needs your approval |
 | --- | --- | --- |
-| Support | First responder, Tagger, Doc writer, Failure analyst | Refunds and credits |
-| Content | Idea miner, Voice writer, Visual maker, Clip cutter | Anything that gets posted |
-| Sales | List builder, Account researcher, First-touch writer, Follow-up | New offers and prices |
-| Research | Pricing watcher, Review reader, Demand tracker, Monday brief | Nothing, because it only reads |
-| Finance | Invoice clerk, Expense sorter, SaaS auditor, Numbers writer | Anything that moves money |
+| Support | First responder | Refunds and credits |
+| Content | Idea miner, Writer | Anything that gets posted |
+| Sales | Sales writer | New offers and prices |
+| Research | Weekly review | Nothing, because it only reads |
+| Finance | Invoice clerk, Expense sorter | Anything that moves money |
 
-You can change each agent's instructions and schedule, pause it, or choose what starts it. Adding a new agent takes [a small code change](CONTRIBUTING.md#adding-or-changing-an-agent).
+**The role is fixed, and the guidance is yours.** The role says what the agent does and never does, because its approval rule is written for that job. In the guidance, say how to sound, what people usually ask, and what never to promise. A new kind of agent takes [a small code change](CONTRIBUTING.md#adding-or-changing-an-agent).
 
 ## How it works
 
 **Agents start** when you press Run now, on a schedule, or when another tool reports an event such as a new support ticket.
 
-**Agents know only what you give them:** their instructions, your company and reference notes, the input, and recent signals of the types their job needs. They cannot open your helpdesk, CRM, accounts, or the web. See [company data](docs/data-integration.md).
+**Agents know only what you give them:** their role, your guidance, your company and reference notes, the input, and recent signals of the types their job needs. They cannot open your helpdesk, CRM, accounts, or the web. See [company data](docs/data-integration.md).
 
 **Risky work waits.** The server decides what needs approval, so a model cannot skip it by not asking. With a real model, every message to a customer waits for you too, unless you turn that off.
 
@@ -99,15 +103,15 @@ New words here? See the [glossary](docs/glossary.md).
 | Screen | What you do there |
 | --- | --- |
 | **Dashboard** | See the week, what is waiting, and recent runs |
-| **Organization** | Open an agent to run or change it, and add your notes |
+| **Organization** | Add agents, open one to run or change it, and add your notes |
 | **Runs** | Read and rate any piece of work |
 | **Approvals** | Approve or reject, with the whole draft in front of you |
 | **Schedule** | See when agents run next, and what each signal starts |
 | **Performance** | Set how closely each department is checked |
-| **Connect** | Connect tools and import files |
+| **Connect** | Connect tools, choose which agent gets each event, and import files |
 | **Settings** | Choose a model, set limits, and read the activity log |
 
-![The organization chart: five departments and twenty agents](docs/screenshots/organization.jpg)
+![The organization chart: five departments and their agents](docs/screenshots/organization.jpg)
 
 ![A request waiting for approval, with the full draft](docs/screenshots/approvals.jpg)
 
@@ -148,7 +152,7 @@ This creates the database and queues, sets the secrets, and deploys. **At the en
 npm run check:deploy -- https://headcount.<your-subdomain>.workers.dev
 ```
 
-**4. Create your passcode** with that link, then open **Settings** and set your company name and timezone. It starts empty and in Simulation mode.
+**4. Create your passcode** with that link, then open **Settings** and press **Start for real** to set your company and timezone. It starts with no agents and in Simulation mode. Connect your website, then add your first agent.
 
 Forgot the passcode? Run `npm run passcode:reset`, and open your address with the ending it prints.
 

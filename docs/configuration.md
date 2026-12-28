@@ -127,7 +127,7 @@ Then open `<your address>/#setup=<your SETUP_CODE>`, create your passcode, and g
 
 ### The database
 
-`migrations/0001_init.sql` creates everything: the tables, five departments, twenty agents, and the default settings (`My Company`, simulation, UTC, a budget of 25). Wrangler records which files have run in the `d1_migrations` table and runs each only once.
+`migrations/0001_init.sql` creates everything: the tables, five departments, the agents, and the default settings (`My Company`, simulation, UTC, a budget of 25). Wrangler records which files have run in the `d1_migrations` table and runs each only once.
 
 Changes after 0.2.0 arrive as new numbered files, and `npm run db:migrate:remote` applies them ([rules](../CONTRIBUTING.md#changing-the-schema-or-seed-data)).
 
@@ -191,7 +191,7 @@ The `audit_log` table records sign-ins, run requests, approvals, evaluations, au
 
 ### Agents
 
-Each of the 20 agents has an id, department, name, one-line job, standing instructions (editable), optional cron schedule with its own IANA timezone, zero or more event types it listens for, and a list of declared tools (labels only; no tool is called). Agents can be paused from the agent drawer; paused agents cannot be run manually, scheduled, or triggered by signals.
+Each agent has an id, department, name, one-line job, a built-in role (in `src/shared/agents.ts`), your guidance (stored as `instructions`), optional cron schedule with its own IANA timezone, zero or more event types it listens for. Agents can be paused from the agent drawer; paused agents cannot be run manually, scheduled, or triggered by signals.
 
 What an agent is given is described in [What agents know](data-integration.md#what-a-live-agent-is-given).
 
@@ -208,28 +208,15 @@ Default schedules (UTC until you change an agent's timezone):
 
 | Agent | Cron | Listens for |
 | --- | --- | --- |
-| Support · Doc writer | `0 7 * * *` | — |
-| Support · Failure analyst | `0 8 * * 1` | — |
-| Content · Voice writer | `0 10 * * 1,3,5` | — |
-| Content · Visual maker | — (see below) | — |
-| Content · Clip cutter | — (see below) | — |
-| Sales · List builder | — (see below) | — |
-| Sales · First-touch writer | `0 10 * * 2,4` | — |
-| Sales · Follow-up | — (see below) | — |
-| Research · Pricing watcher | — (see below) | — |
-| Research · Review reader | — (see below) | — |
-| Research · Demand tracker | `0 9 * * 5` | — |
-| Research · Monday brief | `0 6 * * 1` | — |
-| Finance · Invoice clerk | — (see below) | — |
-| Finance · SaaS auditor | — (see below) | — |
-| Finance · Numbers writer | `0 16 * * 5` | — |
 | Support · First responder | — | `ticket.created` |
-| Support · Tagger | — | `ticket.created` |
 | Content · Idea miner | — | `question.received` |
-| Sales · Account researcher | — | `lead.added` |
+| Content · Writer | `0 10 * * 1,3,5` | — |
+| Sales · Sales writer | `0 10 * * 2,4` | `lead.added` |
+| Research · Weekly review | `0 6 * * 1` | — |
+| Finance · Invoice clerk | — | — |
 | Finance · Expense sorter | `0 18 * * *` | `charge.created` |
 
-Agents marked "see below" need data that Headcount cannot get, such as a CRM, competitor pages, or your invoices, so new installations give them no schedule. Workspaces that already have history keep their schedules. To stop one, open the agent and choose **No schedule**.
+These are suggestions: an agent you add starts only with the work you choose for it.
 
 ### Signals and external webhooks
 
@@ -241,7 +228,7 @@ A signal tells Headcount that something happened, such as a new ticket. It start
 | --- | --- | --- | --- |
 | `type` | string | Yes | One of `ticket.created`, `question.received`, `lead.added`, `charge.created` |
 | `title` | string | Yes | Up to 240 characters |
-| `body` | string | No | Up to 4,000 characters; agents see all of it when the signal starts them, and the first 220 in the recent list |
+| `body` | string | No | Up to 4,000 characters; agents see all of it when the signal starts them, and about the first 700 in the recent list |
 | `subject` | string \| null | No | Customer, company, or system the signal is about (up to 160 chars) |
 | `source` | string | No | Label such as `zendesk`, `stripe`, `console` (up to 40 chars) |
 | `payload` | object | No | JSON stored with the signal, up to 16,000 characters. Not sent to models |
@@ -283,14 +270,14 @@ A hard gate is what the console shows as **Needs approval**. The Worker, in `src
 
 | Mode | Agents | When the run is held |
 | --- | --- | --- |
-| Always | Voice writer, Visual maker, Clip cutter, Invoice clerk | Every run |
-| Screened | First responder, First-touch writer, Follow-up | When the agent asks, when a live model's answer is unclear, or when a live run's input or output mentions the gated subject (keywords in English, Spanish, Portuguese, French, Italian, and German) or uses a non-Latin script. By default, every live run, unless you turn off **Approve every message to customers** in Settings |
-| Advisory | All other agents in Support, Content, Sales, and Finance | When the agent asks, or when a live model's answer is unclear |
+| Always | Writer, Invoice clerk | Every run |
+| Screened | First responder, Sales writer | When the agent asks, when a live model's answer is unclear, or when a live run's input or output mentions the gated subject (keywords in English, Spanish, Portuguese, French, Italian, and German) or uses a non-Latin script. By default, every live run, unless you turn off **Approve every message to customers** in Settings |
+| Advisory | Idea miner, Expense sorter | When the agent asks, or when a live model's answer is unclear |
 | None | Research | Never gated; an unreadable live answer gets a spot check |
 
 Requested amounts must be positive and no larger than **Settings → Largest amount an agent may request** (default 10,000). Any other is left off the request, which says so. The currency is the one the agent names, checked against the input; if they disagree, or neither names one, it is shown as not known. A bare `$` is read as USD.
 
-When a live run asks for approval, Headcount lists any amounts and percentages in its work that are not in the input, the agent's instructions, or your company and department notes. The requested amount is listed even if it appears only in the notes. An agent in a gated department that is missing from the policy is always held. Keyword screening can also hold harmless work, such as a reply that says no refund is needed. Its limits are listed in [What is not implemented](not-implemented.md#live-models).
+When a live run asks for approval, Headcount lists any amounts and percentages in its work that are not in the input, your guidance for the agent, or your company and department notes. The requested amount is listed even if it appears only in the notes. Keyword screening can also hold harmless work, such as a reply that says no refund is needed. Its limits are listed in [What is not implemented](not-implemented.md#live-models).
 
 ### What the dial controls
 
@@ -299,9 +286,9 @@ Each department has an `autonomy` integer from 0 to 100 (defaults: Support 80, C
 | Department | Hard gate action | Simulation triggers for the gate |
 | --- | --- | --- |
 | Support | `refund` | Input mentions a refund, credit, money back, or a double or duplicate charge. With no input, some runs ask anyway |
-| Content | `publish` | Publishing/drafting content for a channel (Voice writer, Visual maker, and Clip cutter are always held) |
-| Sales | `offer` | First-touch writer: input mentions an offer, discount, price, launch, or promotion. With no input, some runs ask anyway |
-| Finance | `money` | Invoice clerk is always held; the other Finance simulators never ask |
+| Content | `publish` | Publishing/drafting content for a channel (Writer is always held) |
+| Sales | `offer` | Sales writer: input mentions an offer, discount, price, launch, or promotion. With no input, some runs ask anyway |
+| Finance | `money` | Invoice clerk is always held; Expense sorter never asks |
 | Research | none | Read-only; always returns `gate: null` |
 
 A live run that read outside text (run input or recent signals), or whose answer had something removed or worth checking, always gets a spot check. For other non-gated runs, a **spot check** is created with probability `100 − autonomy` percent. Sampling is deterministic:
@@ -415,7 +402,7 @@ Choose the provider in **Settings → Model provider**. The UI and API prevent s
 | `workers_ai` | `ai.binding = "AI"` in `wrangler.jsonc` | `env.AI.run(model, { messages, max_tokens, temperature })`. Use a Workers AI model id such as `@cf/openai/gpt-oss-120b`. |
 | `openai_compatible` | `LLM_API_KEY` secret and an `https://` base URL | `POST <base_url>/chat/completions` with `Authorization: Bearer <LLM_API_KEY>` and `{ model, messages, max_tokens, temperature }`. |
 
-For live providers the Worker builds a system prompt from the agent's name, job, instructions, and the department's approval policy, includes your company and department notes and up to eight recent signals as context, and asks for strict JSON:
+For live providers the Worker builds a system prompt from the agent's name, job, role, your guidance, and the department's approval policy, includes your company and department notes and recent signals (eight, or a week of them for Weekly review) as context, and asks for strict JSON:
 
 ```json
 {
@@ -450,7 +437,9 @@ All `/api/*` routes except `/api/health`, `/api/auth/*`, and token-authenticated
 | `GET /api/org` | Departments with their agents and totals |
 | `PATCH /api/departments/:id` | Body `{ autonomy: 0–100, notes }`, either or both |
 | `PATCH /api/agents/:id` | Body subset of `{ instructions, schedule_cron, schedule_tz, enabled, event_types }` |
-| `POST /api/agents/:id/run` | Body `{ input? }`; creates and dispatches a manual run (`202`) |
+| `POST /api/agents/:id/add` | Body `{ feed, … }`; adds an agent to the team, switched off, or gives it more work |
+| `DELETE /api/agents/:id` | Takes an agent off the team; its work is kept |
+| `POST /api/agents/:id/run` | Body `{ input?, test? }`; creates and dispatches a manual run (`202`) |
 | `GET /api/runs?department=&agent=&status=&q=&limit=&offset=` | Run list (newest first); `q` searches id, agent, summary, and input |
 | `GET /api/runs/:id` | Run with artifacts, approval, and evaluation |
 | `POST /api/runs/:id/evaluate` | Body `{ score: 1–5, verdict: good\|needs_work\|bad, note? }` |
@@ -460,6 +449,10 @@ All `/api/*` routes except `/api/health`, `/api/auth/*`, and token-authenticated
 | `POST /api/approvals/:id/decide` | Body `{ decision: approved\|rejected, note? }` |
 | `POST /api/approvals/:id/redeliver` | Retries a failed action webhook delivery |
 | `DELETE /api/demo` | Removes the demo data and keeps your own work |
+| `PATCH /api/sources/{id}/operations/{name}` | Body `{ enabled }`; switches a product's operation |
+| `PATCH /api/sources/{id}/events/{type}` | Body `{ agent_id }`; chooses the agent for a product's event |
+| `/api/connect/v1/…` | The [connect contract](connect-contract.md), with a product's token |
+| `POST /api/start` | Body `{ org_name, owner_name, timezone, departments }`; removes the demo data and simulated work, and pauses other departments |
 | `GET /api/schedule` | Schedules, event rules, upcoming runs, server time |
 | `POST /api/scheduler/tick` | Runs the scheduler now; returns `{ initialized, due, recovered, errors, runIds, skipped?, server_time }` |
 | `GET /api/performance?window=7\|30\|90&days=7\|14\|30` | Totals, per-department metrics + recommendation + trend, company trend |

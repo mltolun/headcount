@@ -21,6 +21,7 @@ import {
   type SettingsResponse,
 } from '@shared/types';
 import { api, post } from './api';
+import { AddAgent, type AddAgentStart } from './components/AddAgent';
 import { AgentDrawer } from './components/AgentDrawer';
 import { RunDrawer } from './components/RunDrawer';
 import { SignalsDialog } from './components/SignalsDialog';
@@ -77,6 +78,7 @@ function AppInner() {
   const [tick, setTick] = useState(0);
   const [runId, setRunId] = useState<string | null>(null);
   const [agentCtx, setAgentCtx] = useState<{ agent: Agent; dept: Department } | null>(null);
+  const [adding, setAdding] = useState<AddAgentStart | null>(null);
   const [signalsOpen, setSignalsOpen] = useState(false);
   const [bootError, setBootError] = useState<string | null>(null);
   // Only narrow screens hide the menu behind a button.
@@ -139,6 +141,7 @@ function AppInner() {
       setShell(null);
       setRunId(null);
       setAgentCtx(null);
+      setAdding(null);
       setSignalsOpen(false);
     };
     window.addEventListener('hc:unauthorized', onUnauthorized);
@@ -150,6 +153,7 @@ function AppInner() {
     const onPop = () => {
       setPathname(window.location.pathname || '/');
       setSearch(window.location.search || '');
+      setAdding(null);
       setSignalsOpen(false);
       setMenuOpen(false);
     };
@@ -190,6 +194,7 @@ function AppInner() {
     setMenuOpen(false);
     setRunId(null);
     setAgentCtx(null);
+    setAdding(null);
     setSignalsOpen(false);
     navigate(to);
   };
@@ -209,6 +214,7 @@ function AppInner() {
     setShell(null);
     setRunId(null);
     setAgentCtx(null);
+    setAdding(null);
     setSignalsOpen(false);
     setAuth({ phase: 'login', needsSetup: false, missing: [] });
   };
@@ -248,12 +254,24 @@ function AppInner() {
     setAgentCtx(null);
     setRunId(id);
   };
+  const openAdd = (start: AddAgentStart) => {
+    setAgentCtx(null);
+    setAdding(start);
+  };
   const openSignals = () => setSignalsOpen(true);
 
   let page: ReactNode;
   switch (pathname) {
     case '/organization':
-      page = <Organization tick={tick} onOpenAgent={openAgent} onNavigate={navigate} onOpenSignals={openSignals} />;
+      page = (
+        <Organization
+          tick={tick}
+          onOpenAgent={openAgent}
+          onNavigate={navigate}
+          onOpenSignals={openSignals}
+          onAddAgent={openAdd}
+        />
+      );
       break;
     case '/runs':
       page = <Runs tick={tick} search={search} onOpenRun={openRun} />;
@@ -268,11 +286,12 @@ function AppInner() {
       page = <Performance tick={tick} search={search} onNavigate={navigate} onChanged={onChanged} />;
       break;
     case '/connect':
-      page = <Connect tick={tick} onNavigate={navigate} />;
+      page = <Connect tick={tick} onNavigate={navigate} onAddAgent={openAdd} />;
       break;
     case '/settings':
       page = (
         <Settings
+          onNavigate={navigate}
           onChanged={() => {
             setTick((t) => t + 1);
             void loadShell();
@@ -289,6 +308,7 @@ function AppInner() {
           onNavigate={navigate}
           onRefreshShell={loadShell}
           onOpenSignals={openSignals}
+          onAddAgent={openAdd}
         />
       );
   }
@@ -305,7 +325,7 @@ function AppInner() {
           <span className="brand-text">
             <span className="brand-name">Headcount</span>
             <span className="brand-sub" style={{ display: 'block' }}>
-              One person · 20 agents
+              Your team of agents
             </span>
           </span>
         </button>
@@ -407,9 +427,22 @@ function AppInner() {
             setRunId(id);
             onChanged();
           }}
+          onMoreWork={(agentId) => openAdd({ agentId })}
           onViewRuns={(agentId) => {
             setAgentCtx(null);
             navigate(`/runs?agent=${encodeURIComponent(agentId)}`);
+          }}
+        />
+      ) : null}
+
+      {adding ? (
+        <AddAgent
+          start={adding}
+          onClose={() => setAdding(null)}
+          onChanged={onChanged}
+          onNavigate={(path) => {
+            setAdding(null);
+            navigate(path);
           }}
         />
       ) : null}

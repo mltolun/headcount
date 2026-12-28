@@ -3,7 +3,7 @@ import type { Provider, SettingsResponse } from '@shared/types';
 import { alertsConfigured } from '../alerts';
 import { nextCronRun } from '../cron';
 import { deliveryConfigured } from '../delivery';
-import { clearDemoData, liveUsage } from '../engine';
+import { clearDemoData, liveUsage, startForReal } from '../engine';
 import { body, boolean, numberIn, router } from '../http';
 import { ApiError, audit, getSettings, isDemoMode, nowIso, settingStatement, validTimezone } from '../lib';
 import { providerUrlError } from '../llm';
@@ -51,6 +51,25 @@ async function scheduleMoves(env: Env, from: string, to: string): Promise<D1Prep
 settingsRoutes.delete('/api/demo', async (c) => {
   await clearDemoData(c.env);
   return c.json(await settingsPayload(c.env));
+});
+
+settingsRoutes.post('/api/start', async (c) => {
+  const data = await body<{ org_name?: unknown; owner_name?: unknown; timezone?: unknown }>(c);
+  const name = (value: unknown, max: number, label: string): string => {
+    const v = typeof value === 'string' ? value.trim() : '';
+    if (!v || v.length > max) throw new ApiError(400, `${label} must be between 1 and ${max} characters.`);
+    return v;
+  };
+  const orgName = await guardConfig(c.env, 'org_name', name(data.org_name, 60, 'Company name'));
+  const ownerName = name(data.owner_name, 40, 'Your name');
+  if (typeof data.timezone !== 'string' || !validTimezone(data.timezone))
+    throw new ApiError(400, 'Choose a valid IANA timezone.');
+  const removed = await startForReal(c.env, {
+    orgName,
+    ownerName,
+    timezone: data.timezone,
+  });
+  return c.json({ ...(await settingsPayload(c.env)), ...removed });
 });
 
 settingsRoutes.get('/api/settings', async (c) => c.json(await settingsPayload(c.env)));

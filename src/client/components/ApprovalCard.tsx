@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { ArrowRight, Check, Clock3, Lock, ShieldCheck, X } from 'lucide-react';
 import type { Approval } from '@shared/types';
 import { deptColor, formatAmount, formatDateTime, formatRelative, kindLabel } from '../utils';
 import { ArtifactCard } from './ArtifactCard';
+import { editList, Operations, type Edits } from './Operations';
 import { ApprovalStatusBadge, Badge, DeliveryNote, DeptChip, Spinner } from './ui';
 
 export function ApprovalCard({
@@ -17,10 +19,11 @@ export function ApprovalCard({
   note: string;
   busy: string | null;
   onNote: (note: string) => void;
-  onDecide: (decision: 'approved' | 'rejected') => void;
+  onDecide: (decision: 'approved' | 'rejected', operations: ReturnType<typeof editList>) => void;
   onOpenRun: (runId: string) => void;
   onChanged: () => void;
 }) {
+  const [edits, setEdits] = useState<Edits>({});
   const c = deptColor(String(a.department_id));
   const isPending = a.status === 'pending';
   const isBusy = busy?.startsWith(`${a.id}:`);
@@ -77,13 +80,16 @@ export function ApprovalCard({
           </div>
         )}
 
-        {a.artifacts?.length ? (
+        {/* Beside an editable proposal, a second copy of the draft would leave unclear which one is sent. */}
+        {a.artifacts?.length && !a.operations?.some((o) => o.name !== 'none') ? (
           <div className="approval-work" role="region" aria-label={`Work for ${a.title}`}>
             {a.artifacts.map((artifact) => (
               <ArtifactCard key={artifact.id} artifact={artifact} />
             ))}
           </div>
         ) : null}
+
+        <Operations approval={a} edits={edits} onEdit={setEdits} />
 
         {isPending ? (
           <>
@@ -98,11 +104,21 @@ export function ApprovalCard({
               />
             </div>
             <div className="approval-card-actions" style={{ marginTop: 9 }}>
-              <button type="button" className="btn btn-primary" disabled={isBusy} onClick={() => onDecide('approved')}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={isBusy}
+                onClick={() => onDecide('approved', editList(edits))}
+              >
                 {busy === `${a.id}:approved` ? <Spinner size={14} /> : <Check size={15} />}
                 {a.kind === 'gate' ? 'Approve' : 'Looks good'}
               </button>
-              <button type="button" className="btn btn-danger" disabled={isBusy} onClick={() => onDecide('rejected')}>
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={isBusy}
+                onClick={() => onDecide('rejected', [])}
+              >
                 {busy === `${a.id}:rejected` ? <Spinner size={14} /> : <X size={15} />}
                 Reject
               </button>

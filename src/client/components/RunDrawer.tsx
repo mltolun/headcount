@@ -12,6 +12,7 @@ import {
   kindLabel,
 } from '../utils';
 import { ArtifactCard } from './ArtifactCard';
+import { editList, Operations, type Edits } from './Operations';
 import { useDecision } from './useDecision';
 import {
   ApprovalStatusBadge,
@@ -323,6 +324,7 @@ function RunDetailView({
 
 function ApprovalBox({ approval, onChanged }: { approval: Approval; onChanged: () => void }) {
   const [note, setNote] = useState('');
+  const [edits, setEdits] = useState<Edits>({});
   const { busy, decide } = useDecision(() => {
     setNote('');
     onChanged();
@@ -340,6 +342,7 @@ function ApprovalBox({ approval, onChanged }: { approval: Approval; onChanged: (
       </div>
       <div className="approval-box-title">{approval.title}</div>
       <div className="approval-box-desc">{approval.description}</div>
+      <Operations approval={approval} edits={edits} onEdit={setEdits} />
       {approval.amount_cents !== null && approval.amount_cents !== undefined && (
         <div className="approval-amount">{formatAmount(approval.amount_cents, approval.currency)}</div>
       )}
@@ -360,7 +363,7 @@ function ApprovalBox({ approval, onChanged }: { approval: Approval; onChanged: (
               type="button"
               className="btn btn-primary"
               disabled={busy !== null}
-              onClick={() => decide(approval.id, 'approved', note)}
+              onClick={() => decide(approval.id, 'approved', note, editList(edits))}
             >
               {busy === `${approval.id}:approved` ? <Spinner size={14} /> : <Check size={15} />} Approve
             </button>

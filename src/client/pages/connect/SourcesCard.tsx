@@ -3,11 +3,21 @@ import { Plus, Send, Trash2 } from 'lucide-react';
 import type { ApiResponses } from '@shared/api';
 import type { SignalSource } from '@shared/types';
 import { api, post } from '../../api';
+import type { AddAgentStart } from '../../components/AddAgent';
 import { Badge, Spinner, useToast } from '../../components/ui';
 import { formatRelative, friendlyError } from '../../utils';
 import { CopyBlock } from './CopyBlock';
+import { ProductSettings } from './ProductSettings';
 
-export function SourcesCard({ sources, onChanged }: { sources: SignalSource[]; onChanged: () => void }) {
+export function SourcesCard({
+  sources,
+  onChanged,
+  onAddAgent,
+}: {
+  sources: SignalSource[];
+  onChanged: () => void;
+  onAddAgent: (start: AddAgentStart) => void;
+}) {
   const toast = useToast();
   const [name, setName] = useState('');
   const [mask, setMask] = useState(true);
@@ -56,7 +66,12 @@ export function SourcesCard({ sources, onChanged }: { sources: SignalSource[]; o
       });
       const answer = (await res.json()) as { run_ids?: string[]; error?: string };
       if (!res.ok) throw new Error(answer.error || `Refused with ${res.status}.`);
-      toast.success(`The token works. ${answer.run_ids?.length ?? 0} agents started.`);
+      const n = answer.run_ids?.length ?? 0;
+      toast.success(
+        n
+          ? `The token works. ${n} ${n === 1 ? 'agent' : 'agents'} started.`
+          : 'The token works. No agent handles tickets yet.',
+      );
       onChanged();
     } catch (err) {
       toast.error(friendlyError(err));
@@ -84,7 +99,7 @@ export function SourcesCard({ sources, onChanged }: { sources: SignalSource[]; o
             className="input"
             value={name}
             maxLength={40}
-            placeholder="Zendesk, contact form, Zapier…"
+            placeholder="My website, Zendesk, Zapier…"
             onChange={(e) => setName(e.target.value)}
           />
         </div>
@@ -105,14 +120,16 @@ export function SourcesCard({ sources, onChanged }: { sources: SignalSource[]; o
           <button type="button" className="btn btn-sm" onClick={() => void test(created.token)} disabled={busy}>
             <Send size={13} /> Send a test ticket
           </button>
-          <span className="field-hint">Starts First responder and Tagger. With a live model, this costs money.</span>
+          <span className="field-hint">
+            Starts the agents that handle tickets. With a live model, this costs money.
+          </span>
         </div>
       ) : null}
 
       {sources.length ? (
         <ul className="source-list">
           {sources.map((source) => (
-            <li key={source.id}>
+            <li key={source.id} style={{ flexWrap: 'wrap' }}>
               <span className="check-body">
                 <strong>{source.name}</strong>
                 <span>{source.last_used_at ? `Last used ${formatRelative(source.last_used_at)}` : 'Not used yet'}</span>
@@ -126,6 +143,9 @@ export function SourcesCard({ sources, onChanged }: { sources: SignalSource[]; o
               >
                 <Trash2 size={14} />
               </button>
+              {source.events.length || source.operations.length ? (
+                <ProductSettings source={source} onChanged={onChanged} onAddAgent={onAddAgent} />
+              ) : null}
             </li>
           ))}
         </ul>

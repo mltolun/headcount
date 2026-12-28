@@ -14,26 +14,26 @@ What agents know, and the ways to give them more.
 | New events from most other tools | [Zapier, Make, or n8n](connect-no-code.md) | An account with that tool |
 | New events from your own system | [`POST /api/signals`](configuration.md#signals-and-external-webhooks), or [a relay](walkthrough.md#part-4-connect-your-own-helpdesk) | Code |
 
-Connected tools only send data in. Headcount gets no password for them and cannot read or change anything in them. What it sends out goes to your model provider and to the optional [action](configuration.md#action-webhook) and [alert](configuration.md#alerts) webhooks.
+Headcount gets no password for connected tools and cannot read or change anything in them. A tool only sends data in, unless it follows the [connect contract](connect-contract.md): then it also fetches your decisions and carries them out itself. What Headcount sends out goes to your model provider and to the optional [action](configuration.md#action-webhook) and [alert](configuration.md#alerts) webhooks.
 
 ## What a live agent is given
 
-- Its job and instructions, and its department's approval rule.
+- Its role, your guidance for it, and its department's approval rule.
 - Your company name.
 - Your **company notes**, up to 4,000 characters. Every agent gets these, including those that write to customers.
 - Your **reference notes** for its department, up to 8,000 characters.
 - What you type, or the signal that started it.
-- Up to 8 recent signals of the types below, each cut to 220 characters of body.
+- The 8 newest signals of the types below, each cut to 700 characters. Weekly review gets the last 7 days instead, up to 100 signals and 20,000 characters, and is told when some were left out.
 
 Nothing else. No agent can open your systems or the web, or see earlier runs. Simulation mode uses none of the notes and makes up example work.
 
 | Vertical | Recent signals each agent sees | Put in the notes | Still missing |
 | --- | --- | --- | --- |
-| Support | Doc writer: tickets and questions. Failure analyst: tickets. First responder and Tagger: none | Help articles, refund policy, tag list | Customer and order history |
-| Content | Idea miner and Voice writer: questions. Visual maker and Clip cutter: none | Writing style, brand rules, examples | The draft to illustrate, video transcripts |
-| Sales | List builder, First-touch writer, Follow-up: leads. Account researcher: none | Ideal customer, price list, what you never promise | CRM, email threads, web research |
-| Research | Demand tracker: tickets and questions. Monday brief: all four types. Pricing watcher and Review reader: none | Competitors and their last known prices | Competitor pages, reviews, business figures |
-| Finance | Expense sorter, SaaS auditor, Numbers writer: charges. Invoice clerk: none | Chart of accounts, list of paid tools | Invoices, ledger, balances, tool usage |
+| Support | First responder: none | Help articles, refund policy | Customer and order history |
+| Content | Idea miner and Writer: questions | Writing style, brand rules, examples | Your published pages |
+| Sales | Sales writer: leads | What you offer, price list, what you never promise | CRM, email threads |
+| Research | Weekly review: all four types | What you are working on | Visits, sales, and other figures |
+| Finance | Expense sorter: charges. Invoice clerk: none | Categories, payment terms | Invoices, ledger, tool usage |
 
 The limits are there so that one customer's ticket or a card charge does not end up in a message to someone else. Agents that read several signals can still repeat what is in them, so read approvals before acting.
 
@@ -44,7 +44,7 @@ The first row names the columns. One must be `title`, `subject`, `description`, 
 - Importing starts no agent and costs nothing.
 - Rows count as newest at the time you import them, even if the file is old, until later events arrive.
 - Importing the same file again adds nothing. Identical rows within one file are all kept.
-- **Agents still read only the 8 newest signals.** A file does not give an agent your full history, and no agent can total it.
+- **Most agents still read only the 8 newest signals.** A file does not give an agent your full history, and no agent can total it.
 - Rows are deleted by the retention setting like other signals, counted from the day you imported them.
 
 ## Hiding personal details
@@ -68,7 +68,7 @@ Card charges into Finance are a good second feed. They are structured, and Expen
 
 - Ticket text goes to your model provider, and to any automation tool in between. Check that your terms with them and your customers allow it.
 - Set **Settings → Delete finished work after** to limit how long ticket text is kept.
-- Set **Settings → Live runs per day** and **Monthly budget**. Each ticket starts two runs, First responder and Tagger.
+- Set **Settings → Live runs per day** and **Monthly budget**. Each ticket starts one run.
 - Keep **Approve every message to customers** on.
 
 ### How to judge it

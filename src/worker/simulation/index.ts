@@ -1,11 +1,11 @@
 import type { Agent, Department, Run } from '@shared/types';
 import { hashString } from '../lib';
 import type { Ctx, SignalRow, Simulated } from './context';
-import { replySim, tagSim, docsSim, weeklySupportSim } from './support';
-import { ideaSim, draftSim, imageSim, clipsSim } from './content';
-import { listSim, researchLeadSim, firstTouchSim, followupSim } from './sales';
-import { pricingSim, reviewsSim, demandSim, briefSim } from './research';
-import { invoicesSim, chargesSim, toolsSim, weeklyFinanceSim } from './finance';
+import { replySim } from './support';
+import { ideaSim, draftSim } from './content';
+import { firstTouchSim } from './sales';
+import { briefSim } from './research';
+import { invoicesSim, chargesSim } from './finance';
 import type { SimulationResult } from './types';
 
 export type { DraftArtifact, SimulationResult } from './types';
@@ -13,7 +13,7 @@ export type { DraftArtifact, SimulationResult } from './types';
 async function loadSignals(env: { DB: D1Database }): Promise<SignalRow[]> {
   try {
     const { results } = await env.DB.prepare(
-      'SELECT id, type, subject, title, body, payload, created_at FROM signals ORDER BY created_at DESC LIMIT 60',
+      'SELECT id, type, kind, subject, title, body, payload, created_at FROM signals ORDER BY created_at DESC LIMIT 60',
     ).all<SignalRow>();
     return results || [];
   } catch {
@@ -23,25 +23,12 @@ async function loadSignals(env: { DB: D1Database }): Promise<SignalRow[]> {
 
 export const SIMULATORS: Record<string, (c: Ctx) => Simulated> = {
   'support-reply': replySim,
-  'support-tag': tagSim,
-  'support-docs': docsSim,
-  'support-weekly': weeklySupportSim,
   'content-idea': ideaSim,
   'content-draft': draftSim,
-  'content-image': imageSim,
-  'content-clips': clipsSim,
-  'sales-list': listSim,
-  'sales-research': researchLeadSim,
   'sales-first-touch': firstTouchSim,
-  'sales-followup': followupSim,
-  'research-pricing': pricingSim,
-  'research-reviews': reviewsSim,
-  'research-voice': demandSim,
   'research-brief': briefSim,
   'finance-invoices': invoicesSim,
   'finance-charges': chargesSim,
-  'finance-tools': toolsSim,
-  'finance-weekly': weeklyFinanceSim,
 };
 
 /**

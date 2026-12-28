@@ -1,3 +1,4 @@
+import { AGENT_PROFILES } from '@shared/agents';
 import type {
   Agent,
   Approval,
@@ -12,6 +13,7 @@ import type {
 } from '@shared/types';
 import { humanCron, nextCronRun } from './cron';
 import { parseJson } from './lib';
+import { listProposals } from './products';
 
 interface DepartmentRow {
   id: string;
@@ -34,11 +36,12 @@ export interface AgentRow {
   schedule_cron: string | null;
   schedule_tz: string;
   event_types: string;
-  tools: string;
   enabled: number;
   next_run_at: string | null;
   last_run_at: string | null;
   sort_order: number;
+  added: number;
+  by_hand: number;
   pending_approvals?: number;
   runs_7d?: number;
   department_name?: string;
@@ -117,8 +120,8 @@ export function mapAgent(row: AgentRow): Agent {
     schedule_cron,
     schedule_tz,
     event_types,
-    tools: parseJson<string[]>(row.tools, []),
     enabled,
+    added: row.added === 1,
     next_run_at: row.next_run_at ?? null,
     last_run_at: row.last_run_at ?? null,
     sort_order: Number(row.sort_order),
@@ -304,18 +307,63 @@ export async function listAgentsWithCounts(env: Db, runsSince: string): Promise<
   return results.map(mapAgent);
 }
 
-/** Every agent with its department name, in organization order. */
+/** Signals agents can read, by the built-in type each counts as. */
+export async function readableSignals(env: Db): Promise<Record<string, number>> {
+  const { results } = await env.DB.prepare(
+    'SELECT COALESCE(kind, type) AS kind, COUNT(*) AS n FROM signals GROUP BY 1',
+  ).all<{ kind: string; n: number }>();
+  return Object.fromEntries(results.map((r) => [r.kind, Number(r.n)]));
+}
+
+/** Add where each agent's work comes from, and a warning when it has none. */
+export async function withFeeds(
+  env: Db,
+  agents: Agent[],
+  readable: Record<string, number>,
+  schedulesOn: boolean,
+): Promise<Agent[]> {
+  const { results: events } = await env.DB.prepare(
+    `SELECT ea.agent_id, s.name AS source, e.type, e.description FROM product_event_agents ea
+     JOIN product_events e ON e.source_id = ea.source_id AND e.type = ea.type
+     JOIN signal_sources s ON s.id = ea.source_id ORDER BY s.name, e.type`,
+  ).all<{ agent_id: string; source: string; type: string; description: string }>();
+  const { results: byHand } = await env.DB.prepare('SELECT id FROM agents WHERE by_hand = 1').all<{ id: string }>();
+  return agents.map((agent) => {
+    const feeds: NonNullable<Agent['feeds']> = events
+      .filter((e) => e.agent_id === agent.id)
+      .map((e) => ({ kind: 'event', label: `${e.source}: ${e.description || e.type}` }));
+    const fromProduct = feeds.length > 0;
+    for (const type of agent.event_types) feeds.push({ kind: 'signal', label: eventLabel(type) });
+    if (agent.schedule_cron) feeds.push({ kind: 'schedule', label: agent.schedule_label ?? agent.schedule_cron });
+    const manual = byHand.some((a) => a.id === agent.id);
+    if (!feeds.length && manual) feeds.push({ kind: 'manual', label: 'You start it' });
+
+    const reads = AGENT_PROFILES[agent.id]?.reads ?? [];
+    let warning: string | null = null;
+    if (!feeds.length) warning = 'Nothing feeds this agent.';
+    else if (fromProduct || feeds[0]!.kind === 'manual') warning = null;
+    else if (agent.schedule_cron && !agent.event_types.length && !schedulesOn)
+      warning = 'Schedules are paused, so it will not start. Turn them on in Schedule.';
+    else if (agent.schedule_cron && reads.length && !reads.some((type) => readable[type]))
+      warning = 'It runs on a schedule, but there is nothing for it to read yet.';
+    else if (!agent.schedule_cron && !agent.event_types.some((type) => readable[type]))
+      warning = 'It is waiting for its first event. No connected tool has sent one.';
+    return { ...agent, feeds, feed_warning: agent.added ? warning : null };
+  });
+}
+
+/** The agents on the owner's team with their department name, in organization order. */
 export async function listAgentsWithDepartment(env: Db): Promise<(Agent & { department_name: string })[]> {
   const { results } = await env.DB.prepare(
     `SELECT a.*, d.name AS department_name FROM agents a JOIN departments d ON d.id = a.department_id
-     ORDER BY d.sort_order, a.sort_order`,
+     WHERE a.added = 1 ORDER BY d.sort_order, a.sort_order`,
   ).all<AgentRow>();
   return results.map((row) => ({ ...mapAgent(row), department_name: row.department_name || '' }));
 }
 
 export async function agentCountsByDepartment(env: Db): Promise<Map<string, { total: number; enabled: number }>> {
   const { results } = await env.DB.prepare(
-    'SELECT department_id, COUNT(*) AS total, SUM(enabled) AS enabled FROM agents GROUP BY department_id',
+    'SELECT department_id, COUNT(*) AS total, SUM(enabled) AS enabled FROM agents WHERE added = 1 GROUP BY department_id',
   ).all<{ department_id: string; total: number; enabled: number }>();
   return new Map(results.map((r) => [r.department_id, r]));
 }
@@ -395,14 +443,23 @@ export async function listRuns(env: Db, filter: RunFilter): Promise<{ items: Run
   return { items: results.map(mapRun), total: Number(count?.total || 0) };
 }
 
+/** Add what a product would be asked to do, where an approval has any. */
+async function withProposals(env: Db, approvals: Approval[]): Promise<Approval[]> {
+  const proposals = await listProposals(
+    env,
+    approvals.map((a) => a.id),
+  );
+  return approvals.map((a) => (proposals.has(a.id) ? { ...a, operations: proposals.get(a.id) } : a));
+}
+
 export async function getApproval(env: Db, id: string): Promise<Approval | null> {
   const row = await env.DB.prepare(`${APPROVAL_SELECT} WHERE ap.id = ?`).bind(id).first<ApprovalRow>();
-  return row ? mapApproval(row) : null;
+  return row ? (await withProposals(env, [mapApproval(row)]))[0]! : null;
 }
 
 export async function getApprovalForRun(env: Db, runId: string): Promise<Approval | null> {
   const row = await env.DB.prepare(`${APPROVAL_SELECT} WHERE ap.run_id = ?`).bind(runId).first<ApprovalRow>();
-  return row ? mapApproval(row) : null;
+  return row ? (await withProposals(env, [mapApproval(row)]))[0]! : null;
 }
 
 export async function listApprovals(
@@ -420,7 +477,7 @@ export async function listApprovals(
       .all<ApprovalRow>(),
     env.DB.prepare(`SELECT COUNT(*) AS total FROM approvals ap ${clause}`).first<{ total: number }>(),
   ]);
-  return { items: list.results.map(mapApproval), total: Number(count?.total ?? 0) };
+  return { items: await withProposals(env, list.results.map(mapApproval)), total: Number(count?.total ?? 0) };
 }
 
 /** Artifacts of the given runs, oldest first. */

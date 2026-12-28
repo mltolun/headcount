@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import type { Agent, Department, OrgResponse, OverviewResponse } from '@shared/types';
 import { api } from '../api';
+import type { AddAgentStart } from '../components/AddAgent';
+import { EmptyTeam } from '../components/EmptyTeam';
 import { OrgChart } from '../components/OrgChart';
 import { SetupCard } from '../components/SetupCard';
 import { DeptChip, EmptyState, PageError, PageLoading, StatusBadge } from '../components/ui';
@@ -25,11 +27,20 @@ interface DashboardProps {
   onNavigate: (path: string) => void;
   onRefreshShell: () => void;
   onOpenSignals: () => void;
+  onAddAgent: (start: AddAgentStart) => void;
 }
 
 const WINDOWS = [7, 30, 90];
 
-export function Dashboard({ tick, onOpenRun, onOpenAgent, onNavigate, onRefreshShell, onOpenSignals }: DashboardProps) {
+export function Dashboard({
+  tick,
+  onOpenRun,
+  onOpenAgent,
+  onNavigate,
+  onRefreshShell,
+  onOpenSignals,
+  onAddAgent,
+}: DashboardProps) {
   const [days, setDays] = useState(7);
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [org, setOrg] = useState<OrgResponse | null>(null);
@@ -217,7 +228,8 @@ export function Dashboard({ tick, onOpenRun, onOpenAgent, onNavigate, onRefreshS
         </div>
       </section>
 
-      {org && (
+      {org && !org.totals.agents ? <EmptyTeam onAdd={() => onAddAgent({})} onNavigate={onNavigate} /> : null}
+      {org && org.totals.agents > 0 && (
         <OrgChart
           compact
           owner={orgInfo.owner}
@@ -225,6 +237,7 @@ export function Dashboard({ tick, onOpenRun, onOpenAgent, onNavigate, onRefreshS
           onAgent={onOpenAgent}
           onDept={(d) => onNavigate(`/performance?dept=${d.id}`)}
           onGate={() => onNavigate('/approvals')}
+          onAdd={(d) => onAddAgent({ departmentId: d.id })}
         />
       )}
 

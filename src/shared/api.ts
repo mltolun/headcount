@@ -23,6 +23,10 @@ interface Signal {
   duplicate: boolean;
 }
 
+interface StartedForReal extends SettingsResponse {
+  removed_runs: number;
+}
+
 /** What a run request returns: the stored run. */
 interface Started {
   run: Run;
@@ -48,6 +52,8 @@ export interface ApiResponses {
   'GET /api/org': OrgResponse;
   'PATCH /api/departments/{id}': { department: Department };
   'PATCH /api/agents/{id}': { agent: Agent };
+  'POST /api/agents/{id}/add': { agent: Agent };
+  'DELETE /api/agents/{id}': { ok: boolean };
   'POST /api/agents/{id}/run': Started;
   'GET /api/runs': RunListResponse;
   'GET /api/runs/{id}': { run: Run };
@@ -64,6 +70,7 @@ export interface ApiResponses {
   };
   'POST /api/approvals/{id}/redeliver': { approval: Approval };
   'DELETE /api/demo': SettingsResponse;
+  'POST /api/start': StartedForReal;
   'GET /api/schedule': ScheduleResponse;
   'POST /api/scheduler/tick': {
     initialized: number;
@@ -78,6 +85,24 @@ export interface ApiResponses {
   'GET /api/settings': SettingsResponse;
   'PATCH /api/settings': SettingsResponse;
   'POST /api/signals': Signal;
+  'PATCH /api/sources/{id}/operations/{name}': { ok: boolean };
+  'DELETE /api/sources/{id}/events/{type}/agents/{agent}': { ok: boolean };
+  'PUT /api/connect/v1/manifest': { operations: { name: string; enabled: boolean }[] };
+  'POST /api/connect/v1/events': { duplicate: boolean };
+  'GET /api/connect/v1/decisions': {
+    decisions: {
+      id: string;
+      decision: 'approved' | 'rejected';
+      decided_at: string;
+      expires_at: string;
+      event_id: string;
+      subject: string;
+      version: string | null;
+      operations: { id: string; name: string; params: { [key: string]: unknown } }[];
+    }[];
+  };
+  'POST /api/connect/v1/results': { ok: boolean; recorded_at: string };
+  'DELETE /api/connect/v1/subjects/{type}/{id}': { erased: number };
   'POST /api/signals/import': { imported: number; duplicates: number };
   'GET /api/connect': ConnectResponse;
   'POST /api/sources': { source: SignalSource; token: string };

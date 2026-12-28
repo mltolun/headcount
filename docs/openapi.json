@@ -484,6 +484,52 @@
             "$ref": "#/components/responses/Error"
           }
         }
+      },
+      "delete": {
+        "summary": "Take an agent off the team. Its work and guidance are kept",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
       }
     },
     "/api/agents/{id}/run": {
@@ -508,6 +554,10 @@
                 "properties": {
                   "input": {
                     "type": "string"
+                  },
+                  "test": {
+                    "type": "boolean",
+                    "description": "Let an agent that is off do one run, whose result never leads to an action"
                   }
                 }
               }
@@ -976,6 +1026,24 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "operations": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "params"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "params": {
+                          "type": "object"
+                        }
+                      }
+                    }
                   }
                 },
                 "required": [
@@ -1114,6 +1182,129 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/start": {
+      "post": {
+        "summary": "Start for real: remove simulated work and set up the workspace",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "org_name",
+                  "owner_name",
+                  "timezone"
+                ],
+                "properties": {
+                  "org_name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "owner_name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                  },
+                  "timezone": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "settings": {
+                      "$ref": "#/components/schemas/Settings"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "api_key_configured": {
+                          "type": "boolean"
+                        },
+                        "ai_binding": {
+                          "type": "boolean"
+                        },
+                        "queue_binding": {
+                          "type": "boolean"
+                        },
+                        "schedule_cron": {
+                          "type": "string"
+                        },
+                        "app_version": {
+                          "type": "string"
+                        },
+                        "demo_mode": {
+                          "type": "boolean"
+                        },
+                        "month_spend_usd": {
+                          "type": "number",
+                          "description": "Tracked provider spend since the first of the current month (UTC)."
+                        },
+                        "live_calls_today": {
+                          "type": "number",
+                          "description": "Live model calls since midnight UTC."
+                        },
+                        "action_webhook": {
+                          "type": "boolean"
+                        },
+                        "alerts": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "api_key_configured",
+                        "ai_binding",
+                        "queue_binding",
+                        "schedule_cron",
+                        "app_version",
+                        "demo_mode",
+                        "month_spend_usd",
+                        "live_calls_today",
+                        "action_webhook",
+                        "alerts"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "removed_runs": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "meta",
+                    "removed_runs",
+                    "settings"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
           },
           "401": {
             "$ref": "#/components/responses/Error"
@@ -1852,6 +2043,526 @@
         }
       }
     },
+    "/api/sources/{id}/operations/{name}": {
+      "patch": {
+        "summary": "Switch a product's operation on or off",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "enabled"
+                ],
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/connect/v1/manifest": {
+      "put": {
+        "summary": "Declare a product's events and operations",
+        "security": [
+          {
+            "productToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "events",
+                  "operations"
+                ],
+                "properties": {
+                  "events": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "operations": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stored, with the operations that are on",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "operations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "enabled"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "operations"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/connect/v1/events": {
+      "post": {
+        "summary": "Send a product event, as a CloudEvent",
+        "security": [
+          {
+            "productToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/cloudevents+json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "specversion",
+                  "id",
+                  "source",
+                  "type",
+                  "subject",
+                  "data"
+                ],
+                "properties": {
+                  "specversion": {
+                    "const": "1.0"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  },
+                  "subject": {
+                    "type": "string"
+                  },
+                  "time": {
+                    "type": "string"
+                  },
+                  "data": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Already received",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "duplicate": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "duplicate"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "duplicate": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "duplicate"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/connect/v1/decisions": {
+      "get": {
+        "summary": "Decisions without a final result",
+        "security": [
+          {
+            "productToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Oldest first, up to 50",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "decisions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "decision": {
+                            "type": "string",
+                            "enum": [
+                              "approved",
+                              "rejected"
+                            ]
+                          },
+                          "decided_at": {
+                            "type": "string"
+                          },
+                          "expires_at": {
+                            "type": "string"
+                          },
+                          "event_id": {
+                            "type": "string"
+                          },
+                          "subject": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "operations": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "params": {
+                                  "type": "object",
+                                  "additionalProperties": {}
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                                "params"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "decision",
+                          "decided_at",
+                          "expires_at",
+                          "event_id",
+                          "subject",
+                          "version",
+                          "operations"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "decisions"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/connect/v1/results": {
+      "post": {
+        "summary": "Report what happened to an operation",
+        "security": [
+          {
+            "productToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "operation_id",
+                  "status"
+                ],
+                "properties": {
+                  "operation_id": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "enum": [
+                      "done",
+                      "failed",
+                      "stale",
+                      "expired",
+                      "unsupported"
+                    ]
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  },
+                  "detail": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "recorded_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "recorded_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/connect/v1/subjects/{type}/{id}": {
+      "delete": {
+        "summary": "Erase every copy of one product record",
+        "security": [
+          {
+            "productToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "type",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How many records were erased: 0 or 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "erased": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "erased"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/security/events": {
       "get": {
         "summary": "List structured security audit events",
@@ -2031,6 +2742,173 @@
           }
         }
       }
+    },
+    "/api/sources/{id}/events/{type}/agents/{agent}": {
+      "delete": {
+        "summary": "Stop giving a product's event to an agent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "agent",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/agents/{id}/add": {
+      "post": {
+        "summary": "Add an agent to the team, switched off, or give one more work",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "feed"
+                ],
+                "properties": {
+                  "feed": {
+                    "type": "string",
+                    "enum": [
+                      "event",
+                      "signal",
+                      "schedule",
+                      "manual"
+                    ],
+                    "description": "Where its work comes from"
+                  },
+                  "source_id": {
+                    "type": "string",
+                    "description": "For event: the connected product"
+                  },
+                  "type": {
+                    "type": "string",
+                    "description": "For event or signal: its type"
+                  },
+                  "operations": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "For event: operations to switch on. The agent becomes the only one that may propose them for this event"
+                  },
+                  "schedule_cron": {
+                    "type": "string",
+                    "description": "For schedule: five-field cron"
+                  },
+                  "schedule_tz": {
+                    "type": "string",
+                    "description": "For schedule: IANA timezone"
+                  },
+                  "instructions": {
+                    "type": "string",
+                    "maxLength": 6000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "agent": {
+                      "$ref": "#/components/schemas/Agent"
+                    }
+                  },
+                  "required": [
+                    "agent"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2044,6 +2922,11 @@
         "type": "http",
         "scheme": "bearer",
         "description": "A connected tool's token (starts with hcs_) or the SIGNALS_TOKEN secret; accepted only on POST /api/signals"
+      },
+      "productToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "A token made on the Connect page. Only the /api/connect/v1 calls accept it here."
       }
     },
     "responses": {
@@ -2446,6 +3329,13 @@
             },
             "description": "The work to be approved. Sent with pending approvals in the list."
           },
+          "operations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Proposal"
+            },
+            "description": "Set when a connected product's event led to this request."
+          },
           "agent_name": {
             "type": "string"
           },
@@ -2560,6 +3450,66 @@
           "created_at"
         ],
         "additionalProperties": false
+      },
+      "Proposal": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "`none` when there is nothing to do but the product should hear the decision."
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "record": {
+            "type": "string",
+            "description": "The product's id of what this is about, as `type/id`."
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProposalStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "params",
+          "record",
+          "status",
+          "retryable",
+          "detail"
+        ],
+        "additionalProperties": false,
+        "description": "Something an agent proposes that a connected product does, and what the product said about it."
+      },
+      "ProposalStatus": {
+        "type": "string",
+        "enum": [
+          "done",
+          "failed",
+          "stale",
+          "expired",
+          "unsupported"
+        ]
       },
       "Run": {
         "type": "object",
@@ -3080,7 +4030,22 @@
                 "sort_order",
                 "tagline"
               ]
-            }
+            },
+            "description": "With the agents on the owner's team."
+          },
+          "catalogue": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Agent"
+            },
+            "description": "Agents that can be added."
+          },
+          "readable": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "Signals agents can read now, by type."
           },
           "totals": {
             "type": "object",
@@ -3105,6 +4070,8 @@
         },
         "required": [
           "departments",
+          "catalogue",
+          "readable",
           "totals"
         ],
         "additionalProperties": false
@@ -3137,12 +4104,6 @@
             "type": "string"
           },
           "event_types": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "tools": {
             "type": "array",
             "items": {
               "type": "string"
@@ -3182,6 +4143,43 @@
           },
           "runs_7d": {
             "type": "number"
+          },
+          "added": {
+            "type": "boolean",
+            "description": "On the owner's team. The rest are in the catalogue and never run."
+          },
+          "feeds": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "event",
+                    "signal",
+                    "schedule",
+                    "manual"
+                  ]
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "label"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Where its work comes from."
+          },
+          "feed_warning": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it has nothing to do, if so."
           }
         },
         "required": [
@@ -3193,11 +4191,11 @@
           "schedule_cron",
           "schedule_tz",
           "event_types",
-          "tools",
           "enabled",
           "next_run_at",
           "last_run_at",
-          "sort_order"
+          "sort_order",
+          "added"
         ],
         "additionalProperties": false
       },
@@ -3451,12 +4449,6 @@
                     "type": "string"
                   }
                 },
-                "tools": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
                 "enabled": {
                   "type": "boolean"
                 },
@@ -3484,9 +4476,47 @@
                 },
                 "runs_7d": {
                   "type": "number"
+                },
+                "added": {
+                  "type": "boolean",
+                  "description": "On the owner's team. The rest are in the catalogue and never run."
+                },
+                "feeds": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "event",
+                          "signal",
+                          "schedule",
+                          "manual"
+                        ]
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "label"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "Where its work comes from."
+                },
+                "feed_warning": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Why it has nothing to do, if so."
                 }
               },
               "required": [
+                "added",
                 "department_id",
                 "department_name",
                 "enabled",
@@ -3501,8 +4531,7 @@
                 "next_run_at_effective",
                 "schedule_cron",
                 "schedule_tz",
-                "sort_order",
-                "tools"
+                "sort_order"
               ]
             }
           },
@@ -3555,12 +4584,6 @@
                     "type": "string"
                   }
                 },
-                "tools": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
                 "enabled": {
                   "type": "boolean"
                 },
@@ -3588,9 +4611,47 @@
                 },
                 "runs_7d": {
                   "type": "number"
+                },
+                "added": {
+                  "type": "boolean",
+                  "description": "On the owner's team. The rest are in the catalogue and never run."
+                },
+                "feeds": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "event",
+                          "signal",
+                          "schedule",
+                          "manual"
+                        ]
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "label"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "Where its work comes from."
+                },
+                "feed_warning": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Why it has nothing to do, if so."
                 }
               },
               "required": [
+                "added",
                 "department_id",
                 "department_name",
                 "enabled",
@@ -3605,8 +4666,7 @@
                 "next_run_at_effective",
                 "schedule_cron",
                 "schedule_tz",
-                "sort_order",
-                "tools"
+                "sort_order"
               ]
             }
           },
@@ -3835,6 +4895,9 @@
               "first_event": {
                 "type": "boolean"
               },
+              "agent": {
+                "type": "boolean"
+              },
               "approve_all": {
                 "type": "boolean"
               }
@@ -3844,6 +4907,7 @@
               "facts",
               "source",
               "first_event",
+              "agent",
               "approve_all"
             ],
             "additionalProperties": false
@@ -3922,6 +4986,85 @@
               "string",
               "null"
             ]
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string"
+                },
+                "department": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "agents": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "enabled": {
+                        "type": "boolean"
+                      },
+                      "acts": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "enabled",
+                      "acts"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "type",
+                "department",
+                "description",
+                "kind",
+                "agents"
+              ],
+              "additionalProperties": false
+            },
+            "description": "What a product declared, empty for a tool that only sends signals."
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name",
+                "description",
+                "enabled"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -3929,7 +5072,9 @@
           "name",
           "mask",
           "created_at",
-          "last_used_at"
+          "last_used_at",
+          "events",
+          "operations"
         ],
         "additionalProperties": false,
         "description": "A connected tool that can send signals with its own token."

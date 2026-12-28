@@ -4,22 +4,25 @@ import {
   CalendarClock,
   Check,
   Clock,
-  Eye,
   FileText,
   Pause,
   Play,
+  Plus,
   Save,
   ShieldAlert,
-  Wrench,
+  TriangleAlert,
+  UserMinus,
+  UserRound,
   X,
   Zap,
 } from 'lucide-react';
 import { AGENT_PROFILES } from '@shared/agents';
 import { CRON_PRESETS, SIGNAL_TYPES, TIMEZONES } from '@shared/catalog';
 import type { Agent, Department } from '@shared/types';
-import { patch, post } from '../api';
+import { api, patch, post } from '../api';
 import { eventTypeLabel } from '../labels';
 import { formatDateTime, formatRelative, friendlyError, scheduleHint } from '../utils';
+import { AgentRole, Guidance } from './AgentRole';
 import { Badge, DeptChip, Drawer, Spinner, Switch, useToast } from './ui';
 
 interface AgentDrawerProps {
@@ -30,6 +33,7 @@ interface AgentDrawerProps {
   onSaved: (agent: Agent) => void;
   onRunStarted: (runId: string) => void;
   onViewRuns: (agentId: string) => void;
+  onMoreWork: (agentId: string) => void;
 }
 
 const NO_SCHEDULE = '__none__';
@@ -43,6 +47,7 @@ export function AgentDrawer({
   onSaved,
   onRunStarted,
   onViewRuns,
+  onMoreWork,
 }: AgentDrawerProps) {
   const toast = useToast();
   const [instructions, setInstructions] = useState(agent.instructions);
@@ -86,6 +91,23 @@ export function AgentDrawer({
       toast.error(friendlyError(err));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function remove() {
+    if (
+      !window.confirm(
+        `Remove ${agent.name} from your team? Its work and your guidance are kept, and you can add it again.`,
+      )
+    )
+      return;
+    try {
+      await api(`/api/agents/${agent.id}`, { method: 'DELETE' });
+      toast.success(`${agent.name} removed.`);
+      onChanged();
+      onClose();
+    } catch (err) {
+      toast.error(friendlyError(err));
     }
   }
 
@@ -158,27 +180,39 @@ export function AgentDrawer({
         </div>
 
         <div className="section-label">
-          <Eye size={13} aria-hidden="true" /> What this agent can see
+          <UserRound size={13} aria-hidden="true" /> Its role
         </div>
-        <div className="callout" style={{ fontSize: 12.5 }}>
-          <ul style={{ margin: 0, paddingLeft: 18 }}>
-            <li>Its instructions, and what you type or the signal that starts it.</li>
-            <li>
-              {reads.length
-                ? `The 8 newest signals of these types: ${reads.map(eventTypeLabel).join(', ')}.`
-                : 'No other signals.'}
-            </li>
-            <li>
-              {department.notes
-                ? `Your ${department.name} reference notes.`
-                : `No ${department.name} reference notes yet. Add them on the Organization page.`}
-            </li>
-            <li>Your company name, and your company notes if you added any.</li>
-          </ul>
-          <p style={{ margin: '6px 0 0' }}>
-            It cannot open your other systems or the web. Simulation mode makes up example work instead.
-          </p>
+        <AgentRole agentId={agent.id} />
+
+        <div className="section-label">
+          <Activity size={13} aria-hidden="true" /> What gives it work
         </div>
+        {agent.feed_warning ? (
+          <div className="callout feed-callout">
+            <TriangleAlert size={14} aria-hidden="true" /> {agent.feed_warning}
+          </div>
+        ) : null}
+        <div className="chip-list">
+          {(agent.feeds ?? []).map((f) => (
+            <Badge key={`${f.kind}-${f.label}`}>{f.label}</Badge>
+          ))}
+          <button type="button" className="btn btn-sm" onClick={() => onMoreWork(agent.id)}>
+            <Plus size={13} /> Give it work
+          </button>
+        </div>
+
+        <div className="section-label">
+          <FileText size={13} aria-hidden="true" /> Your guidance
+        </div>
+        <Guidance id="agent-guidance" agentId={agent.id} value={instructions} onChange={setInstructions} />
+
+        <div className="section-label">
+          <ShieldAlert size={13} aria-hidden="true" /> What needs your approval
+        </div>
+        <p className="muted">
+          {agent.feeds?.some((f) => f.kind === 'event') ? 'Everything it asks your website to do waits for you. ' : ''}
+          {department.gate_description}
+        </p>
 
         <div className="section-label">
           <Zap size={13} aria-hidden="true" /> Run it now
@@ -205,106 +239,89 @@ export function AgentDrawer({
           </div>
         </div>
 
-        <div className="section-label">
-          <FileText size={13} aria-hidden="true" /> Instructions
-        </div>
-        <div className="field" style={{ marginBottom: 8 }}>
-          <textarea
-            className="textarea"
-            style={{ minHeight: 124 }}
-            value={instructions}
-            maxLength={6000}
-            onChange={(e) => setInstructions(e.target.value)}
-            aria-label="Agent instructions"
-          />
-          <span className="field-hint">Sent to the live model on every run. Simulated work ignores them.</span>
-        </div>
-
-        <div className="section-label">
-          <CalendarClock size={13} aria-hidden="true" /> Schedule
-        </div>
-        <div className="form-row">
-          <div className="field">
-            <label className="field-label" htmlFor="agent-schedule">
-              When it runs
-            </label>
-            <select
-              id="agent-schedule"
-              className="select full"
-              value={scheduleChoice}
-              onChange={(e) => {
-                const v = e.target.value;
-                if (v === NO_SCHEDULE) setCron(null);
-                else if (v === CUSTOM) setCron(cron ?? '0 9 * * 1');
-                else setCron(v);
-              }}
-            >
-              <option value={NO_SCHEDULE}>No schedule</option>
-              {CRON_PRESETS.map((p) => (
-                <option key={p.cron} value={p.cron}>
-                  {p.label}
-                </option>
-              ))}
-              <option value={CUSTOM}>Custom…</option>
-            </select>
+        <details className="more-settings">
+          <summary>Schedule and signals</summary>
+          <div className="section-label">
+            <CalendarClock size={13} aria-hidden="true" /> Schedule
           </div>
-          <div className="field">
-            <label className="field-label" htmlFor="agent-tz">
-              Timezone
-            </label>
-            <select
-              id="agent-tz"
-              className="select full"
-              value={tz}
-              onChange={(e) => setTz(e.target.value)}
-              disabled={cron === null}
-            >
-              {zones.map((z) => (
-                <option key={z} value={z}>
-                  {z}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-        {cron !== null && scheduleChoice === CUSTOM && (
-          <div className="field">
-            <label className="field-label" htmlFor="agent-cron">
-              Cron expression (minute hour day month weekday)
-            </label>
-            <input
-              id="agent-cron"
-              className="input mono"
-              value={cron}
-              onChange={(e) => setCron(e.target.value)}
-              placeholder="0 9 * * 1-5"
-              spellCheck={false}
-              autoCapitalize="off"
-            />
-            <span className="field-hint">For example, 0 9 * * 1-5 is weekdays at 09:00.</span>
-          </div>
-        )}
-        {cron !== null && (
-          <div className="callout" style={{ marginBottom: 10, fontSize: 12.5 }}>
-            <CalendarClock size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} aria-hidden="true" />
-            {agent.schedule_label || 'Custom schedule'}
-            {agent.next_run_at_effective ? `. Next: ${formatDateTime(agent.next_run_at_effective)}, your time` : ''}
-            <div className="mono muted" style={{ marginTop: 4 }}>
-              {cron} · {tz}
+          <div className="form-row">
+            <div className="field">
+              <label className="field-label" htmlFor="agent-schedule">
+                When it runs
+              </label>
+              <select
+                id="agent-schedule"
+                className="select full"
+                value={scheduleChoice}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v === NO_SCHEDULE) setCron(null);
+                  else if (v === CUSTOM) setCron(cron ?? '0 9 * * 1');
+                  else setCron(v);
+                }}
+              >
+                <option value={NO_SCHEDULE}>No schedule</option>
+                {CRON_PRESETS.map((p) => (
+                  <option key={p.cron} value={p.cron}>
+                    {p.label}
+                  </option>
+                ))}
+                <option value={CUSTOM}>Custom…</option>
+              </select>
+            </div>
+            <div className="field">
+              <label className="field-label" htmlFor="agent-tz">
+                Timezone
+              </label>
+              <select
+                id="agent-tz"
+                className="select full"
+                value={tz}
+                onChange={(e) => setTz(e.target.value)}
+                disabled={cron === null}
+              >
+                {zones.map((z) => (
+                  <option key={z} value={z}>
+                    {z}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
-        )}
-        {agent.schedule_cron === null && (
-          <div className="callout" style={{ marginBottom: 10, fontSize: 12.5 }}>
-            This agent runs when you press <strong>Run now</strong>
-            {agent.event_types.length ? ' or when one of its signals arrives.' : '.'}
-          </div>
-        )}
+          {cron !== null && scheduleChoice === CUSTOM && (
+            <div className="field">
+              <label className="field-label" htmlFor="agent-cron">
+                Cron expression (minute hour day month weekday)
+              </label>
+              <input
+                id="agent-cron"
+                className="input mono"
+                value={cron}
+                onChange={(e) => setCron(e.target.value)}
+                placeholder="0 9 * * 1-5"
+                spellCheck={false}
+                autoCapitalize="off"
+              />
+              <span className="field-hint">For example, 0 9 * * 1-5 is weekdays at 09:00.</span>
+            </div>
+          )}
+          {cron !== null && (
+            <div className="callout" style={{ marginBottom: 10, fontSize: 12.5 }}>
+              <CalendarClock size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} aria-hidden="true" />
+              {agent.schedule_label || 'Custom schedule'}
+              {agent.next_run_at_effective ? `. Next: ${formatDateTime(agent.next_run_at_effective)}, your time` : ''}
+              <div className="mono muted" style={{ marginTop: 4 }}>
+                {cron} · {tz}
+              </div>
+            </div>
+          )}
+          {agent.schedule_cron === null && !agent.feeds?.some((f) => f.kind === 'event') && (
+            <div className="callout" style={{ marginBottom: 10, fontSize: 12.5 }}>
+              This agent runs when you press <strong>Run now</strong>
+              {agent.event_types.length ? ' or when one of its signals arrives.' : '.'}
+            </div>
+          )}
 
-        <div className="section-label">
-          <Wrench size={13} aria-hidden="true" /> Signals and role
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
           <div>
             <div className="field-label" id="agent-events" style={{ marginBottom: 5 }}>
               Starts on these signals
@@ -326,23 +343,34 @@ export function AgentDrawer({
               })}
             </div>
           </div>
-          <div>
-            <div className="field-label" style={{ marginBottom: 5 }}>
-              Role labels. These are descriptions; no tool is connected.
-            </div>
-            <div className="chip-list">
-              {agent.tools.map((t) => (
-                <span className="code-chip" key={t}>
-                  {t}
-                </span>
-              ))}
-            </div>
-          </div>
+        </details>
+
+        <details className="more-settings">
+          <summary>What it can see</summary>
           <div className="callout" style={{ fontSize: 12.5 }}>
-            <ShieldAlert size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} aria-hidden="true" />
-            <strong>Approval:</strong> {department.gate_description}
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              <li>Its role, your guidance, and what you type or the signal that starts it.</li>
+              <li>
+                {reads.length
+                  ? `${AGENT_PROFILES[agent.id]?.week ? 'The signals of the last 7 days, up to 100,' : 'The 8 newest signals'} of these types: ${reads.map(eventTypeLabel).join(', ')}.`
+                  : 'No other signals.'}
+              </li>
+              <li>
+                {department.notes
+                  ? `Your ${department.name} reference notes.`
+                  : `No ${department.name} reference notes yet. Add them on the Organization page.`}
+              </li>
+              <li>Your company name, and your company notes if you added any.</li>
+            </ul>
+            <p style={{ margin: '6px 0 0' }}>
+              It cannot open your other systems or the web. Simulation mode makes up example work instead.
+            </p>
           </div>
-        </div>
+        </details>
+
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => void remove()}>
+          <UserMinus size={13} /> Remove from my team
+        </button>
       </div>
 
       <div className="drawer-footer">
@@ -368,12 +396,7 @@ export function AgentDrawer({
               <Check size={13} /> Saved
             </span>
           ) : null}
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            onClick={save}
-            disabled={!dirty || saving || !instructions.trim()}
-          >
+          <button type="button" className="btn btn-sm btn-primary" onClick={save} disabled={!dirty || saving}>
             {saving ? <Spinner size={13} /> : <Save size={13} />} Save changes
           </button>
         </div>

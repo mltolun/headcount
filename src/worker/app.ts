@@ -9,6 +9,7 @@ import { connectRoutes } from './routes/connect';
 import { exportRoutes } from './routes/exports';
 import { insightRoutes } from './routes/insights';
 import { organizationRoutes } from './routes/organization';
+import { productRoutes } from './routes/products';
 import { publicRoutes } from './routes/public';
 import { runRoutes } from './routes/runs';
 import { schedulingRoutes } from './routes/scheduling';
@@ -59,6 +60,7 @@ for (const routes of [
   approvalRoutes,
   schedulingRoutes,
   connectRoutes,
+  productRoutes,
   settingsRoutes,
   exportRoutes,
   securityRoutes,

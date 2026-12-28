@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { ConnectResponse } from '@shared/types';
 import { api } from '../api';
+import type { AddAgentStart } from '../components/AddAgent';
 import { SetupSteps } from '../components/SetupSteps';
 import { PageError, PageLoading } from '../components/ui';
 import { formatRelative, friendlyError } from '../utils';
@@ -9,7 +10,15 @@ import { ImportCard } from './connect/ImportCard';
 import { Recipes } from './connect/Recipes';
 import { SourcesCard } from './connect/SourcesCard';
 
-export function Connect({ tick, onNavigate }: { tick: number; onNavigate: (path: string) => void }) {
+export function Connect({
+  tick,
+  onNavigate,
+  onAddAgent,
+}: {
+  tick: number;
+  onNavigate: (path: string) => void;
+  onAddAgent: (start: AddAgentStart) => void;
+}) {
   const [data, setData] = useState<ConnectResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
@@ -40,14 +49,14 @@ export function Connect({ tick, onNavigate }: { tick: number; onNavigate: (path:
         <div className="page-head-main">
           <h1 className="page-title">Connect</h1>
           <p className="page-sub">
-            Bring in your own data. It only flows inward: Headcount gets no passwords for your tools.
+            Bring in your own data. Headcount gets no passwords for your tools and never calls into them.
           </p>
         </div>
       </div>
 
       <div className="settings-grid">
         <div className="settings-col">
-          <SourcesCard sources={data.sources} onChanged={reload} />
+          <SourcesCard sources={data.sources} onChanged={reload} onAddAgent={onAddAgent} />
           <Recipes />
         </div>
         <div className="settings-col">

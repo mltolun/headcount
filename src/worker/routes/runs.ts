@@ -65,7 +65,13 @@ runRoutes.post('/api/runs/:id/rerun', async (c) => {
   if (!row) throw new ApiError(404, 'Run not found.');
   if (row.status === 'queued' || row.status === 'running' || row.status === 'waiting_approval')
     throw new ApiError(409, 'Finish or decide this run before running it again.');
-  const run = await createRun(c.env, { agentId: row.agent_id, trigger: 'manual', input: row.input });
+  const run = await createRun(c.env, {
+    agentId: row.agent_id,
+    trigger: 'manual',
+    input: row.input,
+    // The new attempt is about the same event, so it can propose the same actions.
+    triggerRef: row.trigger_ref?.startsWith('signal:') ? row.trigger_ref : null,
+  });
   await audit(c.env, 'owner', 'run.requested', 'run', run.id, `${row.agent_name}: run again`);
   await dispatchRuns(c.env, [run.id]);
   return c.json({ run: (await getRun(c.env, run.id)) ?? run }, 202);

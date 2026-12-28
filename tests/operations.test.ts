@@ -1,6 +1,7 @@
 /// <reference types="@cloudflare/vitest-plugin/types" />
 import { env as testEnv } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AGENT_PROFILES } from '@shared/agents';
 import { app } from '../src/worker/app';
 import { createSessionToken, takeLoginAttempt, verifySessionToken } from '../src/worker/auth';
 import { sendAlerts } from '../src/worker/alerts';
@@ -88,7 +89,7 @@ describe('spending limits', () => {
   });
 
   it('stops before calling the model once the monthly budget is used', async () => {
-    await setSetting(base, 'monthly_budget_usd', '8.5');
+    await setSetting(base, 'monthly_budget_usd', '12.5');
     await setSetting(base, 'price_in_usd', '1000');
     const env = live(answer());
     await executeRun(env, await start());
@@ -135,11 +136,11 @@ describe('spending limits', () => {
 
     await base.DB.prepare("UPDATE runs SET provider = 'simulation'").run();
     await setSetting(base, 'daily_run_limit', '100');
-    // Each call reserves 8,000 tokens in and 4,096 out: about $0.0059 at the default prices.
-    await setSetting(base, 'monthly_budget_usd', '0.007');
+    // Each call reserves 12,000 tokens in and 4,096 out: about $0.0073 at the default prices.
+    await setSetting(base, 'monthly_budget_usd', '0.0085');
     const spent = await together();
     expect(spent).toBeGreaterThan(0);
-    expect((await liveUsage(base)).month_spend_usd).toBeLessThanOrEqual(0.007);
+    expect((await liveUsage(base)).month_spend_usd).toBeLessThanOrEqual(0.0085);
   });
 
   it('keeps the usage of every attempt, including answers that could not be used', async () => {
@@ -210,7 +211,7 @@ describe('requested figures', () => {
 describe('Workers AI answers', () => {
   const answer = async (response: unknown) => {
     await setSetting(base, 'provider', 'workers_ai');
-    const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' });
+    const { id } = await createRun(base, { agentId: 'content-idea', trigger: 'manual' });
     await executeRun({ ...base, AI: { run: async () => response } }, id);
     return get('SELECT status, summary, error, tokens_out FROM runs WHERE id = ?', id);
   };
@@ -243,7 +244,7 @@ describe('Workers AI errors', () => {
         },
       },
     });
-    const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' });
+    const { id } = await createRun(base, { agentId: 'content-idea', trigger: 'manual' });
     await expect(executeRun(fail('3040: Capacity temporarily exceeded'), id)).rejects.toThrow('3040');
     expect(await get('SELECT status FROM runs WHERE id = ?', id)).toEqual({ status: 'queued' });
     await executeRun(fail('5028: this model was deprecated'), id);
@@ -338,8 +339,8 @@ describe('signals', () => {
 
 describe('every simulated agent', () => {
   it('produces work, is held when its gate applies, and gives the same answer for the same run', async () => {
-    const { results } = await base.DB.prepare('SELECT id FROM agents').all<{ id: string }>();
-    expect(results).toHaveLength(20);
+    const { results } = await base.DB.prepare('SELECT id FROM agents WHERE added = 1').all<{ id: string }>();
+    expect(results).toHaveLength(7);
     for (const { id: agentId } of results) {
       const { id } = await createRun(base, {
         agentId,
@@ -353,7 +354,7 @@ describe('every simulated agent', () => {
           id,
         );
       const first = await read();
-      const always = ['content-draft', 'content-image', 'content-clips', 'finance-invoices'].includes(agentId);
+      const always = ['content-draft', 'finance-invoices'].includes(agentId);
       expect(first, agentId).toMatchObject({ status: always ? 'waiting_approval' : 'completed' });
       expect(first!.artifacts, agentId).toBeGreaterThan(0);
       await base.DB.batch([
@@ -482,8 +483,8 @@ describe('API validation and queries', () => {
     ]) {
       expect((await patch('/api/settings', body)).status, JSON.stringify(body)).toBe(400);
     }
-    expect((await patch('/api/agents/support-tag', { event_types: ['nope'] })).status).toBe(400);
-    expect((await patch('/api/agents/support-tag', {})).status).toBe(400);
+    expect((await patch('/api/agents/content-idea', { event_types: ['nope'] })).status).toBe(400);
+    expect((await patch('/api/agents/content-idea', {})).status).toBe(400);
   });
 
   it('pages, filters, and searches runs and approvals', async () => {
@@ -494,7 +495,7 @@ describe('API validation and queries', () => {
       };
     expect((await request('/api/runs?limit=1.5&offset=0.5')).status).toBe(200);
     expect((await list('limit=2')).items).toHaveLength(2);
-    const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual', input: 'needle_100% found' });
+    const { id } = await createRun(base, { agentId: 'content-idea', trigger: 'manual', input: 'needle_100% found' });
     expect((await list('q=NEEDLE_100%25')).items.map((r) => r.id)).toEqual([id]);
     expect((await list('q=needleX100')).total).toBe(0);
 
@@ -511,19 +512,19 @@ describe('API validation and queries', () => {
   });
 
   it('moves agents on the workspace timezone when it changes', async () => {
-    await patch('/api/agents/support-docs', { schedule_tz: 'Asia/Tokyo' });
+    await patch('/api/agents/research-brief', { schedule_tz: 'Asia/Tokyo' });
     expect((await patch('/api/settings', { timezone: 'Europe/Madrid' })).status).toBe(200);
-    expect(await get("SELECT schedule_tz FROM agents WHERE id = 'support-weekly'")).toEqual({
+    expect(await get("SELECT schedule_tz FROM agents WHERE id = 'content-draft'")).toEqual({
       schedule_tz: 'Europe/Madrid',
     });
-    expect(await get("SELECT schedule_tz FROM agents WHERE id = 'support-docs'")).toEqual({
+    expect(await get("SELECT schedule_tz FROM agents WHERE id = 'research-brief'")).toEqual({
       schedule_tz: 'Asia/Tokyo',
     });
     await patch('/api/settings', { timezone: 'UTC' });
   });
 
   it('saves which signals wake an agent', async () => {
-    const res = await patch('/api/agents/support-docs', { event_types: ['question.received'] });
+    const res = await patch('/api/agents/research-brief', { event_types: ['question.received'] });
     expect(((await res.json()) as { agent: { event_types: string[] } }).agent.event_types).toEqual([
       'question.received',
     ]);
@@ -536,7 +537,7 @@ describe('metrics in SQL', () => {
   it('counts each run once and matches its approval and rating', async () => {
     await base.DB.prepare('DELETE FROM runs').run();
     const make = async (status: string, day: string) => {
-      const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' });
+      const { id } = await createRun(base, { agentId: 'content-idea', trigger: 'manual' });
       await base.DB.prepare(
         'UPDATE runs SET status = ?, created_at = ?, latency_ms = 1000, tokens_in = 10, tokens_out = 5 WHERE id = ?',
       )
@@ -546,7 +547,7 @@ describe('metrics in SQL', () => {
     };
     const approve = (runId: string, kind: string, status: string) =>
       base.DB.prepare(
-        "INSERT INTO approvals (id, run_id, department_id, agent_id, kind, title, status) VALUES (?, ?, 'support', 'support-tag', ?, 'T', ?)",
+        "INSERT INTO approvals (id, run_id, department_id, agent_id, kind, title, status) VALUES (?, ?, 'support', 'content-idea', ?, 'T', ?)",
       )
         .bind(`apr-${runId}`, runId, kind, status)
         .run();
@@ -590,7 +591,7 @@ describe('retention and demo data', () => {
   it('deletes only old, finished work', async () => {
     const old = '2025-01-01T00:00:00.000Z';
     const make = async (status: string) => {
-      const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' });
+      const { id } = await createRun(base, { agentId: 'content-idea', trigger: 'manual' });
       await base.DB.prepare('UPDATE runs SET status = ?, created_at = ? WHERE id = ?').bind(status, old, id).run();
       return id;
     };
@@ -599,7 +600,7 @@ describe('retention and demo data', () => {
     const undelivered = await make('completed');
     await base.DB.prepare(
       `INSERT INTO approvals (id, run_id, agent_id, department_id, kind, title, status, created_at, delivery_status)
-       VALUES ('apr-undelivered', ?, 'support-tag', 'support', 'gate', 'Refund', 'approved', ?, 'failed')`,
+       VALUES ('apr-undelivered', ?, 'content-idea', 'support', 'gate', 'Refund', 'approved', ?, 'failed')`,
     )
       .bind(undelivered, old)
       .run();
@@ -612,7 +613,7 @@ describe('retention and demo data', () => {
   });
 
   it('removes the demo history but keeps real work', async () => {
-    const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' });
+    const { id } = await createRun(base, { agentId: 'content-idea', trigger: 'manual' });
     await clearDemoData(base);
     expect(await get("SELECT COUNT(*) AS n FROM runs WHERE trigger = 'seed'")).toEqual({ n: 0 });
     expect(await get("SELECT COUNT(*) AS n FROM approvals WHERE id LIKE '%-seed-%'")).toEqual({ n: 0 });
@@ -662,5 +663,96 @@ describe('alerts', () => {
     await sendAlerts(base, at(10));
     await sendAlerts({ ...base, ALERT_WEBHOOK_URL: 'http://chat.example' }, at(10));
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('agent roles', () => {
+  it('clears default instructions, and gives every remaining agent a role', async () => {
+    const { results } = await base.DB.prepare('SELECT id, instructions FROM agents WHERE added = 1').all<{
+      id: string;
+      instructions: string;
+    }>();
+    expect(results).toHaveLength(7);
+    for (const agent of results) {
+      expect(agent.instructions, agent.id).toBe('');
+      expect(AGENT_PROFILES[agent.id]?.role, agent.id).toBeTruthy();
+    }
+  });
+
+  it('keeps removed agents for their past work, but never runs or offers them', async () => {
+    const org = (await (await request('/api/org')).json()) as { catalogue: { id: string }[] };
+    expect(org.catalogue.map((a) => a.id)).not.toContain('support-tag');
+    await expect(createRun(base, { agentId: 'support-tag', trigger: 'manual' })).rejects.toThrow('no longer part of');
+    const add = await request('/api/agents/support-tag/add', { method: 'POST', body: '{"feed":"manual"}' });
+    expect(add.status).toBe(404);
+  });
+});
+
+describe('starting for real', () => {
+  const start = (body: Record<string, unknown>) =>
+    request('/api/start', {
+      method: 'POST',
+      body: JSON.stringify({
+        org_name: 'Acme',
+        owner_name: 'Sam',
+        timezone: 'Europe/Madrid',
+        ...body,
+      }),
+    });
+
+  it('removes simulated work, keeps real work, and empties the team', async () => {
+    await setSetting(base, 'provider', 'workers_ai');
+    const simulated = await createRun(base, { agentId: 'content-idea', trigger: 'manual' });
+    await base.DB.prepare("UPDATE runs SET provider = 'simulation' WHERE id = ?").bind(simulated.id).run();
+    const real = await createRun(base, { agentId: 'content-idea', trigger: 'manual' });
+    await base.DB.prepare("UPDATE runs SET provider = 'workers_ai' WHERE id = ?").bind(real.id).run();
+    expect((await start({})).status).toBe(200);
+    expect(await get('SELECT id FROM runs WHERE id = ?', simulated.id)).toBeNull();
+    expect(await get('SELECT id FROM runs WHERE id = ?', real.id)).toBeTruthy();
+    expect(await get("SELECT value FROM settings WHERE key = 'org_name'")).toEqual({ value: 'Acme' });
+    expect(await get('SELECT COUNT(*) AS n FROM agents WHERE enabled = 1 OR added = 1')).toEqual({ n: 0 });
+  });
+
+  it('adds an agent switched off, lets the owner test it, and removes it again', async () => {
+    const send = async (path: string, method: string, body?: unknown) => {
+      const res = await request(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+      return { status: res.status, data: (await res.json()) as Record<string, never> };
+    };
+    const url = '/api/agents/content-idea';
+    expect((await send(url, 'PATCH', { enabled: true })).status).toBe(409);
+    expect((await send(`${url}/run`, 'POST', { test: true })).status).toBe(409);
+    expect((await send(`${url}/add`, 'POST', { feed: 'magic' })).status).toBe(400);
+    const work = { feed: 'schedule', schedule_cron: '0 9 * * 5', schedule_tz: 'UTC', instructions: 'Sum up.' };
+    expect((await send(`${url}/add`, 'POST', work)).data.agent).toMatchObject({
+      added: true,
+      enabled: false,
+      instructions: 'Sum up.',
+      event_types: [],
+      feeds: [{ kind: 'schedule' }],
+    });
+    expect((await send(`${url}/run`, 'POST', {})).status).toBe(409);
+    const started = await send(`${url}/run`, 'POST', { test: true });
+    expect(started.status).toBe(202);
+    expect((await send(url, 'PATCH', { enabled: true })).status).toBe(200);
+    expect((await send(url, 'DELETE')).status).toBe(200);
+    expect(await get("SELECT added, enabled, instructions FROM agents WHERE id = 'content-idea'")).toEqual({
+      added: 0,
+      enabled: 0,
+      instructions: 'Sum up.',
+    });
+  });
+
+  it('clears test signals and pauses schedules while still simulating', async () => {
+    await setSetting(base, 'provider', 'simulation');
+    const { signalId } = await ingestSignal(base, { type: 'lead.added', title: 'Test lead' });
+    expect((await start({})).status).toBe(200);
+    expect(await get('SELECT id FROM signals WHERE id = ?', signalId)).toBeNull();
+    expect(await get('SELECT COUNT(*) AS n FROM runs WHERE trigger_ref = ?', `signal:${signalId}`)).toEqual({ n: 0 });
+    expect(await get("SELECT value FROM settings WHERE key = 'schedule_enabled'")).toEqual({ value: '0' });
+  });
+
+  it('changes nothing when the request is incomplete', async () => {
+    expect((await start({ org_name: ' ' })).status).toBe(400);
+    expect((await start({ timezone: 'Mars/Base' })).status).toBe(400);
   });
 });

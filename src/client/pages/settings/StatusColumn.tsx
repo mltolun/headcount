@@ -10,6 +10,7 @@ import {
   KeyRound,
   ListChecks,
   Minus,
+  Rocket,
   Trash2,
   Webhook,
 } from 'lucide-react';
@@ -18,10 +19,16 @@ import { api } from '../../api';
 import { Spinner, useToast } from '../../components/ui';
 import { friendlyError } from '../../utils';
 import type { SettingsCardProps } from './form';
+import { StartDialog } from './StartDialog';
 
-export function StatusColumn({ payload, onSaved }: SettingsCardProps) {
+export function StatusColumn({
+  payload,
+  onSaved,
+  onNavigate,
+}: SettingsCardProps & { onNavigate: (path: string) => void }) {
   const toast = useToast();
   const [clearingDemo, setClearingDemo] = useState(false);
+  const [starting, setStarting] = useState(false);
   const s = payload.settings;
   const meta = payload.meta;
   const overBudget = meta.month_spend_usd >= s.monthly_budget_usd;
@@ -114,6 +121,19 @@ export function StatusColumn({ payload, onSaved }: SettingsCardProps) {
             icon={<Bot size={12} />}
           />
         </div>
+        {meta.demo_mode || s.provider === 'simulation' ? (
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ marginTop: 12, marginRight: 8 }}
+            onClick={() => setStarting(true)}
+          >
+            <Rocket size={14} /> Start for real
+          </button>
+        ) : null}
+        {starting ? (
+          <StartDialog payload={payload} onSaved={onSaved} onClose={() => setStarting(false)} onNavigate={onNavigate} />
+        ) : null}
         {meta.demo_mode ? (
           <button
             type="button"

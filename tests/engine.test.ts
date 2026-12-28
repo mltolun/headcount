@@ -96,8 +96,6 @@ describe('hard gates with a live model', () => {
   it.each([
     ['finance-invoices', 'money'],
     ['content-draft', 'publish'],
-    ['content-image', 'publish'],
-    ['content-clips', 'publish'],
   ])('always holds %s, even when the model says no gate is needed', async (agentId, action) => {
     expect(await runLive(agentId, answer({ gate: null }))).toMatchObject({
       status: 'waiting_approval',
@@ -113,10 +111,10 @@ describe('hard gates with a live model', () => {
     ['a gate for another department', answer({ gate: { type: 'money', title: 'Pay' } })],
     ['a non-object gate', answer({ gate: false })],
   ])('holds a run when the model returns %s', async (_label, response) => {
-    expect(await runLive('support-tag', response)).toMatchObject({
+    expect(await runLive('content-idea', response)).toMatchObject({
       status: 'waiting_approval',
       kind: 'gate',
-      action_type: 'refund',
+      action_type: 'publish',
     });
   });
 
@@ -168,7 +166,7 @@ describe('run recovery', () => {
 
   it('retries a temporary model failure, then fails once attempts run out', async () => {
     await setProvider('workers_ai');
-    const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' });
+    const { id } = await createRun(base, { agentId: 'content-idea', trigger: 'manual' });
     const down = withModel(() => {
       throw new Error('503 overloaded');
     });
@@ -191,7 +189,7 @@ describe('run recovery', () => {
         [401, 'failed'],
       ] as const) {
         fetchMock.mockResolvedValueOnce(new Response('nope', { status }));
-        const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' });
+        const { id } = await createRun(base, { agentId: 'content-idea', trigger: 'manual' });
         await executeRun(env, id).catch(() => undefined);
         expect((await runRow(id))!.status, String(status)).toBe(expected);
       }
@@ -203,7 +201,7 @@ describe('run recovery', () => {
   it('re-dispatches lost runs and fails those with no attempts left', async () => {
     const old = '2026-01-01T00:00:00.000Z';
     const make = async (status: string, attempts: number) => {
-      const { id } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' });
+      const { id } = await createRun(base, { agentId: 'content-idea', trigger: 'manual' });
       await base.DB.prepare('UPDATE runs SET status = ?, attempts = ?, created_at = ?, started_at = ? WHERE id = ?')
         .bind(status, attempts, old, old, id)
         .run();
@@ -212,7 +210,7 @@ describe('run recovery', () => {
     const lost = await make('queued', 0);
     const interrupted = await make('running', 1);
     const exhausted = await make('running', MAX_ATTEMPTS);
-    const { id: fresh } = await createRun(base, { agentId: 'support-tag', trigger: 'manual' });
+    const { id: fresh } = await createRun(base, { agentId: 'content-idea', trigger: 'manual' });
 
     const { sent, queue } = recordingQueue();
     await recoverStaleRuns({ ...base, RUN_QUEUE: queue });
@@ -276,7 +274,7 @@ describe('scheduler', () => {
   const window = '2026-01-01T00:00:00.000Z';
 
   it('fires each due schedule once and moves it forward', async () => {
-    await base.DB.prepare("UPDATE agents SET next_run_at = ? WHERE id = 'finance-weekly'").bind(window).run();
+    await base.DB.prepare("UPDATE agents SET next_run_at = ? WHERE id = 'finance-charges'").bind(window).run();
     const { sent, queue } = recordingQueue();
     const first = await runScheduler({ ...base, RUN_QUEUE: queue });
     expect(first).toMatchObject({ due: 1, errors: 0 });
@@ -284,13 +282,13 @@ describe('scheduler', () => {
     const run = await base.DB.prepare('SELECT agent_id, trigger, scheduled_for FROM runs WHERE id = ?')
       .bind(first.runIds[0]!)
       .first();
-    expect(run).toEqual({ agent_id: 'finance-weekly', trigger: 'schedule', scheduled_for: window });
+    expect(run).toEqual({ agent_id: 'finance-charges', trigger: 'schedule', scheduled_for: window });
     expect((await runScheduler({ ...base, RUN_QUEUE: queue })).due).toBe(0);
   });
 
   it('keeps going when one agent fails and retries that window on the next tick', async () => {
     const { results } = await base.DB.prepare(
-      'UPDATE agents SET next_run_at = ? WHERE schedule_cron IS NOT NULL RETURNING id',
+      'UPDATE agents SET next_run_at = ? WHERE schedule_cron IS NOT NULL AND enabled = 1 RETURNING id',
     )
       .bind(window)
       .all();

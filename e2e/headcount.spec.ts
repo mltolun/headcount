@@ -150,6 +150,7 @@ test('department notes are saved and shown to its agents', async ({ page }) => {
   await expect(page.getByText('Support notes saved.')).toBeVisible();
   await page.locator('.agent-box', { hasText: 'First responder' }).click();
   const drawer = page.getByRole('dialog');
+  await drawer.getByText('What it can see').click();
   await expect(drawer.getByText('Your Support reference notes.')).toBeVisible();
   await page.screenshot({ path: '/tmp/opencode/agent-panel.png' });
   await card.screenshot({ path: '/tmp/opencode/dept-card.png' });
@@ -165,7 +166,7 @@ test('a tool is connected, tested, and removed without a terminal', async ({ pag
   await page.getByRole('button', { name: 'Create token' }).click();
   await expect(page.getByText('Copy it now, it is not shown again.')).toBeVisible();
   await page.getByRole('button', { name: 'Send a test ticket' }).click();
-  await expect(page.getByText(/The token works\. 2 agents started\./)).toBeVisible();
+  await expect(page.getByText(/The token works\. 1 agent started\./)).toBeVisible();
   await expect(page.getByText('ticket.created from Contact form')).toBeVisible();
   await expectAccessible(page);
   for (const tab of ['Zapier, Make, or n8n', 'Anything else']) {
@@ -206,7 +207,6 @@ test('company notes can be filled from a text file', async ({ page }) => {
   await expect(page.getByText('Company notes saved.')).toBeVisible();
 });
 
-// Last, because it removes the data the other tests read.
 test('demo data can be removed from Settings', async ({ page }) => {
   await signIn(page);
   await page.goto('/settings');
@@ -214,4 +214,61 @@ test('demo data can be removed from Settings', async ({ page }) => {
   await page.getByRole('button', { name: 'Remove demo data' }).click();
   await expect(page.getByText('Demo data removed.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Remove demo data' })).toHaveCount(0);
+});
+
+// Last, because it removes the data the other tests read.
+test('the workspace can be started for real from Settings', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Start for real' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Company name').fill('Acme');
+  await dialog.getByLabel('Your name').fill('Sam');
+  await dialog.getByLabel('I understand this cannot be undone').check();
+  await dialog.getByRole('button', { name: 'Start for real' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Connect', exact: true })).toBeVisible();
+
+  // The team starts empty, and the first agent comes from what the website sends.
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Your team is empty' })).toBeVisible();
+  await expectAccessible(page);
+  const made = await (await page.request.post('/api/sources', { data: { name: 'Website' } })).json();
+  const sent = await page.request.put('/api/connect/v1/manifest', {
+    headers: { authorization: `Bearer ${made.token}` },
+    data: {
+      events: [{ type: 'org.example.contact', department: 'support', description: 'Contact form message' }],
+      operations: [
+        {
+          name: 'email.reply',
+          description: 'Email the answer',
+          params: { type: 'object', properties: { text: { type: 'string', maxLength: 4000 } } },
+        },
+      ],
+    },
+  });
+  expect(sent.ok()).toBe(true);
+  await page.goto('/connect');
+  await expect(page.getByText('No agent yet, so Website keeps these')).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Add an agent for Contact form message' }).click();
+  await expect(dialog.getByRole('button', { name: /First responder/ })).toContainText('Website sends');
+  await expectAccessible(page);
+  await dialog.getByRole('button', { name: /First responder/ }).click();
+  await expect(dialog.getByLabel('Contact form message')).toBeChecked();
+  await expect(dialog.getByLabel('Email the answer')).toBeChecked();
+  await expectAccessible(page);
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await dialog.getByLabel('Your guidance').fill('Answer parents briefly.');
+  await expectAccessible(page);
+  await dialog.getByRole('button', { name: 'Add to my team' }).click();
+  await dialog.getByLabel('Example').fill('The opening hours are wrong.');
+  await dialog.getByRole('button', { name: 'Try it' }).click();
+  await expect(dialog.locator('.artifact-card').first()).toBeVisible({ timeout: 15_000 });
+  await expectAccessible(page);
+  await dialog.getByRole('button', { name: 'Switch on' }).click();
+  await expect(page.getByText('First responder, answers')).toBeVisible();
+  await page.goto('/organization');
+  await expect(page.locator('.agent-box')).toHaveCount(1);
+  await expectAccessible(page);
 });

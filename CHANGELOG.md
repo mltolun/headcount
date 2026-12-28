@@ -4,6 +4,13 @@ Notable changes to Headcount. Versions follow [semantic versioning](https://semv
 
 ## Unreleased
 
+- Added the [connect contract](docs/connect-contract.md): a product sends events with a record id, you edit and approve what agents propose, and the product fetches the decision and reports the result. Run the database migrations when upgrading.
+- New workspaces start with no agents. You add them from a catalogue as you need them: choose what gives the agent work, brief it, and try it before switching it on. Workspaces already in use keep their agents.
+- Seven agents instead of twenty. Those that repeated another, or needed the web or files they cannot open, are gone; past work keeps its name. First-touch writer is now Sales writer, Voice writer is Writer, and Monday brief is Weekly review, which reads the whole last week. **Schedules of removed agents stop.**
+- Each agent now has a built-in role, separate from your own guidance. Instructions you had edited are kept as guidance, so remove any part that repeats the role.
+- Agents show what gives them work, and warn when nothing does.
+- Added **Settings → Start for real**: removes the demo data and all simulated work, sets your company, and empties the team.
+
 ## 0.3.0 — 2026-12-28
 
 Protection against prompt injection and data leaks. See [what it does and what it misses](docs/security-gateway.md).

@@ -18,49 +18,92 @@ export interface AgentProfile {
   /** Placeholder text for the optional run input. */
   hint: string;
   reads: SignalType[];
+  /** Shown everything from the last seven days, up to a limit, instead of the 8 newest. */
+  week?: true;
+  /** What the agent does. Fixed, because its approval rule is written for this job. */
+  role: string;
+  /** What it must not do, whatever the owner's guidance says. */
+  never: string;
+  /** Questions that help the owner write guidance. */
+  ask: string;
+  /** What there must be before this agent is worth adding. */
+  needs: string;
 }
 
-const agent = (gate: GateMode, hint: string, ...reads: SignalType[]): AgentProfile => ({ gate, hint, reads });
+const PROFILES: Record<string, AgentProfile> = {
+  'support-reply': {
+    gate: 'screened',
+    role: 'Draft a reply to the person who wrote. Answer what your notes and the message let you answer, and say plainly what you do not know. In the summary, name what caused the message in a few words.',
+    never: 'Promise a refund, a date, or anything your notes do not say.',
+    ask: 'What do people usually ask, and what is the right answer? How should replies sound? What must it never promise?',
+    needs: 'People who write to you',
+    hint: 'e.g. Customer says she was charged twice for the annual plan and wants a refund.',
+    reads: [],
+  },
+  'content-idea': {
+    gate: 'advisory',
+    role: 'Turn real questions into one or two ideas for something to publish: who it is for, what it answers, and the best form.',
+    never: 'Invent quotes or figures.',
+    ask: 'Who do you write for, and where do you publish?',
+    needs: 'Questions from customers',
+    hint: 'e.g. “How do I get my team to log customer notes?”',
+    reads: ['question.received'],
+  },
+  'content-draft': {
+    gate: 'always',
+    role: 'Write a post, guide, or help page that is ready for the owner to edit: plain words, short sentences, and concrete examples from the input and notes.',
+    never: 'Publish, or state facts that are not in the input or notes. Mark what the owner has to fill in.',
+    ask: 'How do you sound? Paste a paragraph you like. What do you never write about?',
+    needs: 'Topics, and your writing style in the notes',
+    hint: 'e.g. a post about answering support emails faster.',
+    reads: ['question.received'],
+  },
+  'sales-first-touch': {
+    gate: 'screened',
+    role: 'Draft a short message to a possible customer: a first message, or a follow-up to the conversation you are given. Say one way you can help and ask one easy question. In the summary, say who they are and what they seem to need.',
+    never: 'Offer a price, a discount, or terms that the notes do not give, or press someone who said no.',
+    ask: 'What do you offer, and on what terms? What must it never offer? How often do you follow up?',
+    needs: 'Leads or enquiries',
+    hint: 'Mention “offer” or “price” to see it ask for approval.',
+    reads: ['lead.added'],
+  },
+  'research-brief': {
+    gate: 'advisory',
+    role: 'Write one page for the owner from the events of the last week: what came up most, with counts, what looks broken, what needs a decision, and what to watch. Include any figures you are given.',
+    never: 'Count, compare, or report anything you were not shown.',
+    ask: 'What do you want to know every week? What are you already working on?',
+    needs: 'A week of messages or other events',
+    hint: 'Leave blank for the usual review, or paste figures to include.',
+    reads: ['ticket.created', 'question.received', 'lead.added', 'charge.created'],
+    week: true,
+  },
+  'finance-invoices': {
+    gate: 'always',
+    role: 'Draft the invoices and reminders you are asked for, with the customer, amount, and due date exactly as given.',
+    never: 'Work out an amount yourself or fill in one that is missing.',
+    ask: 'What are your payment terms, and how should a reminder sound?',
+    needs: 'What to invoice, which you paste',
+    hint: 'e.g. Invoice Orchard Health 400 euros, due 15 January.',
+    reads: [],
+  },
+  'finance-charges': {
+    gate: 'advisory',
+    role: 'Suggest a category for each charge or paid tool you are given. Point out possible duplicates, unusual amounts, and tools that look unused.',
+    never: 'Give tax advice, or call a tool unused without a reason in the input.',
+    ask: 'Which categories do you use? Which tools must stay?',
+    needs: 'Charges from your bank or card',
+    hint: 'Leave blank to sort the newest charges, or paste your list of paid tools.',
+    reads: ['charge.created'],
+  },
+};
 
-export const AGENT_PROFILES: Record<string, AgentProfile> = {
-  'support-reply': agent(
-    'screened',
-    'e.g. Customer says she was charged twice for the annual plan and wants a refund.',
-  ),
-  'support-tag': agent('advisory', 'e.g. Ticket: “Notion export spins forever after 50 notes.”'),
-  'support-docs': agent(
-    'advisory',
-    'Leave blank to scan the last 14 days, or name a repeated question.',
-    'ticket.created',
-    'question.received',
-  ),
-  'support-weekly': agent('advisory', 'Leave blank for the standard weekly failure report.', 'ticket.created'),
-  'content-idea': agent('advisory', 'e.g. “How do I get my team to log customer notes?”', 'question.received'),
-  'content-draft': agent('always', 'e.g. a post about answering support emails faster.', 'question.received'),
-  'content-image': agent('always', 'e.g. visual for “Answer first. Polish later.”'),
-  'content-clips': agent('always', 'e.g. a long video about building in public.'),
-  'sales-list': agent('advisory', 'Leave blank for this week’s ideal-customer list.', 'lead.added'),
-  'sales-research': agent('advisory', 'e.g. Helio Support — support team doubled this quarter.'),
-  'sales-first-touch': agent('screened', 'Mention “offer” or “price” to see it ask for approval.', 'lead.added'),
-  'sales-followup': agent('screened', 'Leave blank to follow up every unanswered thread.', 'lead.added'),
-  'research-pricing': agent('advisory', 'Leave blank to check competitor prices.'),
-  'research-reviews': agent('advisory', 'Leave blank to read new reviews in the category.'),
-  'research-voice': agent(
-    'advisory',
-    'Leave blank to group this week’s customer questions.',
-    'ticket.created',
-    'question.received',
-  ),
-  'research-brief': agent(
-    'advisory',
-    'Leave blank for the standard Monday brief.',
-    'ticket.created',
-    'question.received',
-    'lead.added',
-    'charge.created',
-  ),
-  'finance-invoices': agent('always', 'Leave blank to prepare this week’s invoice batch.'),
-  'finance-charges': agent('advisory', 'Leave blank to sort the newest card charges.', 'charge.created'),
-  'finance-tools': agent('advisory', 'Leave blank to audit paid tools against usage.', 'charge.created'),
-  'finance-weekly': agent('advisory', 'Leave blank for the weekly finance snapshot.', 'charge.created'),
+/** Agents without a profile were removed from the product. They stay in the database for their past work only. */
+export const AGENT_PROFILES: Record<string, AgentProfile | undefined> = PROFILES;
+
+/** The agents whose job starts with each type of event. The first is the one that answers. */
+export const STARTED_BY: Record<SignalType, string[]> = {
+  'ticket.created': ['support-reply'],
+  'question.received': ['content-idea'],
+  'lead.added': ['sales-first-touch'],
+  'charge.created': ['finance-charges'],
 };
