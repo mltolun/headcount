@@ -13,7 +13,7 @@
 
 ## Dependencies
 
-Dependabot opens update pull requests. Merge them when CI passes. TypeScript stays on 6 until typescript-eslint supports 7, so `.github/dependabot.yml` skips new major versions of it. Remove that rule when support arrives.
+Dependabot opens update pull requests. Merge them when CI passes. TypeScript stays on 6 until typescript-eslint supports 7, so `.github/dependabot.yml` skips new major versions of it. Remove that rule when support arrives. It also skips new major versions of `@types/node`, which should match the oldest supported Node.js.
 
 ## Releasing
 
