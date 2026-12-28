@@ -10,13 +10,11 @@ import type { SimulationResult } from './types';
 
 export type { DraftArtifact, SimulationResult } from './types';
 
-async function loadSignals(env: { DB: D1Database }, tenantId: string): Promise<SignalRow[]> {
+async function loadSignals(env: { DB: D1Database }): Promise<SignalRow[]> {
   try {
     const { results } = await env.DB.prepare(
-      'SELECT id, type, subject, title, body, payload, created_at FROM signals WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 60',
-    )
-      .bind(tenantId)
-      .all<SignalRow>();
+      'SELECT id, type, subject, title, body, payload, created_at FROM signals ORDER BY created_at DESC LIMIT 60',
+    ).all<SignalRow>();
     return results || [];
   } catch {
     return [];
@@ -56,10 +54,9 @@ export async function simulateAgent(params: {
   dept: Department;
   run: Pick<Run, 'id' | 'input' | 'trigger' | 'trigger_ref'>;
   customInput?: string;
-  tenantId: string;
 }): Promise<SimulationResult> {
   const { env, agent, dept, run } = params;
-  const signals = await loadSignals(env, params.tenantId);
+  const signals = await loadSignals(env);
   const input = params.customInput?.trim() ? params.customInput.trim() : run.input || '';
   const seed = hashString(run.id);
   const ctx: Ctx = {

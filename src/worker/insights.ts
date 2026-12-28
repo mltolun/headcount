@@ -7,7 +7,7 @@ import type { Env } from './types';
  * Totals per department and day for runs created since the cutoff. Approvals and evaluations are
  * unique per run, so the joins never multiply rows.
  */
-export async function loadBuckets(env: Env, cutoffIso: string, tenantId: string): Promise<MetricBucket[]> {
+export async function loadBuckets(env: Env, cutoffIso: string): Promise<MetricBucket[]> {
   const { results } = await env.DB.prepare(
     `SELECT r.department_id, substr(r.created_at, 1, 10) AS date,
        COUNT(*) AS runs,
@@ -30,25 +30,22 @@ export async function loadBuckets(env: Env, cutoffIso: string, tenantId: string)
        SUM(r.cost_usd) AS cost_usd,
        SUM(r.tokens_in + r.tokens_out) AS tokens
      FROM runs r
-     LEFT JOIN approvals ap ON ap.tenant_id = r.tenant_id AND ap.run_id = r.id
-     LEFT JOIN evaluations e ON e.tenant_id = r.tenant_id AND e.run_id = r.id
-     WHERE r.tenant_id = ? AND r.created_at >= ?
+     LEFT JOIN approvals ap ON ap.run_id = r.id
+     LEFT JOIN evaluations e ON e.run_id = r.id
+     WHERE r.created_at >= ?
      GROUP BY r.department_id, date`,
   )
-    .bind(tenantId, cutoffIso)
+    .bind(cutoffIso)
     .all<MetricBucket>();
   return results;
 }
 
 /** Enabled recurring agents with their next computed run, soonest first. */
-export async function listUpcoming(env: Env, limit = 8, tenantId: string): Promise<UpcomingRun[]> {
+export async function listUpcoming(env: Env, limit = 8): Promise<UpcomingRun[]> {
   const { results } = await env.DB.prepare(
-    `SELECT a.*, d.name AS department_name FROM agents a
-     JOIN departments d ON d.id = a.department_id AND d.tenant_id = a.tenant_id
-     WHERE a.tenant_id = ? AND a.enabled = 1 AND a.schedule_cron IS NOT NULL AND a.schedule_cron != ''`,
-  )
-    .bind(tenantId)
-    .all<AgentRow>();
+    `SELECT a.*, d.name AS department_name FROM agents a JOIN departments d ON d.id = a.department_id
+     WHERE a.enabled = 1 AND a.schedule_cron IS NOT NULL AND a.schedule_cron != ''`,
+  ).all<AgentRow>();
   const items: UpcomingRun[] = [];
   for (const row of results || []) {
     const agent = mapAgent(row);

@@ -22,7 +22,6 @@ import {
 import { MAX_TOKENS, callLlm } from './llm';
 import { getAgent, getApproval, getDepartment, getEvaluation, getRun, type AgentRow } from './repo';
 import { evaluateGateway, isBlockedDecision, SecurityBlockedError } from './security/gateway';
-import { newCorrelationId, recordSecurityEvent } from './security/audit';
 import { redactSecrets } from './security/redact';
 import { simulateAgent } from './simulation';
 import type { Env } from './types';
@@ -39,39 +38,32 @@ export interface CreateRunInput {
 export async function createRun(
   env: Env,
   params: CreateRunInput,
-  tenantId: string,
 ): Promise<{ id: string; agent_id: string; department_id: string; status: 'queued' }> {
-  const agent = await getAgent(env, params.agentId, tenantId);
+  const agent = await getAgent(env, params.agentId);
   if (!agent) throw new ApiError(404, 'Agent not found.');
   if (!agent.enabled) throw new ApiError(409, `${agent.name} is paused. Enable it before running.`);
   const id = params.runId || newId('run');
   let input: string | null = null;
-  let security: {
-    classification: string;
-    decision: string;
-    riskScore: number;
-    correlationId: string;
-  } | null = null;
+  let security: { classification: string; decision: string; riskScore: number; correlationId: string } | null = null;
   if (params.input?.trim()) {
+    const content = params.input.trim().slice(0, 8000);
     const checked = await evaluateGateway(env, {
-      tenantId,
       source: 'manual',
       kind: 'run_input',
       stage: 'ingest',
       trust: 'untrusted',
-      content: params.input.trim().slice(0, 8000),
+      content,
     });
     if (isBlockedDecision(checked.decision)) throw new SecurityBlockedError(checked);
-    input = redactSecrets(params.input.trim().slice(0, 8000));
+    input = redactSecrets(content);
     security = checked;
   }
   await env.DB.prepare(
-    `INSERT INTO runs (tenant_id, id, agent_id, department_id, trigger, status, input, scheduled_for, trigger_ref,
-       created_at, correlation_id, security_classification, security_decision, security_risk_score)
-     VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO runs (id, agent_id, department_id, trigger, status, input, scheduled_for, trigger_ref, created_at,
+       correlation_id, security_classification, security_decision, security_risk_score)
+     VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
-      tenantId,
       id,
       agent.id,
       agent.department_id,
@@ -93,17 +85,17 @@ export async function createRun(
  * Hand runs to Cloudflare Queues when the binding exists, otherwise run them now, so the caller waits.
  * Both paths are idempotent.
  */
-export async function dispatchRuns(env: Env, runIds: string[], tenantId: string): Promise<void> {
+export async function dispatchRuns(env: Env, runIds: string[]): Promise<void> {
   if (!runIds.length) return;
   if (env.RUN_QUEUE) {
     try {
-      for (const runId of runIds) await env.RUN_QUEUE.send({ type: 'run', runId, tenantId });
+      for (const runId of runIds) await env.RUN_QUEUE.send({ type: 'run', runId });
       return;
     } catch (err) {
       console.error('queue send failed; executing inline', err);
     }
   }
-  await Promise.allSettled(runIds.map((id) => executeRun(env, id, tenantId)));
+  await Promise.allSettled(runIds.map((id) => executeRun(env, id)));
 }
 
 /** One first try plus three retries, matching max_retries in wrangler.jsonc. */
@@ -112,98 +104,62 @@ export const MAX_ATTEMPTS = 4;
 const STALE_AFTER_MS = 10 * 60 * 1000;
 const RECOVERY_BATCH = 50;
 
-async function markFailed(
-  env: Env,
-  runId: string,
-  attempt: number,
-  startedAt: number,
-  message: string,
-  tenantId: string,
-): Promise<void> {
+async function markFailed(env: Env, runId: string, attempt: number, startedAt: number, message: string): Promise<void> {
   const updated = await env.DB.prepare(
-    `UPDATE runs SET status = 'failed', summary = ?, error = ?, finished_at = ?, latency_ms = ?
-     WHERE tenant_id = ? AND id = ? AND status = 'running' AND attempts = ?`,
+    `UPDATE runs SET status = 'failed', summary = ?, error = ?, finished_at = ?, latency_ms = ? WHERE id = ? AND status = 'running' AND attempts = ?`,
   )
     .bind(
       'Run failed before finishing. See the error for details.',
       message.slice(0, 600),
       nowIso(),
       Date.now() - startedAt,
-      tenantId,
       runId,
       attempt,
     )
     .run();
-  if (updated.meta.changes) await audit(env, 'system', 'run.failed', 'run', runId, message.slice(0, 300), tenantId);
+  if (updated.meta.changes) await audit(env, 'system', 'run.failed', 'run', runId, message.slice(0, 300));
 }
 
 /**
  * Execute a queued run end-to-end. Safe to call twice; only queued runs are processed.
  * Throws after returning the run to the queue when a retry may help.
  */
-export async function executeRun(env: Env, runId: string, tenantId: string): Promise<void> {
-  const run = await getRun(env, runId, tenantId);
+export async function executeRun(env: Env, runId: string): Promise<void> {
+  const run = await getRun(env, runId);
   if (!run || run.status !== 'queued') return;
 
   const startedAt = Date.now();
   const claim = await env.DB.prepare(
-    "UPDATE runs SET status = 'running', started_at = ?, attempts = attempts + 1 WHERE tenant_id = ? AND id = ? AND status = 'queued' RETURNING attempts",
+    "UPDATE runs SET status = 'running', started_at = ?, attempts = attempts + 1 WHERE id = ? AND status = 'queued' RETURNING attempts",
   )
-    .bind(nowIso(), tenantId, runId)
+    .bind(nowIso(), runId)
     .first<{ attempts: number }>();
   if (!claim) return;
   const attempt = claim.attempts;
 
   try {
-    await performRun(env, run, attempt, startedAt, tenantId);
+    await performRun(env, run, attempt, startedAt);
   } catch (err) {
     console.error('run execution failed', runId, `attempt ${attempt}`, safeError(err));
     if (err instanceof SecurityBlockedError) {
       await env.DB.prepare(
         `UPDATE runs SET security_classification = ?, security_decision = ?, security_risk_score = ?, correlation_id = ?
-         WHERE tenant_id = ? AND id = ?`,
+         WHERE id = ?`,
       )
-        .bind(err.classification, err.decision, err.riskScore, err.correlationId, tenantId, runId)
+        .bind(err.classification, err.decision, err.riskScore, err.correlationId, runId)
         .run();
     }
     if (err instanceof PermanentError || attempt >= MAX_ATTEMPTS) {
-      await markFailed(env, runId, attempt, startedAt, errorMessage(err), tenantId);
+      await markFailed(env, runId, attempt, startedAt, errorMessage(err));
       return;
     }
     const requeued = await env.DB.prepare(
-      "UPDATE runs SET status = 'queued', error = ?, dispatched_at = ? WHERE tenant_id = ? AND id = ? AND status = 'running' AND attempts = ?",
+      "UPDATE runs SET status = 'queued', error = ?, dispatched_at = ? WHERE id = ? AND status = 'running' AND attempts = ?",
     )
-      .bind(safeError(err), nowIso(), tenantId, runId, attempt)
+      .bind(safeError(err), nowIso(), runId, attempt)
       .run();
     if (requeued.meta.changes) throw err;
   }
-}
-
-/** Resolve a queued run's tenant from the database, never from the queue message alone. */
-export async function resolveRunTenant(env: Env, runId: string, claimedTenantId?: string): Promise<string | null> {
-  const row = await env.DB.prepare(
-    "SELECT r.tenant_id FROM runs r JOIN tenants t ON t.id = r.tenant_id AND t.status = 'active' WHERE r.id = ?",
-  )
-    .bind(runId)
-    .first<{ tenant_id: string }>();
-  if (!row) return null;
-  if (claimedTenantId !== undefined && claimedTenantId !== row.tenant_id) {
-    await recordSecurityEvent(env, {
-      tenantId: row.tenant_id,
-      correlationId: newCorrelationId('queue'),
-      eventType: 'tenant.mismatch',
-      stage: 'queue',
-      source: 'run_queue',
-      classification: 'BLOCKED',
-      decision: 'BLOCK',
-      riskScore: 1,
-      reasons: ['A queue message named a different tenant from the stored run'],
-      transformations: [],
-      metadata: { run_id: runId },
-    });
-    throw new Error('Queue tenant context does not match the stored run tenant.');
-  }
-  return row.tenant_id;
 }
 
 function monthStartIso(now = new Date()): string {
@@ -218,13 +174,12 @@ function dayStartIso(now = new Date()): string {
 export async function liveUsage(
   env: Env,
   now = new Date(),
-  tenantId: string,
 ): Promise<{ month_spend_usd: number; live_calls_today: number }> {
   const row = await env.DB.prepare(
     `SELECT COALESCE(SUM(cost_usd), 0) AS spend, COALESCE(SUM(CASE WHEN started_at >= ? THEN attempts END), 0) AS calls
-     FROM runs WHERE tenant_id = ? AND provider IN ('workers_ai', 'openai_compatible') AND created_at >= ?`,
+     FROM runs WHERE provider IN ('workers_ai', 'openai_compatible') AND created_at >= ?`,
   )
-    .bind(dayStartIso(now), tenantId, monthStartIso(now))
+    .bind(dayStartIso(now), monthStartIso(now))
     .first<{ spend: number; calls: number }>();
   return { month_spend_usd: Number(row?.spend ?? 0), live_calls_today: Number(row?.calls ?? 0) };
 }
@@ -236,21 +191,20 @@ const RESERVED_TOKENS_IN = 8_000;
  * Claim room for one paid call, or stop. The check and the claim are one statement, so runs that start together
  * cannot pass a limit together. Failed and cancelled attempts still count.
  */
-async function reserveLiveCall(env: Env, settings: Settings, runId: string, tenantId: string): Promise<void> {
+async function reserveLiveCall(env: Env, settings: Settings, runId: string): Promise<void> {
   const reserve = (RESERVED_TOKENS_IN * settings.price_in_usd + MAX_TOKENS * settings.price_out_usd) / 1_000_000;
   const now = new Date();
   const live = "provider IN ('workers_ai', 'openai_compatible')";
   const claimed = await env.DB.prepare(
-    `UPDATE runs SET provider = ?1, model = ?2 WHERE id = ?3 AND tenant_id = ?4
-       AND (SELECT COALESCE(SUM(attempts), 0) FROM runs WHERE tenant_id = ?4 AND ${live} AND started_at >= ?5 AND id != ?3) + attempts <= ?6
-       AND (SELECT COALESCE(SUM(cost_usd), 0) FROM runs WHERE tenant_id = ?4 AND ${live} AND created_at >= ?7)
-         + ?8 * (1 + (SELECT COUNT(*) FROM runs WHERE tenant_id = ?4 AND ${live} AND status = 'running' AND id != ?3)) <= ?9`,
+    `UPDATE runs SET provider = ?1, model = ?2 WHERE id = ?3
+       AND (SELECT COALESCE(SUM(attempts), 0) FROM runs WHERE ${live} AND started_at >= ?4 AND id != ?3) + attempts <= ?5
+       AND (SELECT COALESCE(SUM(cost_usd), 0) FROM runs WHERE ${live} AND created_at >= ?6)
+         + ?7 * (1 + (SELECT COUNT(*) FROM runs WHERE ${live} AND status = 'running' AND id != ?3)) <= ?8`,
   )
     .bind(
       settings.provider,
       settings.model,
       runId,
-      tenantId,
       dayStartIso(now),
       settings.daily_run_limit,
       monthStartIso(now),
@@ -259,7 +213,7 @@ async function reserveLiveCall(env: Env, settings: Settings, runId: string, tena
     )
     .run();
   if (claimed.meta.changes) return;
-  const usage = await liveUsage(env, now, tenantId);
+  const usage = await liveUsage(env, now);
   if (usage.live_calls_today >= settings.daily_run_limit) {
     throw new PermanentError(
       `The daily limit of ${settings.daily_run_limit} live runs is reached. Raise it in Settings or wait until midnight UTC.`,
@@ -270,11 +224,11 @@ async function reserveLiveCall(env: Env, settings: Settings, runId: string, tena
   );
 }
 
-async function performRun(env: Env, run: Run, attempt: number, startedAt: number, tenantId: string): Promise<void> {
-  const agent = await getAgent(env, run.agent_id, tenantId);
-  const dept = await getDepartment(env, run.department_id, tenantId);
+async function performRun(env: Env, run: Run, attempt: number, startedAt: number): Promise<void> {
+  const agent = await getAgent(env, run.agent_id);
+  const dept = await getDepartment(env, run.department_id);
   if (!agent || !dept) throw new PermanentError('Agent or department no longer exists.');
-  const settings = await getSettings(env, tenantId);
+  const settings = await getSettings(env);
   const live = settings.provider !== 'simulation';
 
   let result;
@@ -282,17 +236,17 @@ async function performRun(env: Env, run: Run, attempt: number, startedAt: number
   let readOutsideText = false;
   let warning = '';
   if (!live) {
-    result = await simulateAgent({ env, agent, dept, run, customInput: run.input || undefined, tenantId });
+    result = await simulateAgent({ env, agent, dept, run, customInput: run.input || undefined });
   } else {
     const { results: sigRows } = await env.DB.prepare(
-      'SELECT type, subject, title, body FROM signals WHERE tenant_id = ? AND type IN (SELECT value FROM json_each(?)) ORDER BY created_at DESC LIMIT 8',
+      'SELECT type, subject, title, body FROM signals WHERE type IN (SELECT value FROM json_each(?)) ORDER BY created_at DESC LIMIT 8',
     )
-      .bind(tenantId, JSON.stringify(AGENT_PROFILES[agent.id]?.reads ?? []))
+      .bind(JSON.stringify(AGENT_PROFILES[agent.id]?.reads ?? []))
       .all<{ type: string; subject: string | null; title: string; body: string }>();
     const lines = (sigRows || []).map(
       (s) => `- [${s.type}] ${s.subject ? `${s.subject}: ` : ''}${s.title}${s.body ? ` — ${s.body}` : ''}`,
     );
-    await reserveLiveCall(env, settings, run.id, tenantId);
+    await reserveLiveCall(env, settings, run.id);
     const llmResult = await callLlm({
       env,
       settings,
@@ -301,19 +255,17 @@ async function performRun(env: Env, run: Run, attempt: number, startedAt: number
       run,
       input: run.input || '',
       signalLines: lines,
-      tenantId,
       correlationId: run.security?.correlation_id ?? undefined,
       onUsage: async (usage) => {
         await env.DB.prepare(
-          'UPDATE runs SET tokens_in = tokens_in + ?, tokens_out = tokens_out + ?, cost_usd = cost_usd + ? WHERE tenant_id = ? AND id = ?',
+          'UPDATE runs SET tokens_in = tokens_in + ?, tokens_out = tokens_out + ?, cost_usd = cost_usd + ? WHERE id = ?',
         )
-          .bind(usage.tokens_in, usage.tokens_out, usage.cost_usd, tenantId, run.id)
+          .bind(usage.tokens_in, usage.tokens_out, usage.cost_usd, run.id)
           .run();
       },
     });
     result = llmResult;
-    ({ readOutsideText, warning } = llmResult);
-    if (llmResult.security) security = llmResult.security;
+    ({ readOutsideText, warning, security } = llmResult);
   }
 
   const finishedIso = nowIso();
@@ -368,12 +320,11 @@ async function performRun(env: Env, run: Run, attempt: number, startedAt: number
 
   // Every write is conditional on this attempt still owning the run, and the
   // batch is one transaction: a run can never be saved without its approval.
-  const owned = "EXISTS (SELECT 1 FROM runs WHERE tenant_id = ? AND id = ? AND status = 'running' AND attempts = ?)";
+  const owned = "EXISTS (SELECT 1 FROM runs WHERE id = ? AND status = 'running' AND attempts = ?)";
   const statements = (result.artifacts || []).map((a) =>
     env.DB.prepare(
-      `INSERT INTO artifacts (tenant_id, id, run_id, agent_id, department_id, kind, title, body, meta, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${owned}`,
+      `INSERT INTO artifacts (id, run_id, agent_id, department_id, kind, title, body, meta, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${owned}`,
     ).bind(
-      tenantId,
       newId('art'),
       run.id,
       agent.id,
@@ -383,7 +334,6 @@ async function performRun(env: Env, run: Run, attempt: number, startedAt: number
       a.body || '',
       JSON.stringify(a.meta || {}),
       finishedIso,
-      tenantId,
       run.id,
       attempt,
     ),
@@ -391,10 +341,9 @@ async function performRun(env: Env, run: Run, attempt: number, startedAt: number
   if (approval) {
     statements.push(
       env.DB.prepare(
-        `INSERT INTO approvals (tenant_id, id, run_id, department_id, agent_id, kind, title, description, action_type, amount_cents, currency, status, created_at)
-         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ? WHERE ${owned}`,
+        `INSERT INTO approvals (id, run_id, department_id, agent_id, kind, title, description, action_type, amount_cents, currency, status, created_at)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ? WHERE ${owned}`,
       ).bind(
-        tenantId,
         approval.id,
         run.id,
         dept.id,
@@ -406,18 +355,15 @@ async function performRun(env: Env, run: Run, attempt: number, startedAt: number
         approval.amount_cents,
         approval.currency,
         finishedIso,
-        tenantId,
         run.id,
         attempt,
       ),
     );
   }
   statements.push(
-    env.DB.prepare(`UPDATE agents SET last_run_at = ? WHERE tenant_id = ? AND id = ? AND ${owned}`).bind(
+    env.DB.prepare(`UPDATE agents SET last_run_at = ? WHERE id = ? AND ${owned}`).bind(
       finishedIso,
-      tenantId,
       agent.id,
-      tenantId,
       run.id,
       attempt,
     ),
@@ -428,7 +374,7 @@ async function performRun(env: Env, run: Run, attempt: number, startedAt: number
        security_decision = COALESCE(?, security_decision),
        security_risk_score = COALESCE(?, security_risk_score),
        correlation_id = COALESCE(?, correlation_id)
-       WHERE tenant_id = ? AND id = ? AND status = 'running' AND attempts = ?`,
+       WHERE id = ? AND status = 'running' AND attempts = ?`,
     ).bind(
       approval ? 'waiting_approval' : 'completed',
       result.summary.slice(0, 600),
@@ -445,7 +391,6 @@ async function performRun(env: Env, run: Run, attempt: number, startedAt: number
       security?.decision ?? null,
       security?.risk_score ?? null,
       security?.correlation_id ?? null,
-      tenantId,
       run.id,
       attempt,
     ),
@@ -462,7 +407,6 @@ async function performRun(env: Env, run: Run, attempt: number, startedAt: number
       'approval',
       approval.id,
       `${agent.name}: ${approval.title}`,
-      tenantId,
     );
   } else {
     await audit(
@@ -472,50 +416,47 @@ async function performRun(env: Env, run: Run, attempt: number, startedAt: number
       'run',
       run.id,
       `${dept.name} / ${agent.name}: ${result.summary}`.slice(0, 320),
-      tenantId,
     );
   }
 }
 
 /** Stop a run that has not finished. A late result from an in-flight attempt is discarded. */
-export async function cancelRun(env: Env, runId: string, tenantId: string): Promise<void> {
+export async function cancelRun(env: Env, runId: string): Promise<void> {
   const updated = await env.DB.prepare(
-    "UPDATE runs SET status = 'failed', summary = 'Cancelled before finishing.', error = NULL, cancelled_at = ?1, finished_at = ?1 WHERE tenant_id = ?3 AND id = ?2 AND status IN ('queued', 'running')",
+    "UPDATE runs SET status = 'failed', summary = 'Cancelled before finishing.', error = NULL, cancelled_at = ?1, finished_at = ?1 WHERE id = ?2 AND status IN ('queued', 'running')",
   )
-    .bind(nowIso(), runId, tenantId)
+    .bind(nowIso(), runId)
     .run();
   if (!updated.meta.changes) {
-    const exists = await env.DB.prepare('SELECT 1 FROM runs WHERE tenant_id = ? AND id = ?')
-      .bind(tenantId, runId)
-      .first();
+    const exists = await env.DB.prepare('SELECT 1 FROM runs WHERE id = ?').bind(runId).first();
     throw exists
       ? new ApiError(409, 'Only queued or running runs can be cancelled.')
       : new ApiError(404, 'Run not found.');
   }
-  await audit(env, 'owner', 'run.cancelled', 'run', runId, 'Cancelled before finishing', tenantId);
+  await audit(env, 'owner', 'run.cancelled', 'run', runId, 'Cancelled before finishing');
 }
 
 /** Re-dispatch runs whose queue message or execution was lost; fail those out of attempts. */
-export async function recoverStaleRuns(env: Env, now: Date = new Date(), tenantId: string): Promise<string[]> {
+export async function recoverStaleRuns(env: Env, now: Date = new Date()): Promise<string[]> {
   const cutoff = new Date(now.getTime() - STALE_AFTER_MS).toISOString();
   const { results: exhausted } = await env.DB.prepare(
     `UPDATE runs SET status = 'failed', summary = 'Run failed before finishing. See the error for details.',
        error = 'The run was interrupted repeatedly and has no attempts left.', finished_at = ?
-     WHERE tenant_id = ? AND status = 'running' AND started_at < ? AND attempts >= ? RETURNING id`,
+     WHERE status = 'running' AND started_at < ? AND attempts >= ? RETURNING id`,
   )
-    .bind(now.toISOString(), tenantId, cutoff, MAX_ATTEMPTS)
+    .bind(now.toISOString(), cutoff, MAX_ATTEMPTS)
     .all<{ id: string }>();
   for (const { id } of exhausted)
-    await audit(env, 'system', 'run.failed', 'run', id, 'Interrupted repeatedly; no attempts left', tenantId);
+    await audit(env, 'system', 'run.failed', 'run', id, 'Interrupted repeatedly; no attempts left');
 
   const { results } = await env.DB.prepare(
-    `UPDATE runs SET status = 'queued', dispatched_at = ? WHERE tenant_id = ? AND id IN (
+    `UPDATE runs SET status = 'queued', dispatched_at = ? WHERE id IN (
        SELECT id FROM runs
-       WHERE tenant_id = ? AND ((status = 'running' AND started_at < ?) OR (status = 'queued' AND COALESCE(dispatched_at, created_at) < ?))
+       WHERE (status = 'running' AND started_at < ?) OR (status = 'queued' AND COALESCE(dispatched_at, created_at) < ?)
        ORDER BY created_at LIMIT ?
      ) RETURNING id`,
   )
-    .bind(now.toISOString(), tenantId, tenantId, cutoff, cutoff, RECOVERY_BATCH)
+    .bind(now.toISOString(), cutoff, cutoff, RECOVERY_BATCH)
     .all<{ id: string }>();
   const ids = results.map((r) => r.id);
   if (ids.length) {
@@ -526,9 +467,8 @@ export async function recoverStaleRuns(env: Env, now: Date = new Date(), tenantI
       'workspace',
       null,
       `Re-dispatched ${ids.length} stalled run${ids.length === 1 ? '' : 's'}`,
-      tenantId,
     );
-    await dispatchRuns(env, ids, tenantId);
+    await dispatchRuns(env, ids);
   }
   return ids;
 }
@@ -538,10 +478,9 @@ export async function decideApproval(
   env: Env,
   approvalId: string,
   decision: 'approved' | 'rejected',
-  note: string | null | undefined,
-  tenantId: string,
+  note?: string | null,
 ): Promise<{ approvalId: string; runId: string; status: string; delivery: DeliveryStatus | null }> {
-  const approval = await getApproval(env, approvalId, tenantId);
+  const approval = await getApproval(env, approvalId);
   if (!approval) throw new ApiError(404, 'Approval not found.');
   if (approval.status !== 'pending') throw new ApiError(409, 'This request has already been decided.');
 
@@ -550,34 +489,23 @@ export async function decideApproval(
   const runStatus = decision === 'approved' ? 'completed' : 'rejected';
   const verdict: Verdict = decision === 'approved' ? 'good' : 'needs_work';
   const delivery: DeliveryStatus | null =
-    decision === 'approved' && approval.kind === 'gate' && deliveryConfigured(env, tenantId) ? 'pending' : null;
-  const undecided = "EXISTS (SELECT 1 FROM approvals WHERE tenant_id = ? AND id = ? AND status = 'pending')";
+    decision === 'approved' && approval.kind === 'gate' && deliveryConfigured(env) ? 'pending' : null;
+  const undecided = "EXISTS (SELECT 1 FROM approvals WHERE id = ? AND status = 'pending')";
 
   // A decision is a lightweight evaluation. It never overwrites an owner's fuller evaluation.
   // The approval itself is updated last because the other writes depend on it still being pending.
   const saved = await env.DB.batch([
     env.DB.prepare(
-      `UPDATE runs SET status = ?, finished_at = ?, verdict = COALESCE(verdict, ?) WHERE tenant_id = ? AND id = ? AND ${undecided}`,
-    ).bind(runStatus, now, verdict, tenantId, approval.run_id, tenantId, approvalId),
+      `UPDATE runs SET status = ?, finished_at = ?, verdict = COALESCE(verdict, ?) WHERE id = ? AND ${undecided}`,
+    ).bind(runStatus, now, verdict, approval.run_id, approvalId),
     env.DB.prepare(
-      `INSERT INTO evaluations (tenant_id, id, run_id, department_id, score, verdict, note, source, created_by, created_at, updated_at)
-       SELECT ?, ?, ?, ?, NULL, ?, ?, 'decision', 'owner', ?, ? WHERE ${undecided}
-       ON CONFLICT(tenant_id, run_id) DO NOTHING`,
-    ).bind(
-      tenantId,
-      newId('eval'),
-      approval.run_id,
-      approval.department_id,
-      verdict,
-      cleanNote,
-      now,
-      now,
-      tenantId,
-      approvalId,
-    ),
+      `INSERT INTO evaluations (id, run_id, department_id, score, verdict, note, source, created_by, created_at, updated_at)
+       SELECT ?, ?, ?, NULL, ?, ?, 'decision', 'owner', ?, ? WHERE ${undecided}
+       ON CONFLICT(run_id) DO NOTHING`,
+    ).bind(newId('eval'), approval.run_id, approval.department_id, verdict, cleanNote, now, now, approvalId),
     env.DB.prepare(
-      "UPDATE approvals SET status = ?, decision_note = ?, decided_by = 'owner', decided_at = ?, delivery_status = ?, delivery_next_at = ? WHERE tenant_id = ? AND id = ? AND status = 'pending'",
-    ).bind(decision, cleanNote, now, delivery, delivery && now, tenantId, approvalId),
+      "UPDATE approvals SET status = ?, decision_note = ?, decided_by = 'owner', decided_at = ?, delivery_status = ?, delivery_next_at = ? WHERE id = ? AND status = 'pending'",
+    ).bind(decision, cleanNote, now, delivery, delivery && now, approvalId),
   ]);
   if (!saved[2]!.meta.changes) throw new ApiError(409, 'This request has already been decided.');
 
@@ -588,11 +516,10 @@ export async function decideApproval(
     'approval',
     approvalId,
     `${approval.title}${cleanNote ? ` — ${cleanNote}` : ''}`.slice(0, 420),
-    tenantId,
   );
   // The decision is already saved; a failed delivery is retried by the scheduler.
   if (delivery)
-    await deliverAction(env, approvalId, Date.now(), tenantId).catch((err) =>
+    await deliverAction(env, approvalId).catch((err) =>
       console.error('action delivery failed', approvalId, safeError(err)),
     );
   return { approvalId, runId: approval.run_id, status: runStatus, delivery };
@@ -603,10 +530,9 @@ export async function evaluateRun(
   env: Env,
   runId: string,
   input: { score: number; verdict: Verdict; note?: string | null },
-  tenantId: string,
 ): Promise<Evaluation | null> {
-  const row = await env.DB.prepare('SELECT id, department_id, status FROM runs WHERE tenant_id = ? AND id = ?')
-    .bind(tenantId, runId)
+  const row = await env.DB.prepare('SELECT id, department_id, status FROM runs WHERE id = ?')
+    .bind(runId)
     .first<{ id: string; department_id: string; status: string }>();
   if (!row) throw new ApiError(404, 'Run not found.');
   if (row.status === 'queued' || row.status === 'running')
@@ -618,23 +544,18 @@ export async function evaluateRun(
     throw new ApiError(400, 'Verdict must be good, needs_work, or bad.');
   const note = input.note?.trim() ? input.note.trim().slice(0, 1000) : null;
   const now = nowIso();
-  const existing = await env.DB.prepare('SELECT id FROM evaluations WHERE tenant_id = ? AND run_id = ?')
-    .bind(tenantId, runId)
+  const existing = await env.DB.prepare('SELECT id FROM evaluations WHERE run_id = ?')
+    .bind(runId)
     .first<{ id: string }>();
   const id = existing?.id || newId('eval');
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO evaluations (tenant_id, id, run_id, department_id, score, verdict, note, source, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'owner', 'owner', ?, ?)
-       ON CONFLICT(tenant_id, run_id) DO UPDATE SET score = excluded.score, verdict = excluded.verdict, note = excluded.note,
+      `INSERT INTO evaluations (id, run_id, department_id, score, verdict, note, source, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'owner', 'owner', ?, ?)
+       ON CONFLICT(run_id) DO UPDATE SET score = excluded.score, verdict = excluded.verdict, note = excluded.note,
          source = 'owner', created_by = 'owner', updated_at = excluded.updated_at`,
-    ).bind(tenantId, id, runId, row.department_id, score, input.verdict, note, now, now),
-    env.DB.prepare('UPDATE runs SET evaluation_score = ?, verdict = ? WHERE tenant_id = ? AND id = ?').bind(
-      score,
-      input.verdict,
-      tenantId,
-      runId,
-    ),
+    ).bind(id, runId, row.department_id, score, input.verdict, note, now, now),
+    env.DB.prepare('UPDATE runs SET evaluation_score = ?, verdict = ? WHERE id = ?').bind(score, input.verdict, runId),
   ]);
   await audit(
     env,
@@ -643,44 +564,40 @@ export async function evaluateRun(
     'run',
     runId,
     `${score}/5 — ${input.verdict}${note ? `: ${note}` : ''}`.slice(0, 360),
-    tenantId,
   );
-  return getEvaluation(env, runId, tenantId);
+  return getEvaluation(env, runId);
 }
 
 const PURGE_BATCH = 200;
 const SECURITY_RETENTION_DAYS = 90;
 
 /** Delete finished work older than the retention setting, a batch per tick. Open runs and undelivered actions are kept. */
-export async function purgeOldData(env: Env, retentionDays: number, now: Date, tenantId: string): Promise<void> {
-  await env.DB.prepare('DELETE FROM login_attempts WHERE tenant_id = ? AND reset_at <= ?')
-    .bind(tenantId, now.toISOString())
-    .run();
+export async function purgeOldData(env: Env, retentionDays: number, now: Date): Promise<void> {
+  await env.DB.prepare('DELETE FROM login_attempts WHERE reset_at <= ?').bind(now.toISOString()).run();
   // Security records hold redacted copies of refused content, so they expire even when everything else is kept.
   const securityCutoff = new Date(now.getTime() - (retentionDays || SECURITY_RETENTION_DAYS) * 86400_000).toISOString();
   await env.DB.batch(
     ['security_events', 'security_quarantine'].map((table) =>
       env.DB.prepare(
-        `DELETE FROM ${table} WHERE tenant_id = ? AND id IN (
-           SELECT id FROM ${table} WHERE tenant_id = ? AND created_at < ? ORDER BY created_at LIMIT ?)`,
-      ).bind(tenantId, tenantId, securityCutoff, PURGE_BATCH),
+        `DELETE FROM ${table} WHERE id IN (SELECT id FROM ${table} WHERE created_at < ? ORDER BY created_at LIMIT ?)`,
+      ).bind(securityCutoff, PURGE_BATCH),
     ),
   );
   if (retentionDays <= 0) return;
   const cutoff = new Date(now.getTime() - retentionDays * 86400_000).toISOString();
   await env.DB.batch([
     env.DB.prepare(
-      `DELETE FROM runs WHERE tenant_id = ? AND id IN (
-         SELECT id FROM runs WHERE tenant_id = ? AND created_at < ? AND status IN ('completed', 'rejected', 'failed')
-           AND NOT EXISTS (SELECT 1 FROM approvals WHERE tenant_id = runs.tenant_id AND run_id = runs.id AND delivery_status IN ('pending', 'failed'))
+      `DELETE FROM runs WHERE id IN (
+         SELECT id FROM runs WHERE created_at < ? AND status IN ('completed', 'rejected', 'failed')
+           AND NOT EXISTS (SELECT 1 FROM approvals WHERE run_id = runs.id AND delivery_status IN ('pending', 'failed'))
          ORDER BY created_at LIMIT ?)`,
-    ).bind(tenantId, tenantId, cutoff, PURGE_BATCH),
+    ).bind(cutoff, PURGE_BATCH),
     env.DB.prepare(
-      'DELETE FROM signals WHERE tenant_id = ? AND id IN (SELECT id FROM signals WHERE tenant_id = ? AND created_at < ? ORDER BY created_at LIMIT ?)',
-    ).bind(tenantId, tenantId, cutoff, PURGE_BATCH),
+      'DELETE FROM signals WHERE id IN (SELECT id FROM signals WHERE created_at < ? ORDER BY created_at LIMIT ?)',
+    ).bind(cutoff, PURGE_BATCH),
     env.DB.prepare(
-      'DELETE FROM audit_log WHERE tenant_id = ? AND id IN (SELECT id FROM audit_log WHERE tenant_id = ? AND created_at < ? ORDER BY created_at LIMIT ?)',
-    ).bind(tenantId, tenantId, cutoff, PURGE_BATCH),
+      'DELETE FROM audit_log WHERE id IN (SELECT id FROM audit_log WHERE created_at < ? ORDER BY created_at LIMIT ?)',
+    ).bind(cutoff, PURGE_BATCH),
   ]);
 }
 
@@ -698,20 +615,20 @@ export interface SchedulerResult {
  * enqueue every schedule that is due (at most once per agent per tick; missed windows coalesce).
  * One agent's failure never blocks the others, and its window is retried on the next tick.
  */
-export async function runScheduler(env: Env, now: Date = new Date(), tenantId: string): Promise<SchedulerResult> {
+export async function runScheduler(env: Env, now: Date = new Date()): Promise<SchedulerResult> {
   const result: SchedulerResult = { initialized: 0, due: 0, recovered: 0, errors: 0, runIds: [] };
   try {
-    result.recovered = (await recoverStaleRuns(env, now, tenantId)).length;
+    result.recovered = (await recoverStaleRuns(env, now)).length;
   } catch (err) {
     console.error('stale run recovery failed', safeError(err));
     result.errors++;
   }
 
-  const settings = await getSettings(env, tenantId);
+  const settings = await getSettings(env);
   for (const upkeep of [
-    () => deliverDueActions(env, now, tenantId),
-    () => sendAlerts(env, now, tenantId),
-    () => purgeOldData(env, settings.retention_days, now, tenantId),
+    () => deliverDueActions(env, now),
+    () => sendAlerts(env, now),
+    () => purgeOldData(env, settings.retention_days, now),
   ]) {
     try {
       await upkeep();
@@ -723,10 +640,8 @@ export async function runScheduler(env: Env, now: Date = new Date(), tenantId: s
   if (!settings.schedule_enabled) return { ...result, skipped: true };
 
   const { results } = await env.DB.prepare(
-    "SELECT * FROM agents WHERE tenant_id = ? AND enabled = 1 AND schedule_cron IS NOT NULL AND schedule_cron != '' ORDER BY department_id, sort_order",
-  )
-    .bind(tenantId)
-    .all<AgentRow>();
+    "SELECT * FROM agents WHERE enabled = 1 AND schedule_cron IS NOT NULL AND schedule_cron != '' ORDER BY department_id, sort_order",
+  ).all<AgentRow>();
 
   for (const row of results) {
     const id = row.id;
@@ -736,8 +651,8 @@ export async function runScheduler(env: Env, now: Date = new Date(), tenantId: s
       const upcoming = nextCronRun(String(row.schedule_cron), String(row.schedule_tz || 'UTC'), now);
       if (!next) {
         if (!upcoming) continue;
-        await env.DB.prepare('UPDATE agents SET next_run_at = ? WHERE tenant_id = ? AND id = ? AND next_run_at IS NULL')
-          .bind(upcoming, tenantId, id)
+        await env.DB.prepare('UPDATE agents SET next_run_at = ? WHERE id = ? AND next_run_at IS NULL')
+          .bind(upcoming, id)
           .run();
         result.initialized++;
         continue;
@@ -747,21 +662,16 @@ export async function runScheduler(env: Env, now: Date = new Date(), tenantId: s
       const runId = newId('run');
       const saved = await env.DB.batch([
         env.DB.prepare(
-          `INSERT INTO runs (tenant_id, id, agent_id, department_id, trigger, status, scheduled_for, trigger_ref, created_at)
-           SELECT ?, ?, id, department_id, 'schedule', 'queued', ?, ?, ? FROM agents WHERE tenant_id = ? AND id = ? AND enabled = 1 AND next_run_at = ?`,
-        ).bind(tenantId, runId, next, `schedule:${id}:${next}`, nowIso(), tenantId, id, next),
-        env.DB.prepare('UPDATE agents SET next_run_at = ? WHERE tenant_id = ? AND id = ? AND next_run_at = ?').bind(
-          upcoming,
-          tenantId,
-          id,
-          next,
-        ),
+          `INSERT INTO runs (id, agent_id, department_id, trigger, status, scheduled_for, trigger_ref, created_at)
+           SELECT ?, id, department_id, 'schedule', 'queued', ?, ?, ? FROM agents WHERE id = ? AND enabled = 1 AND next_run_at = ?`,
+        ).bind(runId, next, `schedule:${id}:${next}`, nowIso(), id, next),
+        env.DB.prepare('UPDATE agents SET next_run_at = ? WHERE id = ? AND next_run_at = ?').bind(upcoming, id, next),
       ]);
       if (!saved[0]!.meta.changes) continue;
       result.runIds.push(runId);
       result.due++;
-      await audit(env, 'scheduler', 'schedule.enqueued', 'agent', id, `Scheduled window ${next}`, tenantId);
-      await dispatchRuns(env, [runId], tenantId);
+      await audit(env, 'scheduler', 'schedule.enqueued', 'agent', id, `Scheduled window ${next}`);
+      await dispatchRuns(env, [runId]);
     } catch (err) {
       console.error('schedule failed', id, safeError(err));
       result.errors++;
@@ -776,29 +686,8 @@ export async function runScheduler(env: Env, now: Date = new Date(), tenantId: s
       'workspace',
       null,
       `Set next run for ${result.initialized} agent${result.initialized === 1 ? '' : 's'}`,
-      tenantId,
     );
   return result;
-}
-
-/** Cron fan-out: each active tenant runs with its own trusted tenant context. */
-export async function runSchedulerAllTenants(env: Env, now: Date = new Date()): Promise<SchedulerResult> {
-  const { results } = await env.DB.prepare("SELECT id FROM tenants WHERE status = 'active'").all<{ id: string }>();
-  const total: SchedulerResult = { initialized: 0, due: 0, recovered: 0, errors: 0, runIds: [] };
-  for (const tenant of results) {
-    try {
-      const result = await runScheduler(env, now, tenant.id);
-      total.initialized += result.initialized;
-      total.due += result.due;
-      total.recovered += result.recovered;
-      total.errors += result.errors;
-      total.runIds.push(...result.runIds);
-    } catch (err) {
-      console.error('tenant scheduler failed', tenant.id, safeError(err));
-      total.errors++;
-    }
-  }
-  return total;
 }
 
 export interface SignalInput {
@@ -825,19 +714,19 @@ export interface SignalResult {
   duplicate: boolean;
 }
 
-async function findSignal(env: Env, idempotencyKey: string, tenantId: string): Promise<SignalResult | null> {
-  const row = await env.DB.prepare('SELECT id FROM signals WHERE tenant_id = ? AND idempotency_key = ?')
-    .bind(tenantId, idempotencyKey)
+async function findSignal(env: Env, idempotencyKey: string): Promise<SignalResult | null> {
+  const row = await env.DB.prepare('SELECT id FROM signals WHERE idempotency_key = ?')
+    .bind(idempotencyKey)
     .first<{ id: string }>();
   if (!row) return null;
-  const { results } = await env.DB.prepare('SELECT id FROM runs WHERE tenant_id = ? AND trigger_ref = ?')
-    .bind(tenantId, `signal:${row.id}`)
+  const { results } = await env.DB.prepare('SELECT id FROM runs WHERE trigger_ref = ?')
+    .bind(`signal:${row.id}`)
     .all<{ id: string }>();
   return { signalId: row.id, runIds: results.map((r) => r.id), duplicate: true };
 }
 
 /** Record an inbound signal (ticket, question, lead, charge) and trigger matching agents. */
-export async function ingestSignal(env: Env, input: SignalInput, tenantId: string): Promise<SignalResult> {
+export async function ingestSignal(env: Env, input: SignalInput): Promise<SignalResult> {
   const type = input.type.trim();
   if (!SIGNAL_TYPES.includes(type as SignalType))
     throw new ApiError(400, `Unsupported signal type. Use one of: ${SIGNAL_TYPES.join(', ')}.`);
@@ -850,7 +739,7 @@ export async function ingestSignal(env: Env, input: SignalInput, tenantId: strin
   if (sent && sent.length > 200) throw new ApiError(400, 'The idempotency key must be under 200 characters.');
   const key = sent && input.keyScope ? `${input.keyScope}:${sent}` : sent;
   if (key) {
-    const existing = await findSignal(env, key, tenantId);
+    const existing = await findSignal(env, key);
     if (existing) return existing;
   }
 
@@ -863,23 +752,16 @@ export async function ingestSignal(env: Env, input: SignalInput, tenantId: strin
   const sender = redactSecrets((input.source || 'api').slice(0, 40));
   const origin = input.keyScope ? sender : 'api';
   const refused = await env.DB.prepare(
-    `SELECT COUNT(*) AS n FROM security_events WHERE tenant_id = ? AND stage = 'ingest' AND source = ?
-       AND decision NOT IN ('ALLOW', 'ALLOW_WITH_REDACTION') AND created_at > ?`,
+    `SELECT COUNT(*) AS n FROM security_events WHERE stage = 'ingest' AND source = ?
+       AND decision IN ('BLOCK', 'QUARANTINE') AND created_at > ?`,
   )
-    .bind(tenantId, origin, new Date(Date.now() - 60_000).toISOString())
+    .bind(origin, new Date(Date.now() - 60_000).toISOString())
     .first<{ n: number }>();
   if (Number(refused?.n) >= REFUSALS_PER_MINUTE)
     throw new ApiError(429, 'Too much refused content. Try again in a minute.');
   // The text and the free-form payload are judged separately; either can refuse the signal.
   const inspect = async (kind: string, content: string) => {
-    const result = await evaluateGateway(env, {
-      tenantId,
-      source: origin,
-      kind,
-      stage: 'ingest',
-      trust: 'untrusted',
-      content,
-    });
+    const result = await evaluateGateway(env, { source: origin, kind, stage: 'ingest', trust: 'untrusted', content });
     if (isBlockedDecision(result.decision)) throw new SecurityBlockedError(result);
     return result;
   };
@@ -887,10 +769,8 @@ export async function ingestSignal(env: Env, input: SignalInput, tenantId: strin
   if (payload !== '{}') await inspect('signal_payload', payload);
   const text = redactSecrets(raw);
   const { results } = await env.DB.prepare(
-    'SELECT id, department_id, event_types FROM agents WHERE tenant_id = ? AND enabled = 1 ORDER BY department_id, sort_order',
-  )
-    .bind(tenantId)
-    .all<{ id: string; department_id: string; event_types: string }>();
+    'SELECT id, department_id, event_types FROM agents WHERE enabled = 1 ORDER BY department_id, sort_order',
+  ).all<{ id: string; department_id: string; event_types: string }>();
   const runs = results
     .filter((agent) => parseJson<string[]>(agent.event_types, []).includes(type))
     .map((agent) => ({ id: newId('run'), agent }));
@@ -898,13 +778,12 @@ export async function ingestSignal(env: Env, input: SignalInput, tenantId: strin
   // One transaction: a sender that retries finds either everything or nothing, and a burst cannot pass the limit.
   const saved = await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO signals (tenant_id, id, type, source, subject, title, body, payload, idempotency_key, created_at,
+      `INSERT INTO signals (id, type, source, subject, title, body, payload, idempotency_key, created_at,
          security_classification, security_decision, security_risk_score, correlation_id)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-         WHERE (SELECT COUNT(*) FROM signals WHERE tenant_id = ? AND created_at > ? AND source != '${IMPORT_SOURCE}') < ?
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+         WHERE (SELECT COUNT(*) FROM signals WHERE created_at > ? AND source != '${IMPORT_SOURCE}') < ?
          ON CONFLICT DO NOTHING`,
     ).bind(
-      tenantId,
       signalId,
       type,
       // Imported rows do not count toward the limit, so a sender may not claim to be an import.
@@ -920,18 +799,15 @@ export async function ingestSignal(env: Env, input: SignalInput, tenantId: strin
       gate.decision,
       gate.riskScore,
       gate.correlationId,
-      tenantId,
       new Date(Date.now() - 60_000).toISOString(),
       SIGNALS_PER_MINUTE,
     ),
     ...runs.map(({ id, agent }) =>
       env.DB.prepare(
-        `INSERT INTO runs (tenant_id, id, agent_id, department_id, trigger, status, input, trigger_ref, created_at,
+        `INSERT INTO runs (id, agent_id, department_id, trigger, status, input, trigger_ref, created_at,
            correlation_id, security_classification, security_decision, security_risk_score)
-         SELECT ?, ?, ?, ?, 'event', 'queued', ?, ?, ?, ?, ?, ?, ?
-         WHERE EXISTS (SELECT 1 FROM signals WHERE tenant_id = ? AND id = ?)`,
+         SELECT ?, ?, ?, 'event', 'queued', ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM signals WHERE id = ?)`,
       ).bind(
-        tenantId,
         id,
         agent.id,
         agent.department_id,
@@ -942,28 +818,19 @@ export async function ingestSignal(env: Env, input: SignalInput, tenantId: strin
         gate.classification,
         gate.decision,
         gate.riskScore,
-        tenantId,
         signalId,
       ),
     ),
   ]);
   if (!saved[0]!.meta.changes) {
-    const existing = key ? await findSignal(env, key, tenantId) : null;
+    const existing = key ? await findSignal(env, key) : null;
     if (existing) return existing;
     throw new ApiError(429, `Too many signals. The limit is ${SIGNALS_PER_MINUTE} per minute.`);
   }
 
   const runIds = runs.map((r) => r.id);
-  await audit(
-    env,
-    'signal',
-    'signal.received',
-    'signal',
-    signalId,
-    `${type}: ${redactSecrets(title)}`.slice(0, 320),
-    tenantId,
-  );
-  await dispatchRuns(env, runIds, tenantId);
+  await audit(env, 'signal', 'signal.received', 'signal', signalId, `${type}: ${redactSecrets(title)}`.slice(0, 320));
+  await dispatchRuns(env, runIds);
   return { signalId, runIds, duplicate: false };
 }
 
@@ -972,14 +839,12 @@ export async function importSignals(
   env: Env,
   type: string,
   items: ImportItem[],
-  tenantId: string,
 ): Promise<{ imported: number; duplicates: number }> {
   const now = Date.now();
   const statements = await Promise.all(
     items.map(async (item, i) => {
       const fingerprint = JSON.stringify([type, item.subject, item.title, item.body, item.n]);
       const gate = await evaluateGateway(env, {
-        tenantId,
         source: IMPORT_SOURCE,
         kind: 'imported_signal',
         stage: 'ingest',
@@ -988,12 +853,10 @@ export async function importSignals(
       });
       if (isBlockedDecision(gate.decision)) throw new SecurityBlockedError(gate);
       return env.DB.prepare(
-        `INSERT INTO signals (tenant_id, id, type, source, subject, title, body, idempotency_key, created_at,
+        `INSERT INTO signals (id, type, source, subject, title, body, idempotency_key, created_at,
            security_classification, security_decision, security_risk_score, correlation_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(tenant_id, idempotency_key) DO NOTHING`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
       ).bind(
-        tenantId,
         newId('sig'),
         type,
         IMPORT_SOURCE,
@@ -1012,29 +875,25 @@ export async function importSignals(
   );
   const saved = await env.DB.batch(statements);
   const imported = saved.filter((r) => r.meta.changes).length;
-  if (imported) await audit(env, 'owner', 'signals.imported', 'signal', null, `${imported} × ${type}`, tenantId);
+  if (imported) await audit(env, 'owner', 'signals.imported', 'signal', null, `${imported} × ${type}`);
   return { imported, duplicates: items.length - imported };
 }
 
-export async function clearDemoData(env: Env, tenantId: string): Promise<void> {
+export async function clearDemoData(env: Env): Promise<void> {
   await env.DB.batch([
-    env.DB.prepare("DELETE FROM runs WHERE tenant_id = ? AND trigger = 'seed'").bind(tenantId),
+    env.DB.prepare("DELETE FROM runs WHERE trigger = 'seed'"),
     env.DB.prepare(
-      'UPDATE agents SET last_run_at = (SELECT MAX(finished_at) FROM runs WHERE runs.tenant_id = agents.tenant_id AND runs.agent_id = agents.id) WHERE tenant_id = ?',
-    ).bind(tenantId),
-    env.DB.prepare("DELETE FROM signals WHERE tenant_id = ? AND id LIKE 'sig-seed-%'").bind(tenantId),
+      'UPDATE agents SET last_run_at = (SELECT MAX(finished_at) FROM runs WHERE runs.agent_id = agents.id)',
+    ),
+    env.DB.prepare("DELETE FROM signals WHERE id LIKE 'sig-seed-%'"),
     env.DB.prepare(
-      "DELETE FROM audit_log WHERE tenant_id = ? AND (action = 'seeded' OR entity_id LIKE '%-seed-%' OR detail IN ('Scheduler armed for 14 recurring agents', 'Set the next run for 16 demo agents'))",
-    ).bind(tenantId),
+      "DELETE FROM audit_log WHERE action = 'seeded' OR entity_id LIKE '%-seed-%' OR detail IN ('Scheduler armed for 14 recurring agents', 'Set the next run for 16 demo agents')",
+    ),
+    env.DB.prepare("UPDATE settings SET value = 'My Company' WHERE key = 'org_name' AND value = 'Fieldnote'"),
+    env.DB.prepare("UPDATE settings SET value = 'Owner' WHERE key = 'owner_name' AND value = 'Alex'"),
     env.DB.prepare(
-      "UPDATE settings SET value = 'My Company' WHERE tenant_id = ? AND key = 'org_name' AND value = 'Fieldnote'",
-    ).bind(tenantId),
-    env.DB.prepare(
-      "UPDATE settings SET value = 'Owner' WHERE tenant_id = ? AND key = 'owner_name' AND value = 'Alex'",
-    ).bind(tenantId),
-    env.DB.prepare(
-      "INSERT INTO settings (tenant_id, key, value) VALUES (?, 'demo_mode', '0') ON CONFLICT(tenant_id, key) DO UPDATE SET value = '0'",
-    ).bind(tenantId),
+      "INSERT INTO settings (key, value) VALUES ('demo_mode', '0') ON CONFLICT(key) DO UPDATE SET value = '0'",
+    ),
   ]);
-  await audit(env, 'owner', 'demo.cleared', 'workspace', null, 'Removed the demo data', tenantId);
+  await audit(env, 'owner', 'demo.cleared', 'workspace', null, 'Removed the demo data');
 }

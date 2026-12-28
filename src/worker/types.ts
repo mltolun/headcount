@@ -3,6 +3,8 @@ interface AiBinding {
 }
 
 export interface Env {
+  /** `block` refuses text that looks like a prompt injection. Otherwise it is flagged and held for review. */
+  INJECTION_FILTER?: string;
   DB: D1Database;
   ASSETS: Fetcher;
   RUN_QUEUE?: Queue<RunQueueMessage>;
@@ -26,16 +28,10 @@ export interface Env {
 export interface RunQueueMessage {
   type: 'run';
   runId: string;
-  /** Server-set. The consumer reads the tenant from the stored run and refuses a message that disagrees. */
-  tenantId: string;
 }
 
 export interface AppEnv {
   Bindings: Env;
-  /** Set by auth middleware from a verified session or connected-tool token, never from client input. */
-  Variables: {
-    source?: { id: string; name: string; mask: boolean; tenantId: string };
-    tenantId: string;
-    actor: 'owner' | 'source' | 'signal';
-  };
+  /** `owner` is set for a signed-in session, `source` when a connected tool's own token signed the request. */
+  Variables: { owner?: boolean; source?: { id: string; name: string; mask: boolean } };
 }

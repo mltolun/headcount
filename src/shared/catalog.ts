@@ -1,4 +1,4 @@
-export const APP_VERSION = '0.2.0';
+export const APP_VERSION = '0.3.0';
 
 export const CRON_PRESETS: { label: string; cron: string; description: string }[] = [
   { label: 'Every weekday at 15:00', cron: '0 15 * * 1-5', description: 'Weekdays at 15:00' },

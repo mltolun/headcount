@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Headcount API",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -1854,7 +1854,7 @@
     },
     "/api/security/events": {
       "get": {
-        "summary": "List structured security audit events for the current tenant",
+        "summary": "List structured security audit events",
         "parameters": [
           {
             "name": "limit",
@@ -1909,7 +1909,7 @@
     },
     "/api/security/quarantine": {
       "get": {
-        "summary": "List quarantined content for the current tenant",
+        "summary": "List quarantined content",
         "parameters": [
           {
             "name": "limit",

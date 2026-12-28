@@ -288,19 +288,19 @@ export async function callLlm(params: {
   run: Pick<Run, 'id' | 'trigger' | 'trigger_ref'>;
   input: string;
   signalLines: string[];
-  tenantId: string;
   correlationId?: string;
   /** Called as soon as the provider answers, so usage is kept even when the answer cannot be used. */
   onUsage: (usage: Usage) => Promise<void>;
 }): Promise<SimulationResult & { security: SecurityMetadata; readOutsideText: boolean; warning: string }> {
   const { env, settings, agent, dept, input, signalLines } = params;
-  const { tenantId } = params;
   const correlationId = params.correlationId || newCorrelationId('run');
 
   // Every piece of untrusted or owner-supplied context crosses the gateway before it can reach the model.
   const classifications: SecurityClassification[] = [];
   const decisions: SecurityDecision[] = [];
   let riskScore = 0;
+  /** Set when something read looks like an injection and was let through. */
+  let flagged = false;
 
   const gate = async (
     content: string,
@@ -308,7 +308,6 @@ export async function callLlm(params: {
   ): Promise<string> => {
     if (!content) return content;
     const result = await evaluateGateway(env, {
-      tenantId,
       correlationId,
       source: options.source,
       kind: options.kind,
@@ -320,6 +319,7 @@ export async function callLlm(params: {
     decisions.push(result.decision);
     riskScore = Math.max(riskScore, result.riskScore);
     if (isBlockedDecision(result.decision)) throw new SecurityBlockedError(result);
+    if (result.decision === 'ESCALATE') flagged = true;
     return result.content;
   };
 
@@ -327,25 +327,25 @@ export async function callLlm(params: {
   // Each signal is judged alone: a bad one is withheld (and recorded) without stopping every run that reads it.
   const safeSignals: string[] = [];
   const split = splitInjections(signalLines.map((line) => line.replace(/^- \[[^\]]*\] /, '')));
+  const blocking = env.INJECTION_FILTER === 'block';
   if (split.size) {
+    if (!blocking) flagged = true;
     await recordSecurityEvent(env, {
-      tenantId,
       correlationId,
       eventType: 'prompt.split_injection',
       stage: 'prompt',
       source: 'workspace_signals',
-      classification: 'BLOCKED',
-      decision: 'BLOCK',
+      classification: blocking ? 'BLOCKED' : 'SUSPICIOUS',
+      decision: blocking ? 'BLOCK' : 'ESCALATE',
       riskScore: 0.85,
       reasons: ['Signals that read as an instruction when put together'],
       transformations: [],
-      metadata: { withheld: split.size },
+      metadata: { signals: split.size },
     });
   }
   for (const [index, line] of signalLines.entries()) {
-    if (split.has(index)) continue;
+    if (blocking && split.has(index)) continue;
     const result = await evaluateGateway(env, {
-      tenantId,
       correlationId,
       source: 'workspace_signals',
       kind: 'retrieved_signal',
@@ -357,6 +357,7 @@ export async function callLlm(params: {
     classifications.push(result.classification);
     if (isBlockedDecision(result.decision)) continue;
     decisions.push(result.decision);
+    if (result.decision === 'ESCALATE') flagged = true;
     safeSignals.push(result.content.slice(0, 320));
   }
   const safeOrgName = await gate(settings.org_name, {
@@ -417,7 +418,6 @@ export async function callLlm(params: {
   const parsed = parseModelPayload(call.content, safeDept);
   if (parsed.refusedAction) {
     await recordSecurityEvent(env, {
-      tenantId,
       correlationId,
       eventType: 'tool.unauthorized',
       stage: 'output',
@@ -439,7 +439,6 @@ export async function callLlm(params: {
     if (!text) return text;
     const leaked = SYSTEM_ONLY.some((sentence) => text.includes(sentence));
     const result = await evaluateGateway(env, {
-      tenantId,
       correlationId,
       source: 'model',
       kind,
@@ -499,7 +498,7 @@ export async function callLlm(params: {
     security,
     // Anything the owner did not write. It can carry instructions no filter recognises.
     readOutsideText: Boolean(safeInput) || safeSignals.length > 0,
-    warning: outputWarning(written, ownerText, removedLinks),
+    warning: `${flagged ? ' Something it read looks like a prompt injection.' : ''}${outputWarning(written, ownerText, removedLinks)}`,
     tokens_in: usage.tokens_in,
     tokens_out: usage.tokens_out,
     cost_usd: usage.cost_usd,

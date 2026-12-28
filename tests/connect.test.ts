@@ -165,13 +165,12 @@ describe('setup checklist and company notes', () => {
     const ai = vi.fn().mockResolvedValue({ response: '{"summary":"ok","output":"ok","artifacts":[],"gate":null}' });
     await callLlm({
       env: { ...env, AI: { run: ai } },
-      settings: { ...(await getSettings(env, 'default')), provider: 'workers_ai' },
-      agent: (await getAgent(env, 'finance-weekly', 'default'))!,
-      dept: (await getDepartment(env, 'finance', 'default'))!,
+      settings: { ...(await getSettings(env)), provider: 'workers_ai' },
+      agent: (await getAgent(env, 'finance-weekly'))!,
+      dept: (await getDepartment(env, 'finance'))!,
       run: { id: 'r', trigger: 'manual', trigger_ref: null },
       input: '',
       signalLines: [],
-      tenantId: 'default',
       onUsage: async () => undefined,
     });
     expect(ai.mock.calls[0]![1].messages[1].content).toContain('We close on Fridays.');

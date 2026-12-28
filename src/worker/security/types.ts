@@ -31,7 +31,6 @@ export interface Finding {
 }
 
 export interface GatewayInput {
-  tenantId: string;
   correlationId?: string;
   /** Who or what supplied the content: signal, import, manual, owner_config, provider, etc. */
   source: string;
@@ -57,7 +56,6 @@ export interface Inspection {
 }
 
 export interface GatewayResult extends Inspection {
-  tenantId: string;
   correlationId: string;
   source: string;
   kind: string;

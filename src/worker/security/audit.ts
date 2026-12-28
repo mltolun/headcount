@@ -8,7 +8,6 @@ export function newCorrelationId(prefix = 'corr'): string {
 }
 
 export interface SecurityEventInput {
-  tenantId: string;
   correlationId: string;
   eventType: string;
   stage: string;
@@ -26,12 +25,11 @@ export interface SecurityEventInput {
 export async function recordSecurityEvent(env: Env, event: SecurityEventInput): Promise<void> {
   await env.DB.prepare(
     `INSERT INTO security_events
-      (tenant_id, correlation_id, event_type, stage, source, classification, decision, risk_score,
+      (correlation_id, event_type, stage, source, classification, decision, risk_score,
        reasons, transformations, content_hash, metadata, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
-      event.tenantId,
       event.correlationId,
       event.eventType,
       event.stage,
@@ -49,7 +47,6 @@ export async function recordSecurityEvent(env: Env, event: SecurityEventInput): 
 }
 
 export interface QuarantineInput {
-  tenantId: string;
   correlationId: string;
   source: string;
   contentKind: string;
@@ -64,12 +61,11 @@ export async function recordQuarantine(env: Env, item: QuarantineInput): Promise
   const id = newId('quar');
   await env.DB.prepare(
     `INSERT INTO security_quarantine
-      (id, tenant_id, correlation_id, source, content_kind, classification, risk_score, content, metadata, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_review', ?)`,
+      (id, correlation_id, source, content_kind, classification, risk_score, content, metadata, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending_review', ?)`,
   )
     .bind(
       id,
-      item.tenantId,
       item.correlationId,
       item.source,
       item.contentKind,
@@ -132,13 +128,12 @@ function parseObject(value: string): Record<string, unknown> {
 
 export async function listSecurityEvents(
   env: Env,
-  tenantId: string,
   limit = 100,
   offset = 0,
   eventType?: string,
 ): Promise<{ items: SecurityEvent[]; total: number }> {
-  const clause = eventType ? 'WHERE tenant_id = ? AND event_type = ?' : 'WHERE tenant_id = ?';
-  const binds = eventType ? [tenantId, eventType] : [tenantId];
+  const clause = eventType ? 'WHERE event_type = ?' : '';
+  const binds = eventType ? [eventType] : [];
   const [list, count] = await Promise.all([
     env.DB.prepare(
       `SELECT id, correlation_id, event_type, stage, source, classification, decision, risk_score,
@@ -173,20 +168,17 @@ export async function listSecurityEvents(
 
 export async function listQuarantine(
   env: Env,
-  tenantId: string,
   limit = 100,
   offset = 0,
 ): Promise<{ items: QuarantineItem[]; total: number }> {
   const [list, count] = await Promise.all([
     env.DB.prepare(
       `SELECT id, correlation_id, source, content_kind, classification, risk_score, content, metadata, status, created_at
-       FROM security_quarantine WHERE tenant_id = ? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
+       FROM security_quarantine ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
     )
-      .bind(tenantId, limit, offset)
+      .bind(limit, offset)
       .all<QuarantineRow>(),
-    env.DB.prepare('SELECT COUNT(*) AS total FROM security_quarantine WHERE tenant_id = ?')
-      .bind(tenantId)
-      .first<{ total: number }>(),
+    env.DB.prepare('SELECT COUNT(*) AS total FROM security_quarantine').first<{ total: number }>(),
   ]);
   return {
     items: list.results.map((row) => ({

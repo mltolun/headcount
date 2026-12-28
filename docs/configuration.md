@@ -45,6 +45,7 @@ One Worker serves both the API and the static React app. The single Cron Trigger
 | `ACTION_WEBHOOK_URL`, `ACTION_WEBHOOK_SECRET` | Secrets | Optional | Where approved actions are sent, and the signing key |
 | `ALERT_WEBHOOK_URL` | Secret | Optional | Slack or Discord address for alerts |
 | `LLM_ALLOWED_HOSTS` | Variable | Optional | Hosts the provider key may be sent to |
+| `INJECTION_FILTER` | Variable | Optional | Refuse suspected prompt injection instead of flagging it |
 
 Keep `compatibility_flags: ["nodejs_compat"]` (used by the cron library). Observability is enabled in `wrangler.jsonc`; logs appear in the Cloudflare dashboard under Workers → Logs.
 
@@ -66,6 +67,7 @@ Create `.dev.vars` from `.dev.vars.example` for local development. In production
 | `SESSION_SECRET` | Secret | **Yes** | — | Random string of at least 32 characters used to HMAC-sign session cookies. Changing it signs everyone out, and a passcode created in the browser stops working: run `npm run passcode:reset`. |
 | `LLM_API_KEY` | Secret | No | — | Bearer key for `openai_compatible` providers. Required before switching to that provider. |
 | `LLM_ALLOWED_HOSTS` | Variable | No | `api.openai.com` | Comma-separated hosts the key may be sent to, such as `openrouter.ai,api.groq.com`. When set, it replaces the default. |
+| `INJECTION_FILTER` | Variable | No | warn | `block` refuses text that looks like a prompt injection. See [the filter](security-gateway.md#the-injection-filter). |
 | `SIGNALS_TOKEN` | Secret | No | — | When set, `POST /api/signals` accepts `Authorization: Bearer <token>` without a session cookie. At least 32 characters. |
 | `ACTION_WEBHOOK_URL` | Secret | No | — | `https://` address that receives approved actions. See [Action webhook](#action-webhook). |
 | `ACTION_WEBHOOK_SECRET` | Secret | No | — | Signs those requests. Nothing is sent unless both are set. |
@@ -490,7 +492,7 @@ To upgrade:
 4. `npm run db:migrate:remote`, always before deploying.
 5. `npm run deploy`, then `npm run check:deploy -- <url>`.
 
-To roll back the code, run `npx wrangler rollback`. Migrations normally only add to the database, so the previous version works with the newer schema. **`0002_security.sql` is an exception:** it rebuilds the tables, and earlier code cannot write to them. Rolling back past it means restoring the data too. To restore the data, use D1 Time Travel: `npx wrangler d1 time-travel restore headcount-db --timestamp=<time before the upgrade>`. This discards everything written since then.
+To roll back the code, run `npx wrangler rollback`. Migrations are written so that the previous version works with the newer schema. To restore the data as well, use D1 Time Travel: `npx wrangler d1 time-travel restore headcount-db --timestamp=<time before the upgrade>`. This discards everything written since then.
 
 ## Questions
 

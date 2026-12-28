@@ -95,10 +95,8 @@ export function csvCell(value: unknown): string {
   return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 }
 
-export async function getSettings(env: Env, tenantId: string): Promise<Settings> {
-  const { results } = await env.DB.prepare('SELECT key, value FROM settings WHERE tenant_id = ?')
-    .bind(tenantId)
-    .all<{ key: string; value: string }>();
+export async function getSettings(env: Env): Promise<Settings> {
+  const { results } = await env.DB.prepare('SELECT key, value FROM settings').all<{ key: string; value: string }>();
   const map = new Map((results || []).map((r) => [r.key, r.value]));
   const provider = map.get('provider');
   const num = (
@@ -126,21 +124,19 @@ export async function getSettings(env: Env, tenantId: string): Promise<Settings>
   };
 }
 
-export function settingStatement(env: Env, key: string, value: string, tenantId: string): D1PreparedStatement {
+export function settingStatement(env: Env, key: string, value: string): D1PreparedStatement {
   return env.DB.prepare(
-    `INSERT INTO settings (tenant_id, key, value, updated_at) VALUES (?, ?, ?, ?)
-     ON CONFLICT(tenant_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-  ).bind(tenantId, key, value, nowIso());
+    `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+  ).bind(key, value, nowIso());
 }
 
-export async function setSetting(env: Env, key: string, value: string, tenantId: string): Promise<void> {
-  await settingStatement(env, key, value, tenantId).run();
+export async function setSetting(env: Env, key: string, value: string): Promise<void> {
+  await settingStatement(env, key, value).run();
 }
 
-export async function isDemoMode(env: Env, tenantId: string): Promise<boolean> {
-  const row = await env.DB.prepare("SELECT value FROM settings WHERE tenant_id = ? AND key = 'demo_mode'")
-    .bind(tenantId)
-    .first<{ value: string }>();
+export async function isDemoMode(env: Env): Promise<boolean> {
+  const row = await env.DB.prepare("SELECT value FROM settings WHERE key = 'demo_mode'").first<{ value: string }>();
   return row?.value === '1';
 }
 
@@ -151,21 +147,12 @@ export async function audit(
   entityType: string,
   entityId: string | null,
   detail: string | null,
-  tenantId: string,
 ): Promise<void> {
   try {
     await env.DB.prepare(
-      'INSERT INTO audit_log (tenant_id, actor, action, entity_type, entity_id, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO audit_log (actor, action, entity_type, entity_id, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     )
-      .bind(
-        tenantId,
-        actor,
-        action,
-        entityType,
-        entityId,
-        detail ? redactSensitive(detail).content.slice(0, 600) : detail,
-        nowIso(),
-      )
+      .bind(actor, action, entityType, entityId, detail && redactSensitive(detail).content.slice(0, 600), nowIso())
       .run();
   } catch (err) {
     console.error('audit write failed', safeError(err));

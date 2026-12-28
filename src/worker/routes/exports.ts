@@ -38,21 +38,17 @@ const RUN_COLUMNS = [
 ];
 
 exportRoutes.get('/api/export/runs.csv', async (c) => {
-  const tenantId = c.get('tenantId');
   const windowDays = Number(c.req.query('window')) || 0;
-  const clause = windowDays > 0 ? 'AND r.created_at >= ?' : '';
+  const clause = windowDays > 0 ? 'WHERE r.created_at >= ?' : '';
   const stmt = c.env.DB.prepare(
     `SELECT r.id AS run_id, r.created_at, d.name AS department, a.name AS agent, r.trigger,
             CASE WHEN r.cancelled_at IS NOT NULL THEN 'cancelled' ELSE r.status END AS status, r.summary, r.verdict,
             r.evaluation_score AS score, r.tokens_in, r.tokens_out, r.cost_usd, r.latency_ms, ap.kind AS approval_kind,
             ap.status AS approval_status, ap.title AS approval_title, ap.decided_at, ap.decision_note, ap.delivery_status
-     FROM runs r JOIN departments d ON d.id = r.department_id AND d.tenant_id = r.tenant_id
-     JOIN agents a ON a.id = r.agent_id AND a.tenant_id = r.tenant_id
-     LEFT JOIN approvals ap ON ap.run_id = r.id AND ap.tenant_id = r.tenant_id
-     WHERE r.tenant_id = ? ${clause} ORDER BY r.created_at DESC LIMIT 5000`,
+     FROM runs r JOIN departments d ON d.id = r.department_id JOIN agents a ON a.id = r.agent_id
+     LEFT JOIN approvals ap ON ap.run_id = r.id ${clause} ORDER BY r.created_at DESC LIMIT 5000`,
   );
-  const binds = windowDays > 0 ? [tenantId, windowStartIso(clamp(windowDays, 1, 365))] : [tenantId];
-  const { results } = await stmt.bind(...binds).all();
+  const { results } = await (windowDays > 0 ? stmt.bind(windowStartIso(clamp(windowDays, 1, 365))) : stmt).all();
   return csvResponse(
     'headcount-runs.csv',
     RUN_COLUMNS,
@@ -73,17 +69,12 @@ const EVALUATION_COLUMNS = [
 ];
 
 exportRoutes.get('/api/export/evaluations.csv', async (c) => {
-  const tenantId = c.get('tenantId');
   const { results } = await c.env.DB.prepare(
     `SELECT e.id AS evaluation_id, e.created_at, d.name AS department, a.name AS agent, e.run_id, e.score, e.verdict,
             e.source, e.note
-     FROM evaluations e JOIN departments d ON d.id = e.department_id AND d.tenant_id = e.tenant_id
-     JOIN runs r ON r.id = e.run_id AND r.tenant_id = e.tenant_id
-     JOIN agents a ON a.id = r.agent_id AND a.tenant_id = e.tenant_id
-     WHERE e.tenant_id = ? ORDER BY e.created_at DESC LIMIT 5000`,
-  )
-    .bind(tenantId)
-    .all();
+     FROM evaluations e JOIN departments d ON d.id = e.department_id JOIN runs r ON r.id = e.run_id JOIN agents a ON a.id = r.agent_id
+     ORDER BY e.created_at DESC LIMIT 5000`,
+  ).all();
   return csvResponse(
     'headcount-evaluations.csv',
     EVALUATION_COLUMNS,
