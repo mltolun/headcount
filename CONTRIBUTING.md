@@ -60,7 +60,7 @@ CI runs the same checks, follows the README quick start without Cloudflare crede
 
 ## Guiding principles
 
-1. **Approvals come first.** The rules in `src/worker/gates.ts` apply at every autonomy setting, and any doubt holds the run. Spot checks depend only on the run ID. A model must never be able to complete a gated action by itself.
+1. **Approvals come first.** The rules in `src/worker/gates.ts` apply at every autonomy setting, and any doubt holds the run. Spot-check sampling depends only on the run ID and the department autonomy. A model must never be able to complete a gated action by itself.
 2. **One owner, no hidden state.** Features should work for a single owner with no external accounts beyond Cloudflare (and an optional model provider). Everything important should be visible in the UI or an export.
 3. **Everything works in simulation.** A fresh clone with no API keys must be able to try every feature.
 4. **Keep the trust rules in one place.** Trust scores, metrics, and recommendations live in `src/shared/metrics.ts` as pure functions covered by tests. Avoid moving that logic into components or SQL.
@@ -106,7 +106,7 @@ CI runs the same checks, follows the README quick start without Cloudflare crede
 ## Adding a way to bring in data
 
 1. **Inward only.** Send data to `POST /api/signals` with the tool's own token. Do not store another service's password in Headcount.
-2. **Check the sender.** A relay must verify the source's signature, refuse old requests, and forward nothing it did not verify.
+2. **Check the sender.** A relay must verify the source's signature and forward nothing it did not verify. Where the source signs a timestamp, refuse old requests. The generic sample has none to check, so it relies on the event id to ignore repeats.
 3. **Send less.** Forward only the fields the job needs, and use `mask` from `src/shared/mask.ts`. Add a test for each new pattern, including what it must keep.
 4. **Make repeats harmless.** Send the event's own ID as `Idempotency-Key`.
 5. **Mind what agents can see.** Changing what a live run reads (`reads` in `src/shared/agents.ts`, or `src/worker/llm.ts`) changes what can leak into a message. Explain it in the pull request.
@@ -125,7 +125,7 @@ CI runs the same checks, follows the README quick start without Cloudflare crede
 
 1. Update the version in `package.json`, `package-lock.json`, `src/shared/catalog.ts`, and `docs/openapi.json`. A test checks that they match.
 2. Date the version in `CHANGELOG.md`, and say so if a migration must run before deploying.
-3. Merge to `main` with CI passing, then tag it: `git tag v0.2.0 && git push --tags`.
+3. Merge to `main` with CI passing, then tag it: `git tag vX.Y.Z && git push --tags`.
 4. Create a GitHub release from the tag with the changelog entry.
 
 ## Good first contributions

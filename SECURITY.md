@@ -30,7 +30,7 @@ Headcount is designed for **one owner** per deployment.
 - Access is gated by a single owner passcode. You create it in the browser with a one-time setup code (`SETUP_CODE`), and D1 stores only an HMAC-SHA-256 hash of it, salted and keyed with `SESSION_SECRET`. It can instead be fixed in the `APP_PASSWORD` Worker secret. Comparisons are constant time.
 - A successful login issues an HMAC-SHA-256 signed session cookie (`hc_session`). The signing key is made from `SESSION_SECRET` and the passcode (or its stored hash). It is `HttpOnly`, `SameSite=Lax`, `Path=/`, and `Secure` on HTTPS requests. Sessions last 7 days. Tokens are verified for signature, subject (`owner`), and expiry.
 - Resetting the passcode, or changing `APP_PASSWORD` or `SESSION_SECRET`, ends every session. `POST /api/auth/logout` only clears the cookie in that browser: a copied token stays valid until it expires or one of those secrets changes.
-- State-changing requests that present an `Origin` header require it to match the Worker's origin (defense in depth alongside `SameSite=Lax`).
+- State-changing requests made with a session that present an `Origin` header require it to match the Worker's origin (defense in depth alongside `SameSite=Lax`). Sign-in, passcode setup, sign-out, and token callers are not checked.
 - Sign-in attempts are throttled per IP address: after 8 attempts within 10 minutes, further attempts get `429` until the window ends. Counts are stored in D1, so the limit covers the whole deployment. An attacker with many addresses can still guess, so use a strong passcode.
 - Auth is configured only when `SESSION_SECRET` has at least 32 characters, and `APP_PASSWORD`, if set, at least 12; example values are refused. Otherwise the API returns `503` and the login screen names the secret to fix. `/api/auth/me` reveals only whether secrets are usable and a passcode exists, never their values.
 - Creating the passcode needs the setup code, works only while there is none, and counts towards the sign-in limit. Treat the setup link like a password until you have used it.
@@ -50,16 +50,16 @@ Headcount is designed for **one owner** per deployment.
 ### Machine access to signals
 
 - Tokens made on the **Connect** page are 256 random bits. Only their SHA-256 hash is stored, they are shown once, and they open `POST /api/signals` and nothing else. **They stay valid when sessions end, including after a passcode reset.** After a suspected exposure, review **Connect** and remove any tool you did not add or no longer trust.
-- Text from those tools and from imports has [contact and payment details hidden](docs/data-integration.md#hiding-personal-details) by pattern. It is not a guarantee, and does not detect names or addresses.
+- Text from those tools and from imports has [contact and payment details hidden](docs/data-integration.md#hiding-personal-details) by pattern, unless you turn that off for a tool or an import. It is not a guarantee, and does not detect names or addresses.
 - `POST /api/signals` normally requires the owner session. If the optional `SIGNALS_TOKEN` secret is configured (at least 32 characters, or it is refused), the same route also accepts `Authorization: Bearer <token>` so webhooks can deliver signals without a browser session.
 - The bearer token is compared to the secret with a constant-time digest comparison, only on `POST /api/signals`, and only when the secret is set. An absent or incorrect token falls through to the normal session check and returns `401`.
 - Bearer callers skip the browser `Origin` check by design (non-browser clients do not send `Origin`). Protect the token like an API key: send it only over HTTPS, store it in the calling system's secret store, and rotate it by updating the Worker secret and every sender together.
 - Each agent is shown only the recent signal types its job needs, plus your company notes and your notes for its department. Do not put secrets in the notes; they are sent to the model provider.
-- Signals can inject arbitrary text into agent prompts. They cannot execute code or carry out actions, because only an approval you give can leave Headcount. Injected text can still influence what a live model writes or requests, so read approvals carefully. The API accepts 60 signals per minute, 64,000 characters per request, and 16,000 characters of `payload`; add Cloudflare rate limiting if the endpoint is public.
+- Signals can inject arbitrary text into agent prompts. They cannot execute code or carry out actions, because only an approval you give can send an action out of Headcount. Injected text can still influence what a live model writes or requests, so read approvals carefully. The API accepts 60 signals per minute, 64,000 characters per request, and 16,000 characters of `payload`; add Cloudflare rate limiting if the endpoint is public.
 
 ### Request and browser hardening
 
-- API responses and app pages include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, HSTS, and a `Content-Security-Policy` (`default-src 'none'` for API routes; a self-only policy with `img-src 'self' data: blob:` for pages). API headers are set in `src/worker/index.ts`; page headers in `public/_headers`. Run `npm run check:deploy -- <url>` to verify a deployment.
+- API responses and app pages include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, HSTS, and a `Content-Security-Policy` (`default-src 'none'` for API routes; for pages, a self-only policy that also allows `data:` and `blob:` images and inline styles). API headers are set in `src/worker/index.ts`; page headers in `public/_headers`. Run `npm run check:deploy -- <url>` to verify a deployment.
 - The SPA performs no third-party requests at runtime: fonts are self-hosted via Fontsource bundles, and all API calls are same-origin.
 - Markdown artifacts are rendered through a small custom renderer (`src/client/components/ui.tsx`) that builds React elements for paragraphs, headings, lists, bold text, and inline code only. Raw HTML is never injected, and links are not rendered as clickable anchors — URLs appear as plain text. React escapes all text by default.
 - SVG artifacts from the simulation are displayed as `data:` images inside `<img>` tags; they are not embedded inline in the page DOM.
@@ -69,12 +69,12 @@ Headcount is designed for **one owner** per deployment.
 
 - The **hard gate is decided by the Worker** (`src/worker/gates.ts`). Agents whose job is the gated action are always held. Missing, unclear, or unreadable answers from a model are held. For agents that write to customers, the Worker also looks for gated subjects when the model says no gate is needed.
 - That last check uses **keywords in six languages, so it is not a guarantee**. Text in non-Latin scripts is always held. **Approve every message to customers** is on by default and holds every live run of those agents. Keep it on, especially if you use the action webhook. See [the limits](docs/not-implemented.md#live-models).
-- Models can request the wrong amount. The approval lists figures that are not in the input, but the owner must check it.
+- Models can request the wrong amount. The approval lists figures that are not in the input, the agent's instructions, or your notes, but the owner must check it.
 - A run and its approval are saved in one transaction, so a held run always has an approval to decide.
 - Research is forced read-only: its gate is discarded even if a model returns one.
 - Spot-check sampling is deterministic from the run id and department autonomy, so retrying the same run cannot evade sampling. Re-running creates a new run with its own sample.
 - Model output is untrusted text. A live provider could produce misleading, biased, or malicious content in summaries, answers, drafts, or artifacts. Review before publishing, paying, or sending anything to a customer.
-- The codebase contains **no arbitrary code execution or real tool-calling layer**. The "tools" listed on agents are informational labels used by the simulators and prompts. The only outbound action is the optional webhook below. Any other must also go through the approval path.
+- The codebase contains **no arbitrary code execution or real tool-calling layer**. The "tools" listed on agents are informational labels used by the simulators and prompts. The only outbound action is the optional [action webhook](#action-webhook) below. Any other must also go through the approval path. The optional alert webhook (`ALERT_WEBHOOK_URL`) sends counts of new approvals and failures, never customer text.
 
 ### Action webhook
 

@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { decide, verify } from '../../examples/webhook-receiver.mjs';
+import { accept, decide, verify } from '../../examples/webhook-receiver.mjs';
 
 describe('sample webhook receiver', () => {
   const body = '{"a":1}';
@@ -12,6 +12,12 @@ describe('sample webhook receiver', () => {
     expect(verify('s', header(1000), `${body} `, 1100)).toBe(false);
     expect(verify('s', header(1000), body, 2000)).toBe(false);
     expect(verify('s', undefined, body, 1000)).toBe(false);
+  });
+
+  it('takes each approval once, whatever the unsigned headers say', () => {
+    const sent = JSON.stringify({ approval_id: 'apr-1', action: { type: 'refund' } });
+    expect(accept(sent)).toEqual({ id: 'apr-1', action: { type: 'refund' } });
+    expect(accept(sent)).toBeNull();
   });
 
   it('leaves anything unclear to a person', () => {

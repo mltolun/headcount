@@ -2,6 +2,12 @@
 
 Notable changes to Headcount. Versions follow [semantic versioning](https://semver.org); before 1.0, minor versions may contain breaking changes.
 
+## Unreleased
+
+- Fixed: changes made through the Vite dev server (port 5173) were rejected as cross-origin.
+- Fixed: the sample webhook receiver recognised repeats by an unsigned header, so a captured request could be accepted again. It now uses `approval_id`. If you copied the sample, change yours too.
+- Corrected the documentation and API description.
+
 ## 0.2.0 — 2026-12-28
 
 First public version.

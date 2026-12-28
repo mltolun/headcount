@@ -34,7 +34,7 @@ Headcount hides emails, phone numbers, and card numbers from each tool unless yo
 1. Import [`examples/n8n-workflow.json`](../examples/n8n-workflow.json).
 2. In **Send to Headcount**, set your address, and create a **Header Auth** credential with the name `Authorization` and the value `Bearer <your token>`.
 3. The workflow starts from a webhook that expects `id`, `subject`, `message`, and `first_name`. Change the expressions to match your source, or replace the first node with your tool's trigger.
-4. Activate it and send one event.
+4. Publish it and send one event.
 
 The body is built with `JSON.stringify`, so quotes and line breaks in a ticket do not break the request.
 
