@@ -18,7 +18,7 @@ your app ──► manifest, events ──► Headcount ──► agent drafts �
 
 The product starts every call, so Headcount needs no password or database access for it, and Headcount never carries out the action itself. An optional signed notice tells the app when a decision is ready; polling remains the source of truth.
 
-Start with [Connect an app](connect-app.md) for a full example, [`examples/connect-client.mjs`](../examples/connect-client.mjs) for the client helper, and [the contract](connect-contract.md) for every field and status.
+Start with [Connect an app](connect-app.md) for a full example, the [Connect SDK](../sdk/headcount-connect/README.md), the [contact-form connector template](connect-contact-form.md), and [the contract](connect-contract.md) for every field and status.
 
 ## One-way signals and the action webhook
 

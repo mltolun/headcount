@@ -218,4 +218,4 @@ A product that is only a website and a hosted database can follow the contract f
 
 - Should a low-risk operation, such as adding a tag, ever run without approval? Version 1 says no.
 - Should periodic figures, such as weekly statistics, be events or notes? An event that starts a research agent is the simplest first try.
-- Should the client helper be published as a package, or is copying one file enough?
+- Should the Connect SDK be published to npm as well as copied from this repository?

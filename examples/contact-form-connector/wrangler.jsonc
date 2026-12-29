@@ -1,0 +1,14 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "headcount-contact-form-connector",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-17",
+  // Lets this Worker reach Headcount at its workers.dev address in the same account.
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  "workers_dev": true,
+  // Keeps HEADCOUNT_URL and REPLY_WEBHOOK_URL, set on the command line or in the dashboard, across deploys.
+  "keep_vars": true,
+  "observability": { "enabled": true },
+  // Poll decisions every five minutes. New contact-form submissions are forwarded immediately by fetch.
+  "triggers": { "crons": ["*/5 * * * *"] },
+}

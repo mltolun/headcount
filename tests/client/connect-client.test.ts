@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { HeadcountConnectClient, HeadcountConnectError } from '../../examples/connect-client.mjs';
+import { HeadcountConnectClient, HeadcountConnectError } from '../../sdk/headcount-connect/index.mjs';
 
 type Call = { url: string; init: RequestInit };
 
@@ -79,6 +79,24 @@ describe('connect client', () => {
       TypeError,
     );
     expect(calls).toHaveLength(1);
+  });
+
+  it('registers a manifest and erases a subject by type and id', async () => {
+    const { calls, fetch } = server([json({ product: 'site' }), json({ erased: true })]);
+    const client = new HeadcountConnectClient({
+      url: 'https://headcount.example',
+      token: 'hcs_abc',
+      fetch: fetch as typeof globalThis.fetch,
+    });
+    await expect(client.putManifest({ product: 'site', events: [], operations: [] })).resolves.toEqual({
+      product: 'site',
+    });
+    await expect(client.deleteSubject('contact_message', 42)).resolves.toEqual({ erased: true });
+    expect(calls[0]!.init.method).toBe('PUT');
+    expect(calls[0]!.url).toBe('https://headcount.example/api/connect/v1/manifest');
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ product: 'site', events: [], operations: [] });
+    expect(calls[1]!.init.method).toBe('DELETE');
+    expect(calls[1]!.url).toBe('https://headcount.example/api/connect/v1/subjects/contact_message/42');
   });
 
   it('processes decisions, reports failures as retryable, and acknowledges no-action outcomes', async () => {

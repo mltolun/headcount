@@ -13,7 +13,7 @@ export function Recipes() {
   "body": "<ticket message>",
   "subject": "<first name>"
 }`;
-  const loop = `import { HeadcountConnectClient } from './examples/connect-client.mjs';
+  const loop = `import { HeadcountConnectClient } from './headcount-connect.mjs';
 
 const client = new HeadcountConnectClient({
   url: '${address}',
@@ -74,11 +74,12 @@ await client.processDecisions({
             operation on here after it appears.
           </li>
           <li>
-            Copy <code>examples/connect-client.mjs</code> into your app, or make the four calls it wraps: manifest,
-            events, decisions, and results. The helper signs nothing on your side and retries safe calls.
+            Copy <code>sdk/headcount-connect/index.mjs</code> into your app, or make the five calls it wraps: manifest,
+            events, decisions, results, and subject deletion. The SDK signs nothing on your side and retries safe calls.
           </li>
           <li>
-            The snippet below sends one event and processes decisions. Replace the URL and token with yours.
+            The snippet below sends one event and processes decisions. Replace the URL and token with yours. For a
+            contact form, the scoped connector template is in <code>examples/contact-form-connector</code>.
             <CopyBlock label="Two-way loop" text={loop} />
           </li>
           <li>

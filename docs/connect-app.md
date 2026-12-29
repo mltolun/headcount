@@ -2,14 +2,14 @@
 
 This is the complete loop for a product you control. The app sends a record event, Headcount agents draft what to do, the owner edits and approves it, the app fetches the decision, carries out the operation with its own credentials, and reports the result. Headcount never receives the app's credentials.
 
-For the protocol details, see the [connect contract](connect-contract.md). [`examples/connect-client.mjs`](../examples/connect-client.mjs) is a small dependency-free client that wraps the calls.
+For the protocol details, see the [connect contract](connect-contract.md). The [`@headcount/connect` SDK](../sdk/headcount-connect/README.md) is a small dependency-free client that wraps the calls. For a complete contact-form implementation, see the [scoped connector template](connect-contact-form.md).
 
 ## 1. Copy the client
 
-Copy `examples/connect-client.mjs` into your app, or call the endpoints directly. The client needs only `fetch` and a connected tool token from **Connect**.
+Copy [`sdk/headcount-connect/index.mjs`](../sdk/headcount-connect/index.mjs) into your app as `headcount-connect.mjs`, or use the package from [`sdk/headcount-connect`](../sdk/headcount-connect/README.md). The client needs only `fetch` and a connected tool token from **Connect**.
 
 ```js
-import { HeadcountConnectClient } from './connect-client.mjs';
+import { HeadcountConnectClient } from './headcount-connect.mjs';
 
 const HEADCOUNT_URL = 'https://headcount.your-subdomain.workers.dev';
 const HEADCOUNT_TOKEN = process.env.HEADCOUNT_TOKEN;
@@ -25,39 +25,32 @@ const headcount = new HeadcountConnectClient({
 Send the manifest once, and again whenever it changes. Every operation starts switched off until the owner enables it on **Connect**.
 
 ```js
-await fetch(`${HEADCOUNT_URL}/api/connect/v1/manifest`, {
-  method: 'PUT',
-  headers: {
-    authorization: `Bearer ${HEADCOUNT_TOKEN}`,
-    'content-type': 'application/json',
-  },
-  body: JSON.stringify({
-    product: 'my-app',
-    events: [
-      {
-        type: 'org.example.message.received',
-        department: 'support',
-        description: 'A customer wrote to us',
+await headcount.putManifest({
+  product: 'my-app',
+  events: [
+    {
+      type: 'org.example.message.received',
+      department: 'support',
+      description: 'A customer wrote to us',
+    },
+  ],
+  operations: [
+    {
+      name: 'email.reply',
+      description: 'Email the answer to the person who wrote',
+      expires_after_hours: 12,
+      params: {
+        type: 'object',
+        required: ['text'],
+        additionalProperties: false,
+        properties: { text: { type: 'string', maxLength: 4000 } },
       },
-    ],
-    operations: [
-      {
-        name: 'email.reply',
-        description: 'Email the answer to the person who wrote',
-        expires_after_hours: 72,
-        params: {
-          type: 'object',
-          required: ['text'],
-          additionalProperties: false,
-          properties: { text: { type: 'string', maxLength: 4000 } },
-        },
-      },
-    ],
-  }),
+    },
+  ],
 });
 ```
 
-On **Connect**, press **Add an agent** for the event, switch `email.reply` on, and test the agent.
+On **Connect**, press **Add an agent** for the event, switch `email.reply` on, and test the agent. Re-run `putManifest` whenever the manifest changes; changed operations switch off again until the owner re-enables them.
 
 ## 3. Send the event
 
@@ -79,7 +72,7 @@ await headcount.sendEvent({
 });
 ```
 
-Reuse the same `id` when retrying the same record. Headcount answers `202` when accepted and `200` when it already had that event.
+Reuse the same `id` when retrying the same record. Headcount answers `202` when accepted and `200` when it already had that event. If the record changes, keep the same `subject` but send a new event id and a new `version` (for example, include the version in the id).
 
 ## 4. Fetch decisions and carry out approved operations
 
@@ -108,8 +101,19 @@ await headcount.processDecisions({
 - `done`, `stale`, `expired`, and `unsupported` are final. `failed` with `retryable: true` stays on the list so you can try again.
 - If `onOperation` throws, the client reports a retryable failure; the draft and result are visible to the owner.
 - A rejection or a failed/cancelled event arrives with one `none` operation. Acknowledge it with `status: 'done'`, which `processDecisions` does for you.
+- Check `decision.expires_at` and `decision.version` against your current record before carrying out an operation. The SDK does not know your data model.
 
-## 5. Optionally receive a notice
+## 5. Delete a record
+
+When your app deletes a record, ask Headcount to erase its copy and related state:
+
+```js
+await headcount.deleteSubject('message', message.id);
+```
+
+This calls `DELETE /api/connect/v1/subjects/{type}/{id}`. Use the same `type` that your event `subject` uses (`message/812` means type `message`, id `812`). The call is safe to repeat; keep the record queued until Headcount confirms erasure.
+
+## 6. Optionally receive a notice
 
 Add this to the manifest to hear about decisions without waiting for the next poll:
 
@@ -123,6 +127,8 @@ Add this to the manifest to hear about decisions without waiting for the next po
 ```
 
 Headcount posts a small `decision.available` body signed with `webhook-signature`. Verify it, then call `GET /decisions` (or run step 4). Check the exact signature format in [Decisions](connect-contract.md#decisions). Polling remains the source of truth: a missed notice never loses a decision.
+
+For a complete runnable implementation, see [`examples/contact-form-connector`](../examples/contact-form-connector/README.md) or the [contact-form guide](connect-contact-form.md).
 
 ## Without a server
 

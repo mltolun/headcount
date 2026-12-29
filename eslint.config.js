@@ -20,5 +20,5 @@ export default tseslint.config(
       'react-hooks/exhaustive-deps': 'warn',
     },
   },
-  { files: ['scripts/**', 'examples/**'], languageOptions: { globals: globals.node } },
+  { files: ['scripts/**', 'examples/**', 'sdk/**'], languageOptions: { globals: globals.node } },
 );

@@ -1,13 +1,4 @@
-declare module '*/connect-client.mjs' {
-  export class HeadcountConnectError extends Error {
-    constructor(
-      message: string,
-      options?: { status?: number | null; body?: Record<string, unknown> | null; cause?: unknown },
-    );
-    status: number | null;
-    body: Record<string, unknown> | null;
-  }
-
+declare module '*/headcount-connect/index.mjs' {
   export interface ConnectDecision {
     id: string;
     decision: 'approved' | 'rejected' | 'failed' | 'cancelled';
@@ -19,14 +10,20 @@ declare module '*/connect-client.mjs' {
     reason?: string;
     operations: { id: string; name: string; params: Record<string, unknown> }[];
   }
-
   export interface OperationResult {
     status: 'done' | 'failed' | 'stale' | 'expired' | 'unsupported';
     retryable?: boolean;
     detail?: string;
     url?: string;
   }
-
+  export class HeadcountConnectError extends Error {
+    constructor(
+      message: string,
+      options?: { status?: number | null; body?: Record<string, unknown> | null; cause?: unknown },
+    );
+    status: number | null;
+    body: Record<string, unknown> | null;
+  }
   export class HeadcountConnectClient {
     constructor(options: {
       url: string;
@@ -35,6 +32,11 @@ declare module '*/connect-client.mjs' {
       sleep?: (ms: number) => Promise<void>;
       maxAttempts?: number;
     });
+    request(
+      path: string,
+      options?: { method?: string; body?: unknown; contentType?: string },
+    ): Promise<Record<string, unknown>>;
+    putManifest(manifest: Record<string, unknown>): Promise<Record<string, unknown>>;
     sendEvent(event: {
       id: string;
       source: string;
@@ -44,7 +46,8 @@ declare module '*/connect-client.mjs' {
       time?: string;
     }): Promise<{ duplicate: boolean }>;
     decisions(): Promise<ConnectDecision[]>;
-    reportResult(operationId: string, result: OperationResult): Promise<{ ok: boolean; recorded_at: string }>;
+    reportResult(operationId: string, result: OperationResult): Promise<Record<string, unknown>>;
+    deleteSubject(type: string, id: string | number): Promise<{ erased: boolean }>;
     processDecisions(options?: {
       onOperation?: (
         decision: ConnectDecision,
