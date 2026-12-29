@@ -1,4 +1,4 @@
-// HMAC helpers shared by the Worker, the SDK examples, and standalone relays.
+// HMAC helpers shared by the Worker and the connector examples.
 // Uses Web Crypto only, so it runs in Workers, browsers, and Node 22+.
 
 const enc = new TextEncoder();

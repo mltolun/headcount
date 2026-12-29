@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Plus, Send, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import type { ApiResponses } from '@shared/api';
 import type { SignalSource } from '@shared/types';
 import { api, post } from '../../api';
@@ -52,36 +52,6 @@ export function SourcesCard({
     }
   }
 
-  // Sent without the sign-in cookie, so that it proves the token works on its own.
-  async function test(token: string) {
-    setBusy(true);
-    try {
-      const res = await fetch('/api/signals', {
-        method: 'POST',
-        credentials: 'omit',
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-        body: JSON.stringify({
-          type: 'ticket.created',
-          title: 'Test ticket: charged twice',
-          body: 'I was charged $49 twice this month. Can I get one back?',
-        }),
-      });
-      const answer = (await res.json()) as { run_ids?: string[]; error?: string };
-      if (!res.ok) throw new Error(answer.error || `Refused with ${res.status}.`);
-      const n = answer.run_ids?.length ?? 0;
-      toast.success(
-        n
-          ? `The token works. ${n} ${n === 1 ? 'agent' : 'agents'} started.`
-          : 'The token works. No agent handles tickets yet.',
-      );
-      onChanged();
-    } catch (err) {
-      toast.error(friendlyError(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <section className="card setting-card">
       <div className="setting-card-head">
@@ -101,7 +71,7 @@ export function SourcesCard({
             className="input"
             value={name}
             maxLength={40}
-            placeholder="My website, Zendesk, Zapier…"
+            placeholder="My website, contact form, helpdesk…"
             onChange={(e) => setName(e.target.value)}
           />
         </div>
@@ -119,11 +89,8 @@ export function SourcesCard({
         <div className="callout success new-token" role="status">
           <strong>Token for {created.source.name}. Copy it now, it is not shown again.</strong>
           <CopyBlock label="Token" text={created.token} />
-          <button type="button" className="btn btn-sm" onClick={() => void test(created.token)} disabled={busy}>
-            <Send size={13} /> Send a test ticket
-          </button>
           <span className="field-hint">
-            Starts the agents that handle tickets. With a live model, this costs money.
+            Use it with the Connect contract below. Events you send with it appear under Latest signals.
           </span>
         </div>
       ) : null}

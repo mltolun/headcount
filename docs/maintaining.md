@@ -2,7 +2,7 @@
 
 ## Reviewing changes
 
-- Anything touching `gates.ts`, `auth.ts`, `delivery.ts`, or `llm.ts` needs a test for the unsafe case, not only the normal one.
+- Anything touching `gates.ts`, `auth.ts`, `products.ts`, or `llm.ts` needs a test for the unsafe case, not only the normal one.
 - Never edit a released migration file; add a new one ([rules](../CONTRIBUTING.md#changing-the-schema-or-seed-data)).
 - Check that docs, `openapi.json`, and the changelog match the change.
 

@@ -4,7 +4,7 @@ import type { Approval } from '@shared/types';
 import { deptColor, formatAmount, formatDateTime, formatRelative, kindLabel } from '../utils';
 import { ArtifactCard } from './ArtifactCard';
 import { editList, Operations, type Edits } from './Operations';
-import { ApprovalStatusBadge, Badge, DeliveryNote, DeptChip, Spinner } from './ui';
+import { ApprovalStatusBadge, Badge, DeptChip, Spinner } from './ui';
 
 export function ApprovalCard({
   approval: a,
@@ -13,7 +13,6 @@ export function ApprovalCard({
   onNote,
   onDecide,
   onOpenRun,
-  onChanged,
 }: {
   approval: Approval;
   note: string;
@@ -21,7 +20,6 @@ export function ApprovalCard({
   onNote: (note: string) => void;
   onDecide: (decision: 'approved' | 'rejected', operations: ReturnType<typeof editList>) => void;
   onOpenRun: (runId: string) => void;
-  onChanged: () => void;
 }) {
   const [edits, setEdits] = useState<Edits>({});
   const c = deptColor(String(a.department_id));
@@ -140,7 +138,6 @@ export function ApprovalCard({
               · {formatDateTime(a.decided_at)}
             </strong>
             {a.decision_note ? `“${a.decision_note}”` : 'No note was left.'}
-            <DeliveryNote approval={a} onChanged={onChanged} />
           </div>
         )}
         {!isPending && (

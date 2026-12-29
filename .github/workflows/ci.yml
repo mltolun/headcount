@@ -48,7 +48,6 @@ jobs:
           npm run dev > dev.log 2>&1 &
           for i in $(seq 60); do curl -sf http://localhost:8787/api/health && break; sleep 1; done
           npm run check:deploy -- http://localhost:8787 || { cat dev.log; exit 1; }
-          npm run signal:test
 
   browser:
     runs-on: ubuntu-latest

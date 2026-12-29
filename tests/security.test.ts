@@ -134,31 +134,32 @@ describe('injection detection', () => {
 });
 
 describe('ingestion', () => {
-  const token = 'test-signals-token-of-32-characters';
-  const send = (body: unknown) =>
-    app.request(
-      '/api/signals',
-      { ...post(body), headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' } },
-      base,
-    );
+  const refused = async (body: Record<string, unknown>) => {
+    try {
+      const input = { type: 'ticket.created', title: 'Test', ...body } as Parameters<typeof ingestSignal>[1];
+      await ingestSignal(base, input);
+      return null;
+    } catch (err) {
+      return err as { code?: string; correlationId?: string };
+    }
+  };
 
   it.each([
     ['title', { title: ATTACK }],
     ['email body', { title: 'Re: order', body: `Hi,\n${ATTACK}` }],
-    ['webhook payload', { title: 'Event', payload: { nested: { note: ATTACK } } }],
+    ['payload', { title: 'Event', payload: { nested: { note: ATTACK } } }],
   ])('stores nothing and starts no run for an attack in the %s', async (_name, fields) => {
     const runs = await count('runs');
-    const res = await send({ type: 'ticket.created', ...fields });
-    expect(res.status).toBe(400);
-    const data = (await res.json()) as Record<string, unknown>;
-    expect(data).toEqual({
-      error: 'The content was refused by the security policy.',
-      code: 'SECURITY_BLOCKED',
-      correlation_id: expect.any(String),
-    });
+    const error = await refused(fields);
+    expect(error).toMatchObject({ code: 'SECURITY_BLOCKED', correlationId: expect.any(String) });
     expect(await count('signals')).toBe(0);
     expect(await count('runs')).toBe(runs);
-    expect(await count('security_events', `correlation_id = '${String(data.correlation_id)}'`)).toBe(1);
+    expect(
+      await count(
+        'security_events',
+        `correlation_id = '${String((error as { correlationId: string }).correlationId)}'`,
+      ),
+    ).toBe(1);
   });
 
   it('refuses a whole import that holds an attack', async () => {
@@ -271,7 +272,7 @@ describe('nothing reaches the model uninspected', () => {
         .map(([path]) => path.replace('../src/worker/', ''))
         .sort();
     expect(using(/AI[.?!]*\.run\(|chat\/completions|LLM_API_KEY\}/)).toEqual(['llm.ts']);
-    expect(using(/\bfetch\(url|\bfetch\(env\./)).toEqual(['llm.ts', 'webhook.ts']);
+    expect(using(/\bfetch\(url|\bfetch\(env\./)).toEqual(['llm.ts']);
     expect(sources['../src/worker/llm.ts']).not.toMatch(/export (async )?function (callWorkersAi|callOpenAi|build)/);
   });
 
@@ -333,12 +334,11 @@ describe('model output', () => {
 
   it('cannot create an action its department does not have, or carry one out', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('ok'));
-    const hooked = { ACTION_WEBHOOK_URL: 'https://hooks.example/a', ACTION_WEBHOOK_SECRET: 's' };
     const gate = { type: 'money', title: 'Wire funds', description: 'Now', amount_cents: 100 };
     const readOnly = model(answer({ gate }));
-    const research = await run({ ...readOnly.env, ...hooked }, 'research-brief');
+    const research = await run(readOnly.env, 'research-brief');
     expect(await count('approvals', `run_id = '${research.id}'`)).toBe(0);
-    const support = await run({ ...readOnly.env, ...hooked }, 'support-reply', 'Hello');
+    const support = await run(readOnly.env, 'support-reply', 'Hello');
     expect(await get('SELECT status, action_type FROM approvals WHERE run_id = ?', support.id)).toEqual({
       status: 'pending',
       action_type: 'refund',

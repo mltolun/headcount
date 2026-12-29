@@ -40,7 +40,6 @@ export interface ConnectManifest {
     expires_after_hours?: number;
     params: Record<string, unknown>;
   }[];
-  notifications?: { url: string; secret: string } | null;
 }
 
 export class HeadcountConnectClient {

@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Play, Plug, Power, X } from 'lucide-react';
 import { profileOf, STARTED_BY } from '@shared/agents';
-import { CRON_PRESETS, SIGNAL_TYPES, TIMEZONES, type SignalType } from '@shared/catalog';
+import { CRON_PRESETS, TIMEZONES, type SignalType } from '@shared/catalog';
 import type { Agent, Artifact, ConnectResponse, OrgResponse, Run, SignalSource } from '@shared/types';
 import { api, patch, post } from '../api';
-import { eventTypeDescription, eventTypeLabel } from '../labels';
 import { friendlyError, scheduleHint } from '../utils';
 import { AgentRole, Guidance } from './AgentRole';
 import { ArtifactCard } from './ArtifactCard';
@@ -62,7 +61,6 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
   const [agent, setAgent] = useState<Agent | null>(null);
   const [feed, setFeed] = useState('manual');
   const [operations, setOperations] = useState<string[]>([]);
-  const [signal, setSignal] = useState<SignalType>('ticket.created');
   const [cron, setCron] = useState(CRON_PRESETS[2]!.cron);
   const [tz, setTz] = useState('UTC');
   const [instructions, setInstructions] = useState('');
@@ -70,7 +68,6 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
 
   function pick(next: Agent, from: ConnectResponse) {
     const events = productEvents(from.sources);
-    const listens = SIGNAL_TYPES.find((type) => STARTED_BY[type].includes(next.id));
     const event = start.event
       ? events.find((e) => e.key === eventKey(start.event!.sourceId, start.event!.type))
       : events.find((e) => STARTED_BY[e.kind as SignalType]?.includes(next.id));
@@ -78,9 +75,8 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
     setInstructions(next.instructions);
     setTz(next.schedule_tz || 'UTC');
     if (next.schedule_cron) setCron(next.schedule_cron);
-    if (listens) setSignal(listens);
     if (event) chooseEvent(event, next);
-    else setFeed(listens && from.sources.length ? 'signal' : next.schedule_cron ? 'schedule' : 'manual');
+    else setFeed(next.schedule_cron ? 'schedule' : 'manual');
     setStage('work');
   }
 
@@ -125,11 +121,9 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
     try {
       const work = event
         ? { feed: 'event', source_id: event.source.id, type: event.type, operations }
-        : feed === 'signal'
-          ? { feed, type: signal }
-          : feed === 'schedule'
-            ? { feed, schedule_cron: cron, schedule_tz: tz }
-            : { feed };
+        : feed === 'schedule'
+          ? { feed, schedule_cron: cron, schedule_tz: tz }
+          : { feed };
       const res = await post<{ agent: Agent }>(`/api/agents/${agent.id}/add`, {
         ...work,
         ...(existing ? {} : { instructions: instructions.trim() }),
@@ -207,25 +201,6 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
                   detail={`Each time ${e.source.name} sends one.`}
                 />
               ))}
-              <Choice
-                checked={feed === 'signal'}
-                onChoose={() => setFeed('signal')}
-                title={events.length ? 'A signal from another tool' : 'A signal from a connected tool'}
-                detail="Such as a helpdesk, a form, or an automation."
-              >
-                <select
-                  className="select full"
-                  aria-label="Signal"
-                  value={signal}
-                  onChange={(e) => setSignal(e.target.value as SignalType)}
-                >
-                  {SIGNAL_TYPES.map((type) => (
-                    <option key={type} value={type}>
-                      {eventTypeLabel(type)}: {eventTypeDescription(type)}
-                    </option>
-                  ))}
-                </select>
-              </Choice>
               <Choice
                 checked={feed === 'schedule'}
                 onChoose={() => setFeed('schedule')}

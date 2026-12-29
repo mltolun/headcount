@@ -55,7 +55,6 @@ export function AgentDrawer({
   const [cron, setCron] = useState<string | null>(agent.schedule_cron);
   const [tz, setTz] = useState(agent.schedule_tz || 'UTC');
   const [enabled, setEnabled] = useState(agent.enabled);
-  const [events, setEvents] = useState(agent.event_types);
   const [name, setName] = useState(agent.name);
   const [job, setJob] = useState(agent.job);
   const [role, setRole] = useState(agent.role ?? '');
@@ -90,7 +89,6 @@ export function AgentDrawer({
     cron !== agent.schedule_cron ||
     tz !== (agent.schedule_tz || 'UTC') ||
     enabled !== agent.enabled ||
-    [...events].sort().join() !== [...agent.event_types].sort().join() ||
     customDirty;
 
   async function save() {
@@ -112,7 +110,6 @@ export function AgentDrawer({
         schedule_cron: cron,
         schedule_tz: tz,
         enabled,
-        event_types: events,
         ...config,
       });
       onSaved(res.agent);
@@ -379,7 +376,7 @@ export function AgentDrawer({
         </div>
 
         <details className="more-settings">
-          <summary>Schedule and signals</summary>
+          <summary>Schedule</summary>
           <div className="section-label">
             <CalendarClock size={13} aria-hidden="true" /> Schedule
           </div>
@@ -456,39 +453,16 @@ export function AgentDrawer({
           )}
           {agent.schedule_cron === null && !agent.feeds?.some((f) => f.kind === 'event') && (
             <div className="callout" style={{ marginBottom: 10, fontSize: 12.5 }}>
-              This agent runs when you press <strong>Run now</strong>
-              {agent.event_types.length ? ' or when one of its signals arrives.' : '.'}
+              This agent runs when you press <strong>Run now</strong>.
             </div>
           )}
-
-          <div>
-            <div className="field-label" id="agent-events" style={{ marginBottom: 5 }}>
-              Starts on these signals
-            </div>
-            <div className="pill-group" role="group" aria-labelledby="agent-events">
-              {SIGNAL_TYPES.map((ev) => {
-                const on = events.includes(ev);
-                return (
-                  <button
-                    key={ev}
-                    type="button"
-                    className={`pill yellow ${on ? 'active' : ''}`}
-                    aria-pressed={on}
-                    onClick={() => setEvents(on ? events.filter((e) => e !== ev) : [...events, ev])}
-                  >
-                    {on ? <Check size={11} /> : <Activity size={11} />} {eventTypeLabel(ev)}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
         </details>
 
         <details className="more-settings">
           <summary>What it can see</summary>
           <div className="callout" style={{ fontSize: 12.5 }}>
             <ul style={{ margin: 0, paddingLeft: 18 }}>
-              <li>Its role, your guidance, and what you type or the signal that starts it.</li>
+              <li>Its role, your guidance, and what you type or the event that starts it.</li>
               <li>
                 {readList.length
                   ? `${(custom ? week : profile?.week) ? 'The signals of the last 7 days, up to 100,' : 'The 8 newest signals'} of these types: ${readList.map(eventTypeLabel).join(', ')}.`

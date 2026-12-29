@@ -34,7 +34,6 @@ const RUN_COLUMNS = [
   'approval_title',
   'decided_at',
   'decision_note',
-  'delivery_status',
 ];
 
 exportRoutes.get('/api/export/runs.csv', async (c) => {
@@ -44,7 +43,7 @@ exportRoutes.get('/api/export/runs.csv', async (c) => {
     `SELECT r.id AS run_id, r.created_at, d.name AS department, a.name AS agent, r.trigger,
             CASE WHEN r.cancelled_at IS NOT NULL THEN 'cancelled' ELSE r.status END AS status, r.summary, r.verdict,
             r.evaluation_score AS score, r.tokens_in, r.tokens_out, r.cost_usd, r.latency_ms, ap.kind AS approval_kind,
-            ap.status AS approval_status, ap.title AS approval_title, ap.decided_at, ap.decision_note, ap.delivery_status
+            ap.status AS approval_status, ap.title AS approval_title, ap.decided_at, ap.decision_note
      FROM runs r JOIN departments d ON d.id = r.department_id JOIN agents a ON a.id = r.agent_id
      LEFT JOIN approvals ap ON ap.run_id = r.id ${clause} ORDER BY r.created_at DESC LIMIT 5000`,
   );

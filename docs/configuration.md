@@ -41,9 +41,6 @@ One Worker serves both the API and the static React app. The single Cron Trigger
 | `APP_PASSWORD` | Secret | Optional | Fixes the passcode instead |
 | `SESSION_SECRET` | Secret | Yes | HMAC key for session cookies |
 | `LLM_API_KEY` | Secret | Optional | OpenAI-compatible provider |
-| `SIGNALS_TOKEN` | Secret | Optional | One shared token for `POST /api/signals`. Prefer a token per tool from the **Connect** page |
-| `ACTION_WEBHOOK_URL`, `ACTION_WEBHOOK_SECRET` | Secrets | Optional | Where approved actions are sent, and the signing key |
-| `ALERT_WEBHOOK_URL` | Secret | Optional | Slack or Discord address for alerts |
 | `LLM_ALLOWED_HOSTS` | Variable | Optional | Hosts the provider key may be sent to |
 | `INJECTION_FILTER` | Variable | Optional | Refuse suspected prompt injection instead of flagging it |
 
@@ -64,14 +61,10 @@ Create `.dev.vars` from `.dev.vars.example` for local development. In production
 | --- | --- | --- | --- | --- |
 | `SETUP_CODE` | Secret | For new installs | — | At least 16 random characters. Allows creating the passcode in the browser while there is none. |
 | `APP_PASSWORD` | Secret | No | — | Sets the passcode here instead of in the browser, and takes priority. At least 12 characters. Changing it signs everyone out. |
-| `SESSION_SECRET` | Secret | **Yes** | — | Random string of at least 32 characters used to HMAC-sign session cookies and encrypt stored product notice secrets. Changing it signs everyone out, a passcode created in the browser stops working (run `npm run passcode:reset`), and connected products must re-send their manifest to store their notice secret again. |
+| `SESSION_SECRET` | Secret | **Yes** | — | Random string of at least 32 characters used to HMAC-sign session cookies and passcode hashes. Changing it signs everyone out and a passcode created in the browser stops working (run `npm run passcode:reset`). |
 | `LLM_API_KEY` | Secret | No | — | Bearer key for `openai_compatible` providers. Required before switching to that provider. |
 | `LLM_ALLOWED_HOSTS` | Variable | No | `api.openai.com` | Comma-separated hosts the key may be sent to, such as `openrouter.ai,api.groq.com`. When set, it replaces the default. |
 | `INJECTION_FILTER` | Variable | No | warn | `block` refuses text that looks like a prompt injection. See [the filter](security-gateway.md#the-injection-filter). |
-| `SIGNALS_TOKEN` | Secret | No | — | When set, `POST /api/signals` accepts `Authorization: Bearer <token>` without a session cookie. At least 32 characters. |
-| `ACTION_WEBHOOK_URL` | Secret | No | — | `https://` address that receives approved actions. See [Action webhook](#action-webhook). |
-| `ACTION_WEBHOOK_SECRET` | Secret | No | — | Signs those requests. Nothing is sent unless both are set. |
-| `ALERT_WEBHOOK_URL` | Secret | No | — | `https://` address that hears about new approvals and failures. See [Alerts](#alerts). |
 
 `wrangler.jsonc` declares `secrets.required: ["SESSION_SECRET"]`, so `wrangler deploy` reminds you if it is missing. Generate a secret with `openssl rand -hex 32`.
 
@@ -107,7 +100,6 @@ npm run db:migrate:remote
 # 3. Set secrets (each command prompts for the value; nothing is written to disk)
 npx wrangler secret put SETUP_CODE         # 16+ random characters, for creating the passcode
 npx wrangler secret put SESSION_SECRET
-npx wrangler secret put SIGNALS_TOKEN      # optional, for incoming webhooks
 npx wrangler secret put LLM_API_KEY        # optional, for OpenAI-compatible models
 
 # 4. Build and deploy
@@ -181,7 +173,7 @@ npx wrangler d1 execute headcount-db --remote --command "SELECT COUNT(*) FROM ap
 npx wrangler d1 export headcount-db --remote --output backup-$(date +%F).sql
 ```
 
-Set **Settings → Delete finished work after (days)** to remove old finished runs, signals, and activity. The minimum is 35 days, so this month's spend stays correct; 0 keeps everything. Open runs and undelivered actions are never deleted.
+Set **Settings → Delete finished work after (days)** to remove old finished runs, signals, and activity. The minimum is 35 days, so this month's spend stays correct; 0 keeps everything. Open runs and unreported product operations are never deleted.
 
 The in-app exports (`/api/export/runs.csv`, `/api/export/evaluations.csv`, linked from Runs, Performance, and Settings) return up to 5,000 rows as CSV and prefix text cells that start with `=`, `+`, `-`, or `@` with a quote to block spreadsheet formula injection.
 
@@ -191,7 +183,7 @@ The `audit_log` table records sign-ins, run requests, approvals, evaluations, au
 
 ### Agents
 
-Each agent has an id, department, name, one-line job, a role, your guidance (stored as `instructions`), optional cron schedule with its own IANA timezone, zero or more event types it listens for. The seven ready-made agents have fixed roles in `src/shared/agents.ts`. A **custom agent** is created and edited from **Connect → Add a case** or `POST /api/agents`; it stores its own role, never, approval mode, and which built-in signals it reads. Agents can be paused from the agent drawer; paused agents cannot be run manually, scheduled, or triggered by signals.
+Each agent has an id, department, name, one-line job, a role, your guidance (stored as `instructions`), and an optional cron schedule with its own IANA timezone. The seven ready-made agents have fixed roles in `src/shared/agents.ts`. A **custom agent** is created and edited from **Connect → Add a case** or `POST /api/agents`; it stores its own role, never, approval mode, and which built-in signal kinds it reads. Agents get work from a connected product's event, a schedule, or a manual run. Agents can be paused from the agent drawer; paused agents cannot be run manually, scheduled, or started by an event.
 
 What an agent is given is described in [What agents know](data-integration.md#what-a-live-agent-is-given).
 
@@ -200,78 +192,31 @@ What an agent is given is described in [What agents know](data-integration.md#wh
 - One platform Cron Trigger (`* * * * *`) calls `runScheduler()` every minute. That function handles every agent's individual cron expression in that agent's timezone using `croner`.
 - The first check after an agent gets a schedule only works out its next time. This stops a deployment from starting a burst of late runs.
 - When `next_run_at <= now`, the scheduler creates one run and advances `next_run_at` in a single transaction (`trigger = 'schedule'`, `trigger_ref = schedule:<agentId>:<window>`). If two ticks overlap, only one claims the window. If one agent fails, the others still run and its window is retried on the next tick.
-- The scheduler can be paused workspace-wide via **Settings → Scheduled runs** (`schedule_enabled`). Manual runs and signals still work.
+- The scheduler can be paused workspace-wide via **Settings → Scheduled runs** (`schedule_enabled`). Manual runs and Connect events still work.
 - `POST /api/scheduler/tick` (the **Start due agents now** button) runs the same logic on demand.
 - Editing an agent's schedule or timezone in the drawer recomputes its next run time; clearing the cron removes it from the scheduler. Cron expressions are standard 5-field (`minute hour day-of-month month day-of-week`); choose a preset in the agent's panel or write your own.
 
 Default schedules (UTC until you change an agent's timezone):
 
-| Agent | Cron | Listens for |
-| --- | --- | --- |
-| Support · First responder | — | `ticket.created` |
-| Content · Idea miner | — | `question.received` |
-| Content · Writer | `0 10 * * 1,3,5` | — |
-| Sales · Sales writer | `0 10 * * 2,4` | `lead.added` |
-| Research · Weekly review | `0 6 * * 1` | — |
-| Finance · Invoice clerk | — | — |
-| Finance · Expense sorter | `0 18 * * *` | `charge.created` |
+| Agent | Cron |
+| --- | --- |
+| Content · Writer | `0 10 * * 1,3,5` |
+| Sales · Sales writer | `0 10 * * 2,4` |
+| Research · Weekly review | `0 6 * * 1` |
+| Finance · Expense sorter | `0 18 * * *` |
 
 These are suggestions: an agent you add starts only with the work you choose for it.
 
-### Signals and external webhooks
+### Connected apps and events
 
-A signal tells Headcount that something happened, such as a new ticket. It starts one run for every active agent that listens for that type. For step-by-step setup, see [Connect your first tool](walkthrough.md). This section is the reference.
+Headcount accepts work from outside only through the [connect contract](connect-contract.md). A connected app or website creates a token on **Connect**, declares its events and operations with `PUT /api/connect/v1/manifest` (or the owner configures a case on Connect), and sends CloudEvents with `POST /api/connect/v1/events`. Each accepted event is stored as a signal and starts the agents the owner assigned to that event.
 
-`POST /api/signals` body:
+The product fetches decisions with `GET /api/connect/v1/decisions`, carries out approved operations with its own credentials, and reports what happened with `POST /api/connect/v1/results`. Headcount makes no outbound webhook calls: it never posts approved actions, alerts, or decision notices anywhere. Polling is the only way a product learns about a decision, and a decision stays on the list until the product reports a final result.
 
-| Field | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `type` | string | Yes | One of `ticket.created`, `question.received`, `lead.added`, `charge.created` |
-| `title` | string | Yes | Up to 240 characters |
-| `body` | string | No | Up to 4,000 characters; agents see all of it when the signal starts them, and about the first 700 in the recent list |
-| `subject` | string \| null | No | Customer, company, or system the signal is about (up to 160 chars) |
-| `source` | string | No | Label such as `zendesk`, `stripe`, `console` (up to 40 chars) |
-| `payload` | object | No | JSON stored with the signal, up to 16,000 characters. Not sent to models |
-
-Send an `Idempotency-Key` header (up to 200 characters) with the event's own id. A repeat returns `200` with the first result and `"duplicate": true`, and creates no new runs. Keys are forgotten when retention deletes the signal.
-
-Authentication options:
-
-1. **Owner session cookie** — what the in-app "Send a signal" dialog uses. Same-origin check applies.
-2. **Tool token** — create one per tool on the **Connect** page, and send `Authorization: Bearer <token>`. Only its SHA-256 hash is stored, and removing the tool ends it at once. The same token authenticates the `/api/connect/v1/*` contract routes for that tool. The signal's `source` is the tool's name, whatever the request says, and its `Idempotency-Key` values are separate from other tools'. Unless turned off, [personal details are hidden](data-integration.md#hiding-personal-details) and `payload` is not kept. Up to 20 tools.
-3. **Shared secret** — set the optional `SIGNALS_TOKEN` Worker secret, at least 32 characters, and send `Authorization: Bearer <SIGNALS_TOKEN>`. Only `POST /api/signals` accepts this token; it is compared in constant time, and a wrong or missing token falls through to normal session auth (`401`). A token shorter than 32 characters is refused with `503`.
-
-To add many rows without starting agents, use [**Connect → Import a CSV file**](data-integration.md#importing-a-file). It does not count toward the limit below.
-
-Response: `202 Accepted` with `{ "signal_id": "sig-…", "run_ids": ["run-…", …], "duplicate": false }`. If no enabled agent listens for the type, `run_ids` is empty.
-
-To connect a helpdesk, use the [Zendesk relay](connect-zendesk.md), or start from [`examples/signal-relay.mjs`](../examples/signal-relay.mjs); both check the sender and trim the ticket before forwarding it. See [the walkthrough](walkthrough.md#part-4-connect-your-own-helpdesk).
-
-With `curl`:
-
-```bash
-curl -X POST https://your-worker.example.workers.dev/api/signals \
-  -H "Authorization: Bearer $SIGNALS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"type":"lead.added","source":"crm","subject":"Acme Co","title":"Acme Co — expanding support team","body":"Hiring 3 support reps."}'
-```
-
-Notes:
-
-- At most 60 signals per minute are accepted in total; after that the API returns `429`. Each matching enabled agent creates one run, and every run follows the normal queue, gate, and spot-check path.
-- To choose which signals wake an agent, open it on the Organization page and use the signal switches.
-- Signal text can contain prompt-injection attempts if your sources are untrusted. The model only produces text/artifacts/a gate request; Headcount carries out no actions itself, and the action webhook sends only what you approve. Still, treat artifacts from untrusted inputs as untrusted.
-
-### Connected product notices
-
-A product that follows the [connect contract](connect-contract.md) normally polls `GET /api/connect/v1/decisions`. It may also include `notifications: { url, secret }` in its manifest to receive a signed `decision.available` request when a terminal decision is ready. Leave `notifications` out to keep the current setting, or send `null` to remove it.
-
-- `url` must be a public `https://` address without credentials. Loopback, private, link-local, and `.internal` addresses are refused.
-- `secret` must be at least 16 characters. It is stored with the tool and signs each notice.
-- The request has `webhook-id: <approval id>`, `webhook-timestamp: <unix seconds>`, and `webhook-signature: v1,<base64>`, where `<base64>` is HMAC-SHA-256 of `<webhook-id>.<webhook-timestamp>.<raw body>` with the secret.
-- The body is `{ "event": "decision.available", "approval_id": "…", "decided_at": "…" }`. It contains no draft text or record details; the product still fetches the decision with its token.
-- Any `2xx` answer within 10 seconds counts as delivered; redirects do not. Failures retry with growing delays, up to eight attempts. A failed notice is recorded in the activity log, and pending notices are not deleted by retention.
-- Notices are a latency improvement, not a delivery guarantee. The decision stays on the polling list until the product reports a final result, so a missed or repeated notice is safe.
+- Connected-product contract calls are limited to 120 requests per minute per tool (`429` with `Retry-After`).
+- An event is at most 16 KB. Every accepted event ends in a terminal decision, including `failed` or `cancelled` when the agent run ends before proposing an action.
+- Signal text can contain prompt-injection attempts. The model only produces text/artifacts/a gate request; Headcount never carries out an action itself. Treat artifacts from untrusted inputs as untrusted.
+- Use [**Connect → Import a CSV file**](data-integration.md#importing-a-file) to add rows without starting agents.
 
 ## Autonomy and trust
 
@@ -318,50 +263,7 @@ where `hashString` is FNV-1a over the run id. The same run always gets the same 
 - **Reject** → the run is marked `rejected`.
 - Every decision writes an evaluation row with `source = 'decision'` and verdict `good` (approved) or `needs_work` (rejected), with no numeric score. If the owner later rates the run, their rating replaces that row (`source = 'owner'`, score 1–5).
 - A pending request can be decided once; repeat decisions return `409`.
-
-### Action webhook
-
-By default, approving something only records your decision. To pass approved actions to your own system, set both `ACTION_WEBHOOK_URL` (https) and `ACTION_WEBHOOK_SECRET`. Headcount then sends a `POST` for each approved hard gate. Rejections and spot checks are never sent, nor are approvals decided before you set it up.
-
-```json
-{
-  "event": "action.approved",
-  "approval_id": "apr-…",
-  "action": {
-    "type": "refund",
-    "title": "Refund duplicate $49 charge",
-    "description": "…",
-    "amount_cents": 4900,
-    "currency": "USD",
-    "source": "agent"
-  },
-  "decision": { "note": "Duplicate only", "decided_at": "2026-12-28T09:00:00.000Z" },
-  "run": { "id": "run-…", "agent_id": "support-reply", "department_id": "support", "input": "…", "output": "…", "artifacts": [] }
-}
-```
-
-`amount_cents` is the amount times 100, whatever the currency. `currency` is an ISO 4217 code. When the currency cannot be known, the amount is sent as `null` with `source: "policy"`.
-
-[`examples/webhook-receiver.mjs`](../examples/webhook-receiver.mjs) is a sample receiver that follows the rules below.
-
-Your receiver must:
-
-1. **Verify the signature.** `X-Headcount-Signature` is `t=<unix seconds>,v1=<hex>`, where the hex value is HMAC-SHA-256 of `<t>.<raw body>` with your secret. Compare in constant time and refuse requests more than a few minutes old.
-2. **Ignore repeats.** The same action can arrive more than once. Recognise it by `approval_id` in the body. The `Idempotency-Key` header holds the same ID, but the signature does not cover headers, so do not rely on it.
-3. **Act only on `source: "agent"`.** That is a typed request from the agent. `"policy"` means the Worker held the run on its own, so there is no typed amount: treat it as a task for a person.
-4. **Apply its own limits,** such as a maximum refund and the currencies you accept. The run's text was written by a model and must not be treated as instructions.
-
-Any `2xx` answer within 10 seconds counts as delivered; redirects do not. Other results are tried up to eight times over about two hours. After that the approval shows the error and a **Send again** button.
-
-### Alerts
-
-Set `ALERT_WEBHOOK_URL` to a Slack or Discord webhook address to hear about new approvals, failed runs, and approved actions that could not be delivered:
-
-```bash
-npx wrangler secret put ALERT_WEBHOOK_URL
-```
-
-At most once a minute you get one message, such as `Headcount: 2 new approvals, 1 failed run.` It contains only counts, never customer text. If the message cannot be sent, the next one covers the same period. The body is `{"content": "…"}` for Discord and `{"text": "…"}` for everything else. Alerts are sent by the every-minute check, so they cannot tell you if that check itself stops.
+- Approving records your decision. Headcount does not send or carry anything out; a product following the [connect contract](connect-contract.md) fetches the decision and acts itself.
 
 ### Metrics
 
@@ -437,7 +339,7 @@ For live providers the Worker builds a system prompt from the agent's name, job,
 
 ## API reference
 
-All `/api/*` routes require a valid `hc_session` cookie, except `/api/health`, `/api/auth/*`, token-authenticated `POST /api/signals`, and the `/api/connect/v1/*` contract routes, which use a product token from **Connect**. On cookie routes, state-changing requests with a mismatched `Origin` header are rejected with `403`. Connected-product calls are limited to 120 requests per minute per tool (`429` with `Retry-After` beyond that). Errors are JSON `{ "error": "message", "code"?: "…" }` with an appropriate status (`400`, `401`, `403`, `404`, `409`, `413`, `429`, `503`); security refusals add classification details for the signed-in owner. The full description, with all fields and limits, is in [openapi.json](openapi.json).
+All `/api/*` routes require a valid `hc_session` cookie, except `/api/health`, `/api/auth/*`, and the `/api/connect/v1/*` contract routes, which use a product token from **Connect**. On cookie routes, state-changing requests with a mismatched `Origin` header are rejected with `403`. Connected-product calls are limited to 120 requests per minute per tool (`429` with `Retry-After` beyond that). Errors are JSON `{ "error": "message", "code"?: "…" }` with an appropriate status (`400`, `401`, `403`, `404`, `409`, `413`, `429`, `503`); security refusals add classification details for the signed-in owner. The full description, with all fields and limits, is in [openapi.json](openapi.json).
 
 | Method & path | Purpose |
 | --- | --- |
@@ -450,7 +352,7 @@ All `/api/*` routes require a valid `hc_session` cookie, except `/api/health`, `
 | `GET /api/org` | Departments with their agents and totals |
 | `PATCH /api/departments/:id` | Body `{ autonomy: 0–100, notes }`, either or both |
 | `POST /api/agents` | Body `{ department_id, name, job, role, never?, gate_mode?, reads?, week?, instructions? }`; creates a custom agent, switched off |
-| `PATCH /api/agents/:id` | Body subset of `{ instructions, schedule_cron, schedule_tz, enabled, event_types }`; custom agents also accept `{ name, job, role, never, gate_mode, reads, week }` |
+| `PATCH /api/agents/:id` | Body subset of `{ instructions, schedule_cron, schedule_tz, enabled }`; custom agents also accept `{ name, job, role, never, gate_mode, reads, week }` |
 | `POST /api/agents/:id/add` | Body `{ feed, … }`; adds an agent to the team, switched off, or gives it more work |
 | `DELETE /api/agents/:id` | Takes an agent off the team; its work is kept |
 | `POST /api/agents/:id/run` | Body `{ input?, test? }`; creates and dispatches a manual run (`202`) |
@@ -461,18 +363,16 @@ All `/api/*` routes require a valid `hc_session` cookie, except `/api/health`, `
 | `POST /api/runs/:id/rerun` | Re-runs a finished run with the same input (`409` if still open) |
 | `GET /api/approvals?status=pending\|decided\|all&limit=&offset=` | Approval list; pending ones include their artifacts |
 | `POST /api/approvals/:id/decide` | Body `{ decision: approved\|rejected, note? }` |
-| `POST /api/approvals/:id/redeliver` | Retries a failed action webhook delivery |
 | `DELETE /api/demo` | Removes the demo data and keeps your own work |
 | `PATCH /api/sources/{id}/operations/{name}` | Body `{ enabled }`; switches a product's operation |
 | `DELETE /api/sources/:id/events/:type/agents/:agent` | Removes an agent from a product's event |
 | `/api/connect/v1/…` | The [connect contract](connect-contract.md), with a product's token |
 | `POST /api/start` | Body `{ org_name, owner_name, timezone }`; removes demo/simulated work and returns agents to the catalogue switched off |
-| `GET /api/schedule` | Schedules, event rules, upcoming runs, server time |
+| `GET /api/schedule` | Schedules, upcoming runs, server time |
 | `POST /api/scheduler/tick` | Runs the scheduler now; returns `{ initialized, due, recovered, errors, runIds, skipped?, server_time }` |
 | `GET /api/performance?window=7\|30\|90&days=7\|14\|30` | Totals, per-department metrics + recommendation + trend, company trend |
 | `GET /api/settings` | Settings plus integration meta and month-to-date spend |
 | `PATCH /api/settings` | Subset of `{ org_name, owner_name, provider, model, base_url, timezone, schedule_enabled, monthly_budget_usd, daily_run_limit, price_in_usd, price_out_usd, strict_gates, retention_days, max_amount, company_notes }` |
-| `POST /api/signals` | Ingest a signal (session, tool token, or `SIGNALS_TOKEN`) |
 | `POST /api/signals/import` | Body `{ type, items: [{ title, body?, subject?, n? }], mask? }`, up to 100 items; starts no runs. `n` tells identical rows apart |
 | `GET /api/connect` | Setup checklist, connected tools, and the newest signals |
 | `POST /api/sources` | Body `{ name, mask? }`; returns the tool's token once (`201`) |
@@ -490,7 +390,6 @@ All `/api/*` routes require a valid `hc_session` cookie, except `/api/health`, `
 - **Failed runs:** a run that uses all its attempts is marked `failed` with its last error; use **Run again**. Messages reach `headcount-runs-dlq` only if the Worker cannot record the outcome, for example while D1 is down. The scheduler recovers those runs, so the queue rarely needs attention.
 - **Backups:** take periodic `wrangler d1 export` dumps, or use D1's Time Travel from the dashboard.
 - **Session invalidation:** resetting the passcode, or changing `APP_PASSWORD` or `SESSION_SECRET`, signs out every session. Signing out only clears that browser's cookie.
-- **Rotating `SIGNALS_TOKEN`:** update the secret and every webhook sender together.
 - **Cleanup:** remove the demo from Settings, and use the retention setting for old work.
 
 ## Upgrading and rolling back
@@ -507,7 +406,7 @@ To roll back the code, run `npx wrangler rollback`. Migrations are written so th
 
 ## Questions
 
-**Does approving something pay or send it?** No. It records your decision, unless you connect the [action webhook](#action-webhook).
+**Does approving something pay or send it?** No. It records your decision. A product that follows the [connect contract](connect-contract.md) fetches the decision and carries it out itself.
 
 **Can I use it for a team?** No. There is one passcode and one owner.
 
@@ -521,14 +420,15 @@ To roll back the code, run `npx wrangler rollback`. Migrations are written so th
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| A tool gets `401` or `503` from `/api/signals` | A removed or wrong tool token, or a wrong or short `SIGNALS_TOKEN` | See [If something fails](walkthrough.md#if-something-fails) |
+| A connected app gets `401` from `/api/connect/v1/*` | Its token was removed or is wrong, or it is calling a console route | Use the token from **Connect**, and only call the `/api/connect/v1/*` routes with it |
+| A connected app gets `429` | It made more than 120 calls in a minute | Wait for `Retry-After`, then poll less often |
 | Login page says setup is not finished (`503`) | `SESSION_SECRET` missing or short, or `APP_PASSWORD` set and short | If it is missing, `npm run setup`, or `npm run init:local` on your own computer. Neither changes an existing value: replace a short one with `npx wrangler secret put <NAME>`, or edit `.dev.vars` |
 | Login page asks for a setup link | No passcode yet, and no `SETUP_CODE` | `npm run passcode:reset` |
 | `401` on every API call right after login | A proxy sends `x-forwarded-proto: https` to a browser using `http://`, so the cookie is marked `Secure` and dropped; or clock skew | Use `https://`, and check the proxy and the clock |
 | Runs stay `queued` | A retry is pending, or the queue consumer is not deployed or has a different name | Check `wrangler.jsonc` producer/consumer/DLQ names; check `wrangler tail`; on Cloudflare, ensure the queue exists |
 | "Failed to start the remote proxy session" | Started with the remote-only `AI` binding and no Cloudflare login | Use `npm run dev`, or run `npx wrangler login` before `npm run dev:ai` |
 | A page shows an error after an upgrade | The database is missing a change | `npm run db:migrate:remote` |
-| The console is empty | New installs start blank | Send a signal, run an agent, or load the demo with `npm run demo:local` |
+| The console is empty | New installs start blank | Connect an app and send an event, run an agent, import a CSV, or load the demo with `npm run demo:local` |
 | A live run fails with a budget or daily limit message | The limit in Settings was reached | Raise it, or wait for the next day or month (UTC) |
 | A live run says the model was deprecated | The provider retired it | Choose a current model in Settings |
 | Scheduled agents never fire | Schedules are lazily initialized; first tick only sets `next_run_at` | Wait for the next matching minute after the first tick, or check `wrangler tail`; confirm Settings → Scheduled runs is on and the agent is enabled |

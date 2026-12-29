@@ -40,14 +40,13 @@ CI runs the same checks, follows the README quick start without Cloudflare crede
 | `src/worker/app.ts`, `src/worker/routes/` | HTTP routes, one file per area: validation, status codes, response shapes. Shared request parsing is in `http.ts`. |
 | `src/worker/repo.ts`, `insights.ts` | Database row types and queries. |
 | `src/worker/auth.ts`, `lib.ts` | Sessions and sign-in; settings, audit log, and small helpers. |
-| `src/worker/alerts.ts`, `cron.ts` | Chat alerts; schedule parsing. |
+| `src/worker/cron.ts` | Schedule parsing. |
 | `src/worker/engine.ts` | Run lifecycle, queue dispatch, approvals, evaluation, scheduler, signal ingestion. |
 | `src/worker/gates.ts` | Which runs must stop for approval, per agent. |
-| `src/worker/delivery.ts` | The signed webhook for approved actions. |
 | `src/worker/simulation/` | Deterministic simulators, one file per department. Each returns a summary, output, artifacts, and an optional gate request. |
 | `src/worker/llm.ts` | Live provider adapters and the JSON output contract. |
 | `src/client/pages/` | One file per top-level screen. The Connect page's cards are in `pages/connect/`. |
-| `src/client/components/` | Shared UI: drawers, org chart, autonomy dial, signals dialog, primitives. |
+| `src/client/components/` | Shared UI: drawers, org chart, autonomy dial, primitives. |
 | `src/client/styles/` | Stylesheets, imported in order by `styles.css`. Reuse existing tokens and patterns before adding new ones. |
 | `migrations/` | The database. `0001_init.sql` creates it; later changes are new numbered files. |
 | `seeds/` | Optional demo history. |
@@ -56,7 +55,7 @@ CI runs the same checks, follows the README quick start without Cloudflare crede
 | `tests/` | Vitest suites. `setup.ts` applies migrations to each isolated D1 database. |
 | `e2e/` | Playwright browser and accessibility tests. |
 | `src/shared/api.ts` | The body of each API response. The schemas in `openapi.json` are generated from it. |
-| `examples/` | A receiver for the action webhook, relays for signals (generic and Zendesk), and an n8n workflow. |
+| `examples/` | The Connect client helper and the contact-form connector template. |
 
 ## Guiding principles
 
@@ -115,10 +114,10 @@ Write the role for any company. What only fits one belongs in the owner's guidan
 
 ## Adding a way to bring in data
 
-1. **Inward only.** Send data to `POST /api/signals` with the tool's own token. Do not store another service's password in Headcount.
-2. **Check the sender.** A relay must verify the source's signature and forward nothing it did not verify. Use the shared Web Crypto helpers in `src/shared/signing.ts`; where the source signs a timestamp, refuse old requests. The generic sample has none to check, so it relies on the event id to ignore repeats.
-3. **Send less.** Forward only the fields the job needs, and use `mask` from `src/shared/mask.ts`. Add a test for each new pattern, including what it must keep.
-4. **Make repeats harmless.** Send the event's own ID as `Idempotency-Key`.
+1. **Use the Connect contract.** Headcount has no one-way signal endpoint and sends no webhooks. Use the [connect contract](docs/connect-contract.md) and the [Connect SDK](sdk/headcount-connect/): the app registers a manifest, sends CloudEvents, polls decisions, and reports results. Do not store another service's password in Headcount.
+2. **Check the sender.** If your app receives callbacks from its own users, verify their signatures and forward nothing you did not verify, using the shared Web Crypto helpers in `src/shared/signing.ts` where useful. Where the source signs a timestamp, refuse old requests.
+3. **Send less.** Forward only the fields the job needs, and use `mask` from `src/shared/mask.ts` where text is untrusted. Add a test for each new pattern, including what it must keep.
+4. **Make repeats harmless.** Send the record event with its own stable id and version so repeat deliveries and record updates behave correctly.
 5. **Mind what agents can see.** Changing what a live run reads (`reads` in `src/shared/agents.ts`, or `src/worker/llm.ts`) changes what can leak into a message. Explain it in the pull request.
 6. **Say what you tested.** State in its guide whether it ran against the real service. Keep the **Connect** page, its guide in `docs/`, and [company data](docs/data-integration.md) in step.
 
@@ -143,7 +142,7 @@ Write the role for any company. What only fits one belongs in the owner's guidan
 - Accessibility polish (keyboard navigation in the org chart, focus states, contrast checks).
 - Documentation improvements, screenshots, and deployment walkthroughs.
 - New signal types.
-- Receivers for the action webhook in other languages.
+- Connect examples for other frameworks or languages.
 - Additional provider presets (base URL hints, model examples) — without hardcoding vendor assumptions into the core.
 
 ## License

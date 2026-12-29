@@ -161,9 +161,9 @@ organizationRoutes.post('/api/agents', async (c) => {
   const id = newId('agent');
   const now = nowIso();
   await c.env.DB.prepare(
-    `INSERT INTO agents (id, department_id, name, job, instructions, schedule_tz, event_types, tools, enabled, sort_order,
+    `INSERT INTO agents (id, department_id, name, job, instructions, schedule_tz, tools, enabled, sort_order,
        created_at, updated_at, added, by_hand, custom, role, never, gate_mode, reads, week)
-     VALUES (?, ?, ?, ?, ?, ?, '[]', '[]', 0, ?, ?, ?, 1, 0, 1, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, '[]', 0, ?, ?, ?, 1, 0, 1, ?, ?, ?, ?, ?)`,
   )
     .bind(
       id,
@@ -195,7 +195,6 @@ organizationRoutes.patch('/api/agents/:id', async (c) => {
     schedule_cron?: unknown;
     schedule_tz?: unknown;
     enabled?: unknown;
-    event_types?: unknown;
     name?: unknown;
     job?: unknown;
     role?: unknown;
@@ -214,7 +213,6 @@ organizationRoutes.patch('/api/agents/:id', async (c) => {
   let scheduleCron = agent.schedule_cron;
   let scheduleTz = agent.schedule_tz;
   let enabled = agent.enabled;
-  let eventTypes = agent.event_types;
   let name = agent.name;
   let job = agent.job;
   let role = agent.role ?? '';
@@ -289,20 +287,12 @@ organizationRoutes.patch('/api/agents/:id', async (c) => {
     if (enabled && !agent.added) throw new ApiError(409, `Add ${agent.name} to your team first.`);
     if (enabled !== agent.enabled) changed.push(enabled ? 'resumed' : 'paused');
   }
-  if (data.event_types !== undefined) {
-    const types = data.event_types;
-    if (!Array.isArray(types) || !types.every((t) => SIGNAL_TYPES.includes(t as SignalType))) {
-      throw new ApiError(400, `Event types must be a list of: ${SIGNAL_TYPES.join(', ')}.`);
-    }
-    eventTypes = SIGNAL_TYPES.filter((t) => types.includes(t));
-    changed.push('signals');
-  }
-  if (!['instructions', 'schedule_cron', 'schedule_tz', 'enabled', 'event_types', ...configKeys].some((k) => k in data))
+  if (!['instructions', 'schedule_cron', 'schedule_tz', 'enabled', ...configKeys].some((k) => k in data))
     throw new ApiError(400, 'Nothing to update.');
 
   const nextRun = enabled && scheduleCron ? nextCronRun(scheduleCron, scheduleTz, new Date()) : null;
   await c.env.DB.prepare(
-    `UPDATE agents SET instructions = ?, schedule_cron = ?, schedule_tz = ?, enabled = ?, event_types = ?, next_run_at = ?,
+    `UPDATE agents SET instructions = ?, schedule_cron = ?, schedule_tz = ?, enabled = ?, next_run_at = ?,
        updated_at = ?, name = ?, job = ?, role = ?, never = ?, gate_mode = ?, reads = ?, week = ? WHERE id = ?`,
   )
     .bind(
@@ -310,7 +300,6 @@ organizationRoutes.patch('/api/agents/:id', async (c) => {
       scheduleCron,
       scheduleTz,
       enabled ? 1 : 0,
-      JSON.stringify(eventTypes),
       nextRun,
       nowIso(),
       name,
@@ -345,8 +334,8 @@ organizationRoutes.post('/api/agents/:id/add', async (c) => {
     instructions?: unknown;
   }>(c);
   const feed = data.feed;
-  if (feed !== 'event' && feed !== 'signal' && feed !== 'schedule' && feed !== 'manual')
-    throw new ApiError(400, 'feed must be event, signal, schedule, or manual.');
+  if (feed !== 'event' && feed !== 'schedule' && feed !== 'manual')
+    throw new ApiError(400, 'feed must be event, schedule, or manual.');
 
   let instructions = agent.instructions;
   if (data.instructions !== undefined) {
@@ -357,7 +346,6 @@ organizationRoutes.post('/api/agents/:id/add', async (c) => {
   // What a catalogue agent came with is only a suggestion. It starts with the chosen source and nothing else.
   let cron = agent.added ? agent.schedule_cron : null;
   let tz = agent.schedule_tz;
-  let types = agent.added ? agent.event_types : [];
   const statements: D1PreparedStatement[] = [];
   if (feed === 'schedule') {
     if (typeof data.schedule_tz !== 'string' || !validTimezone(data.schedule_tz))
@@ -366,10 +354,6 @@ organizationRoutes.post('/api/agents/:id/add', async (c) => {
     const validation = validateCron(String(data.schedule_cron ?? ''), tz);
     if (!validation.ok) throw new ApiError(400, validation.error);
     cron = String(data.schedule_cron).trim().replace(/\s+/g, ' ');
-  } else if (feed === 'signal') {
-    if (!SIGNAL_TYPES.includes(data.type as SignalType))
-      throw new ApiError(400, `type must be one of: ${SIGNAL_TYPES.join(', ')}.`);
-    types = SIGNAL_TYPES.filter((t) => types.includes(t) || t === data.type);
   } else if (feed === 'event') {
     const operations = data.operations ?? [];
     if (typeof data.source_id !== 'string' || typeof data.type !== 'string' || !Array.isArray(operations))
@@ -407,19 +391,9 @@ organizationRoutes.post('/api/agents/:id/add', async (c) => {
   const nextRun = enabled && cron ? nextCronRun(cron, tz, new Date()) : null;
   statements.push(
     c.env.DB.prepare(
-      `UPDATE agents SET added = 1, enabled = ?, instructions = ?, schedule_cron = ?, schedule_tz = ?, event_types = ?,
+      `UPDATE agents SET added = 1, enabled = ?, instructions = ?, schedule_cron = ?, schedule_tz = ?,
          next_run_at = ?, by_hand = ?, updated_at = ? WHERE id = ?`,
-    ).bind(
-      enabled ? 1 : 0,
-      instructions,
-      cron,
-      tz,
-      JSON.stringify(types),
-      nextRun,
-      feed === 'manual' ? 1 : 0,
-      nowIso(),
-      id,
-    ),
+    ).bind(enabled ? 1 : 0, instructions, cron, tz, nextRun, feed === 'manual' ? 1 : 0, nowIso(), id),
   );
   await c.env.DB.batch(statements);
   await audit(c.env, 'owner', 'agent.added', 'agent', id, `${agent.name}: fed by ${feed}`);

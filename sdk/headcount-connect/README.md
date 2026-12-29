@@ -1,6 +1,6 @@
 # `@headcount/connect`
 
-A dependency-free client for Headcount's [Connect contract](../../docs/connect-contract.md). It wraps the five calls a product makes: register a manifest, send CloudEvents, fetch decisions, report operation results, and erase deleted subjects.
+A dependency-free client for Headcount's [Connect contract](../../docs/connect-contract.md). It wraps the five calls a product makes: register a manifest, send CloudEvents, poll decisions, report operation results, and erase deleted subjects.
 
 The client holds only the Headcount-issued connected-tool token. It does not hold credentials for your email, database, or other systems, and it does not carry out actions. Your application does that after the owner approves an operation.
 

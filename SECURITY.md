@@ -42,23 +42,21 @@ Text from outside is checked and marked as data, credentials are removed, a live
 - Use a long, unique passcode (16+ characters, stored in a password manager) and a random 32-byte `SESSION_SECRET` (`openssl rand -hex 32`).
 - Put **Cloudflare Access** (or an equivalent identity-aware proxy) in front of the Worker, or restrict access with WAF rules / IP allowlists. Do not rely on the passcode alone.
 - Always serve over HTTPS. HSTS is sent on every response, but browsers only honor it over HTTPS.
-- Rotate `APP_PASSWORD`, `SESSION_SECRET`, `LLM_API_KEY`, and `SIGNALS_TOKEN` after any suspected exposure, and remove people or systems that no longer need access.
+- Rotate `APP_PASSWORD`, `SESSION_SECRET`, and `LLM_API_KEY` after any suspected exposure, and remove people or systems that no longer need access.
 - Keep Wrangler and dependencies patched (`npm audit`, `npm outdated`); Dependabot or Renovate is recommended on forks.
 
 ### Model provider key
 
 - `LLM_API_KEY` is only sent to `api.openai.com`, or to the hosts listed in the `LLM_ALLOWED_HOSTS` Worker variable. A signed-in session cannot change that list, and redirects are not followed.
 
-### Machine access to signals
+### Machine access to Connect
 
-- Tokens made on the **Connect** page are 256 random bits. Only their SHA-256 hash is stored, they are shown once, and they authorize `POST /api/signals` plus the `/api/connect/v1/*` contract routes for that tool (manifest, events, decisions, results, and subject erasure). They cannot open console routes or see another tool's decisions. **They stay valid when sessions end, including after a passcode reset.** After a suspected exposure, review **Connect** and remove any tool you did not add or no longer trust.
-- Connected-product calls are limited to 120 requests per minute per tool (`429` with `Retry-After` beyond that). The tool's `last_used_at` timestamp is refreshed at most every five minutes, not on every poll.
-- Text from those tools and from imports has [contact and payment details hidden](docs/data-integration.md#hiding-personal-details) by pattern, unless you turn that off for a tool or an import. It is not a guarantee, and does not detect names or addresses.
-- `POST /api/signals` normally requires the owner session. If the optional `SIGNALS_TOKEN` secret is configured (at least 32 characters, or it is refused), the same route also accepts `Authorization: Bearer <token>` so webhooks can deliver signals without a browser session.
-- The bearer token is compared to the secret with a constant-time digest comparison, only on `POST /api/signals`, and only when the secret is set. An absent or incorrect token falls through to the normal session check and returns `401`.
-- Bearer callers skip the browser `Origin` check by design (non-browser clients do not send `Origin`). Protect the token like an API key: send it only over HTTPS, store it in the calling system's secret store, and rotate it by updating the Worker secret and every sender together.
-- Each agent is shown only the recent signal types its job needs, plus your company notes and your notes for its department. Do not put secrets in the notes; they are sent to the model provider.
-- Hostile text in signals can reach agent prompts. It cannot execute code or carry out actions, because only an approval you give can send an action out of Headcount. Injected text can still influence what a live model writes or requests, so read approvals carefully. The API accepts 60 signals per minute, 64,000 characters per request, and 16,000 characters of `payload`; add Cloudflare rate limiting if the endpoint is public.
+- Tokens made on the **Connect** page are 256 random bits. Only their SHA-256 hash is stored, they are shown once, and they authorize only the `/api/connect/v1/*` contract routes for that tool (manifest, events, decisions, results, and subject erasure). They cannot open console routes or see another tool's decisions. **They stay valid when sessions end, including after a passcode reset.** After a suspected exposure, review **Connect** and remove any tool you did not add or no longer trust.
+- There is no public one-way signal endpoint and no shared `SIGNALS_TOKEN`. Bearer callers on the contract routes skip the browser `Origin` check by design (non-browser clients do not send `Origin`). Protect each tool token like an API key: send it only over HTTPS and store it in the calling system's secret store. Removing the tool ends the token at once.
+- Connected-product calls are limited to 120 requests per minute per tool (`429` with `Retry-After` beyond that). The tool's `last_used_at` timestamp is refreshed at most every five minutes, not on every poll. Events are at most 16 KB.
+- Text from connected tools and from imports has [contact and payment details hidden](docs/data-integration.md#hiding-personal-details) by pattern, unless you turn that off for a tool or an import. It is not a guarantee, and does not detect names or addresses.
+- Each agent is shown only the recent signal kinds its job needs, plus your company notes and your notes for its department. Do not put secrets in the notes; they are sent to the model provider.
+- Hostile text in Connect events can reach agent prompts. It cannot execute code or carry out actions in Headcount. Injected text can still influence what a live model writes or requests, so read approvals carefully. Stored signals are limited to 60 per minute across Connect events and internal ingestion; add Cloudflare rate limiting for broader request protection.
 
 ### Request and browser hardening
 
@@ -71,23 +69,17 @@ Text from outside is checked and marked as data, credentials are removed, a live
 ### AI and approval guarantees
 
 - The **hard gate is decided by the Worker** (`src/worker/gates.ts`). Agents whose job is the gated action are always held. Missing, unclear, or unreadable answers from a model are held. For agents that write to customers, the Worker also looks for gated subjects when the model says no gate is needed.
-- That last check uses **keywords in six languages, so it is not a guarantee**. Text in non-Latin scripts is always held. **Approve every message to customers** is on by default and holds every live run of those agents. Keep it on, especially if you use the action webhook. See [the limits](docs/not-implemented.md#live-models).
+- That last check uses **keywords in six languages, so it is not a guarantee**. Text in non-Latin scripts is always held. **Approve every message to customers** is on by default and holds every live run of those agents. Keep it on. See [the limits](docs/not-implemented.md#live-models).
 - Models can request the wrong amount. The approval lists figures that are not in the input, the agent's instructions, or your notes, but the owner must check it.
 - A run and its approval are saved in one transaction, so a held run always has an approval to decide.
 - Research is forced read-only: its gate is discarded even if a model returns one.
 - Spot-check sampling is deterministic from the run id and department autonomy, so retrying the same run cannot evade sampling. Re-running creates a new run with its own sample.
 - Model output is untrusted text. A live provider could produce misleading, biased, or malicious content in summaries, answers, drafts, or artifacts. Review before publishing, paying, or sending anything to a customer.
-- The codebase contains **no arbitrary code execution or real tool-calling layer**. The "tools" listed on agents are informational labels used by the simulators and prompts. The only outbound action is the optional [action webhook](#action-webhook) below. Any other must also go through the approval path. The optional alert webhook (`ALERT_WEBHOOK_URL`) sends counts of new approvals and failures, never customer text.
-
-### Action webhook
-
-- Off by default. It needs both `ACTION_WEBHOOK_URL` (https only) and `ACTION_WEBHOOK_SECRET`, which can be set only as Worker secrets, not in the console.
-- Only approved hard gates are sent, never rejections or spot checks. Requests are signed and carry a timestamp and an idempotency key. Redirects are not followed.
-- The receiver holds the real power to pay, send, or publish. It must verify the signature, ignore repeats, and apply its own limits. See the [receiver rules](docs/configuration.md#action-webhook).
+- The codebase contains **no arbitrary code execution or real tool-calling layer**. The "tools" listed on agents are informational labels used by the simulators and prompts. Headcount never sends actions, alerts, or notices outbound. The Worker's only outbound application request is to the configured model provider.
 
 ### Data and secrets
 
-- Worker secrets are stored as Worker secrets (or `.dev.vars` locally, which is gitignored), never in `wrangler.jsonc`, source code, or the database. The settings API never returns secrets. The one credential Headcount stores itself is a product's decision-notice signing secret; it is encrypted at rest with AES-GCM using a key derived from `SESSION_SECRET` (legacy plaintext values are still read until their next manifest update).
+- Worker secrets are stored as Worker secrets (or `.dev.vars` locally, which is gitignored), never in `wrangler.jsonc`, source code, or the database. The settings API never returns secrets. Headcount stores only hashes of its own passcode and connected-tool tokens. A connected app holds its own credentials and polls decisions; Headcount never stores or uses them.
 - `.dev.vars`, `.env*`, `.wrangler/`, and build output are excluded from version control. Never commit real credentials; `.dev.vars.example` contains placeholders only.
 - The Worker does not log secrets, passcodes, session cookies, or API keys. Structured error messages from model providers are truncated and shown on the run, so avoid sending confidential data to providers whose retention policies do not meet your obligations.
 - Data lives in your D1 database and Cloudflare account. Back it up (`wrangler d1 export`), set a retention period in Settings, and remove demo data before using the app with real customer information.
@@ -108,5 +100,5 @@ Text from outside is checked and marked as data, credentials are removed, a live
 - [ ] `LLM_API_KEY` is a restricted key with a spend limit at the provider.
 - [ ] Demo data is removed or intentionally kept, and a backup has been taken.
 - [ ] The monthly budget, daily limit, model prices, and retention period suit you.
-- [ ] If the action webhook is on: **Approve every message to customers** is on, and the receiver verifies signatures, ignores repeats, and has its own limits.
+- [ ] Connected apps treat operation ids as idempotency keys, check expiry and record version, and apply their own limits.
 - [ ] You have reviewed the generated artifacts and trust recommendations for your own risk tolerance.

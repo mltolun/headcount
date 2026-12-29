@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarClock, ChevronRight, Play, Send } from 'lucide-react';
+import { CalendarClock, Play } from 'lucide-react';
 import type { Agent, Department, OrgResponse, ScheduleResponse, SettingsResponse } from '@shared/types';
 import { api, patch, post } from '../api';
 import { Badge, DeptChip, EmptyState, PageError, PageLoading, Spinner, Switch, useToast } from '../components/ui';
-import { SIGNAL_TYPES, type SignalType } from '@shared/catalog';
-import { SIGNAL_SAMPLES, eventTypeDescription, eventTypeLabel } from '../labels';
 import { deptColor, formatRelative, friendlyError, utcChip } from '../utils';
 
 interface ScheduleProps {
@@ -22,7 +20,6 @@ export function Schedule({ tick, onOpenAgent, onChanged }: ScheduleProps) {
   const [error, setError] = useState<string | null>(null);
   const [ticking, setTicking] = useState(false);
   const [toggling, setToggling] = useState(false);
-  const [signaling, setSignaling] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
 
   const load = useCallback(async () => {
@@ -95,37 +92,12 @@ export function Schedule({ tick, onOpenAgent, onChanged }: ScheduleProps) {
     try {
       const res = await patch<SettingsResponse>('/api/settings', { schedule_enabled: next });
       setSettings(res);
-      toast.success(next ? 'Schedules are on.' : 'Schedules are paused. You can still run agents and send signals.');
+      toast.success(next ? 'Schedules are on.' : 'Schedules are paused. You can still run agents by hand.');
       onChanged();
     } catch (err) {
       toast.error(friendlyError(err));
     } finally {
       setToggling(false);
-    }
-  }
-
-  async function sendSignal(type: SignalType) {
-    setSignaling(type);
-    try {
-      const sample = SIGNAL_SAMPLES[type];
-      const res = await post<{ signal_id: string; run_ids: string[] }>('/api/signals', {
-        type,
-        subject: sample.subject,
-        title: sample.title,
-        body: sample.body,
-        source: 'console-sample',
-      });
-      if (res.run_ids.length) {
-        toast.success(`Signal sent. ${res.run_ids.length} agent${res.run_ids.length > 1 ? 's' : ''} started.`);
-      } else {
-        toast.info('Signal saved, but no active agent uses it.');
-      }
-      await load();
-      onChanged();
-    } catch (err) {
-      toast.error(friendlyError(err));
-    } finally {
-      setSignaling(null);
     }
   }
 
@@ -143,12 +115,6 @@ export function Schedule({ tick, onOpenAgent, onChanged }: ScheduleProps) {
   if (!data) return null;
 
   const enabled = settings?.settings.schedule_enabled ?? true;
-  const rulesByType = new Map<string, ScheduleResponse['event_rules']>();
-  for (const rule of data.event_rules) {
-    for (const ev of rule.event_types) {
-      rulesByType.set(ev, [...(rulesByType.get(ev) ?? []), rule]);
-    }
-  }
   // Soonest first; paused agents, which have no next time, last.
   const nextAt = (s: ScheduleResponse['schedules'][number]) => (s.enabled && s.next_run_at_effective) || '9999';
   const schedules = [...data.schedules].sort((a, b) => nextAt(a).localeCompare(nextAt(b)));
@@ -159,7 +125,7 @@ export function Schedule({ tick, onOpenAgent, onChanged }: ScheduleProps) {
         <div className="page-head-main">
           <h1 className="page-title">Schedule</h1>
           <p className="page-sub">
-            Agents start at set times, or when something happens, such as a new support ticket. Times are in UTC.
+            Agents start at set times. Events from connected tools can also start them. Times are in UTC.
           </p>
         </div>
         <div className="head-actions">
@@ -227,54 +193,6 @@ export function Schedule({ tick, onOpenAgent, onChanged }: ScheduleProps) {
               })}
             </div>
           )}
-        </section>
-
-        <section className="card card-pad">
-          <div className="card-head">
-            <h2 className="card-title">Signals</h2>
-          </div>
-          <p className="muted" style={{ fontSize: 12.5, lineHeight: 1.45, marginBottom: 10 }}>
-            A signal reports that something happened. Send an example to try one, or{' '}
-            <a href="/connect">connect a tool</a>.
-          </p>
-          <ul className="signal-list">
-            {SIGNAL_TYPES.map((type) => {
-              const listeners = rulesByType.get(type) ?? [];
-              return (
-                <li key={type}>
-                  <div className="signal-head">
-                    <strong title={eventTypeDescription(type)}>{eventTypeLabel(type)}</strong>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => sendSignal(type)}
-                      disabled={signaling !== null}
-                      aria-label={`Send an example: ${eventTypeLabel(type)}`}
-                    >
-                      {signaling === type ? <Spinner size={13} /> : <Send size={13} />} Send example
-                    </button>
-                  </div>
-                  {listeners.length === 0 ? (
-                    <span className="muted">No active agent uses this signal.</span>
-                  ) : (
-                    <div className="signal-agents">
-                      <span className="muted">Starts</span>
-                      {listeners.map((l) => (
-                        <button
-                          key={l.id}
-                          type="button"
-                          className="card-link"
-                          onClick={() => openAgent(l.id, String(l.department_id))}
-                        >
-                          {l.name} <ChevronRight size={12} />
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
         </section>
       </div>
     </div>

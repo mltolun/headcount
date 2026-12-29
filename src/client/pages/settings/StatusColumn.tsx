@@ -2,7 +2,6 @@ import { useState, type ReactNode } from 'react';
 import {
   AlertTriangle,
   ArrowDownToLine,
-  Bell,
   Bot,
   Check,
   CircleDollarSign,
@@ -12,7 +11,6 @@ import {
   Minus,
   Rocket,
   Trash2,
-  Webhook,
 } from 'lucide-react';
 import type { SettingsResponse } from '@shared/types';
 import { api } from '../../api';
@@ -91,28 +89,6 @@ export function StatusColumn({
                 : `About $${meta.month_spend_usd.toFixed(2)} of $${s.monthly_budget_usd.toFixed(2)} used`
             }
             icon={<CircleDollarSign size={12} />}
-          />
-          <HealthRow
-            ok={meta.action_webhook}
-            optional
-            label="Action webhook"
-            detail={
-              meta.action_webhook
-                ? 'Approved actions are sent to your system'
-                : 'Not set up. Approvals are only recorded'
-            }
-            icon={<Webhook size={12} />}
-          />
-          <HealthRow
-            ok={meta.alerts}
-            optional
-            label="Alerts"
-            detail={
-              meta.alerts
-                ? 'New approvals and failures are sent to your chat'
-                : 'Not set up. Check the dashboard for approvals and failures'
-            }
-            icon={<Bell size={12} />}
           />
           <HealthRow
             ok={!meta.demo_mode}

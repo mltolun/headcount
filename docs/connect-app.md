@@ -113,21 +113,6 @@ await headcount.deleteSubject('message', message.id);
 
 This calls `DELETE /api/connect/v1/subjects/{type}/{id}`. Use the same `type` that your event `subject` uses (`message/812` means type `message`, id `812`). The call is safe to repeat; keep the record queued until Headcount confirms erasure.
 
-## 6. Optionally receive a notice
-
-Add this to the manifest to hear about decisions without waiting for the next poll:
-
-```json
-{
-  "notifications": {
-    "url": "https://my-app.example/hooks/headcount",
-    "secret": "a-long-shared-secret-of-at-least-16-characters"
-  }
-}
-```
-
-Headcount posts a small `decision.available` body signed with `webhook-signature`. Verify it, then call `GET /decisions` (or run step 4). Check the exact signature format in [Decisions](connect-contract.md#decisions). Polling remains the source of truth: a missed notice never loses a decision.
-
 For a complete runnable implementation, see [`examples/contact-form-connector`](../examples/contact-form-connector/README.md) or the [contact-form guide](connect-contact-form.md).
 
 ## Without a server

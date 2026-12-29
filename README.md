@@ -8,7 +8,7 @@ It is a self-hosted, single-owner open-source alpha, not a multi-tenant SaaS. It
 
 ![The dashboard, with four requests waiting for approval](docs/screenshots/dashboard.jpg)
 
-> **This is an alpha, and it does not act for you.** Approving a refund records your decision. You make the refund yourself, or connect your own system with a [webhook](docs/configuration.md#action-webhook). See [what is not implemented](docs/not-implemented.md).
+> **This is an alpha, and it does not act for you.** Approving a refund records your decision. You make the refund yourself, or connect your own app with the [connect contract](docs/connect-contract.md) so it can fetch the decision and carry it out with its own credentials. See [what is not implemented](docs/not-implemented.md).
 
 ## Try it
 
@@ -59,7 +59,6 @@ Other local commands:
 | --- | --- |
 | `npm run db:reset:local` | Starts again with an empty database |
 | `npm run demo:local` | Loads the example work, replacing an earlier copy |
-| `npm run signal:test` | Sends a test ticket, as an outside tool would |
 | `npm run dev:worker` and `npm run dev:web` | Reload on changes. Run both, then open port 5173 |
 
 Wrangler warns that `ai` and `secrets` are missing from `env.local`. Both are expected: leaving out `ai` avoids a Cloudflare login, and leaving out `secrets` loads everything in `.dev.vars`.
@@ -106,7 +105,7 @@ New words here? See the [glossary](docs/glossary.md).
 | **Organization** | Add agents, open one to run or change it, and add your notes |
 | **Runs** | Read and rate any piece of work |
 | **Approvals** | Approve or reject, with the whole draft in front of you |
-| **Schedule** | See when agents run next, and what each signal starts |
+| **Schedule** | See when agents run next |
 | **Performance** | Set how closely each department is checked |
 | **Connect** | Connect tools, choose which agent gets each event, and import files |
 | **Settings** | Choose a model, set limits, and read the activity log |
@@ -162,16 +161,12 @@ It is safe to run `npm run setup` again. The [configuration guide](docs/configur
 
 ![The Connect page](docs/screenshots/connect.jpg)
 
-A tool can start agents by reporting a new ticket, question, lead, or charge. The **Connect** page makes a token for each tool, imports CSV files, and shows what is left to set up.
-
-For an app or website you control, the [connect contract](docs/connect-contract.md) closes the loop: the app sends a record event, you edit and approve the draft, the app fetches the decision, carries it out with its own credentials, and reports the result back. Headcount shows the record link, result status, and result link next to the approval. A small [Connect SDK](sdk/headcount-connect/) and a [complete app example](docs/connect-app.md) are included.
+The **Connect** page makes a token for each app, configures cases, imports CSV files, and shows what is left to set up. The [connect contract](docs/connect-contract.md) is the only integration path: your app sends a record event, you edit and approve the draft, the app fetches the decision by polling, carries it out with its own credentials, and reports the result back. Headcount sends no webhooks and holds no credentials for your app.
 
 - [Connect an app or website](docs/connect-app.md): the full two-way loop
 - [Connect SDK](sdk/headcount-connect/README.md): a dependency-free client for the Connect contract
-- [Connect your first tool](docs/walkthrough.md): from a test on your computer to your helpdesk
-- [Zendesk](docs/connect-zendesk.md): a ready-to-deploy relay
+- [Connect your first app](docs/walkthrough.md): from a manual run on your computer to a live integration
 - [Contact form](docs/connect-contact-form.md): a scoped, signed connector template
-- [Zapier, Make, or n8n](docs/connect-no-code.md): without code
 
 ## Documentation
 
@@ -179,7 +174,7 @@ Start with the [documentation index](docs/README.md).
 
 - [Connect your first tool](docs/walkthrough.md): step by step
 - [Connect an app or website](docs/connect-app.md) and the [connect contract](docs/connect-contract.md): the two-way loop
-- [Configuration guide](docs/configuration.md): setup, schedules, signals, webhooks, trust scores, and troubleshooting
+- [Configuration guide](docs/configuration.md): setup, schedules, Connect events, trust scores, and troubleshooting
 - [Company data](docs/data-integration.md): what agents know, and how to connect your tools
 - [Glossary](docs/glossary.md): what the words mean
 - [What is not implemented](docs/not-implemented.md): missing features and known limits

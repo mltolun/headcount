@@ -18,12 +18,6 @@ import type {
   SignalSource,
 } from './types';
 
-interface Signal {
-  signal_id: string;
-  run_ids: string[];
-  duplicate: boolean;
-}
-
 interface StartedForReal extends SettingsResponse {
   removed_runs: number;
 }
@@ -67,10 +61,8 @@ export interface ApiResponses {
     approvalId: string;
     runId: string;
     status: string;
-    delivery: Approval['delivery_status'];
     approval: Approval;
   };
-  'POST /api/approvals/{id}/redeliver': { approval: Approval };
   'DELETE /api/demo': SettingsResponse;
   'POST /api/start': StartedForReal;
   'GET /api/schedule': ScheduleResponse;
@@ -86,7 +78,6 @@ export interface ApiResponses {
   'GET /api/performance': PerformanceResponse;
   'GET /api/settings': SettingsResponse;
   'PATCH /api/settings': SettingsResponse;
-  'POST /api/signals': Signal;
   'PATCH /api/sources/{id}/operations/{name}': { ok: boolean };
   'DELETE /api/sources/{id}/events/{type}/agents/{agent}': { ok: boolean };
   'PUT /api/connect/v1/manifest': { operations: { name: string; enabled: boolean }[] };

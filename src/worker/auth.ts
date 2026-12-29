@@ -244,30 +244,6 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
     await next();
     return;
   }
-  // Machine callers may deliver signals with `Authorization: Bearer <token>`: a token made on the Connect page,
-  // or the optional SIGNALS_TOKEN secret. This branch accepts the shared SIGNALS_TOKEN only on POST /api/signals.
-  if (c.req.method === 'POST' && c.req.path === '/api/signals') {
-    const header = c.req.header('authorization') ?? '';
-    const match = /^Bearer (.+)$/i.exec(header.trim());
-    if (match?.[1]!.startsWith(SOURCE_TOKEN_PREFIX)) {
-      const source = await findSource(c.env, match[1]!);
-      if (source) {
-        c.set('source', source);
-        await next();
-        return;
-      }
-    }
-    if (match && c.env.SIGNALS_TOKEN && !usable(c.env.SIGNALS_TOKEN, MIN_SECRET_CHARS)) {
-      return c.json(
-        { error: `SIGNALS_TOKEN needs at least ${MIN_SECRET_CHARS} characters.`, code: 'AUTH_NOT_CONFIGURED' },
-        503,
-      );
-    }
-    if (match && c.env.SIGNALS_TOKEN && (await safeEqual(match[1]!, c.env.SIGNALS_TOKEN))) {
-      await next();
-      return;
-    }
-  }
   const session = await verifySessionToken(c.env, getSessionCookie(c));
   if (!session) return c.json({ error: 'Sign in to continue.', code: 'UNAUTHENTICATED' }, 401);
   if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {

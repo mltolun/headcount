@@ -1,6 +1,6 @@
 # Local development secrets. `npm run init:local` creates .dev.vars from this file with random values.
 # If you copy it by hand, change the values: these examples are refused.
-# SESSION_SECRET and SIGNALS_TOKEN need 32 characters, SETUP_CODE 16.
+# SESSION_SECRET needs 32 characters, SETUP_CODE 16.
 # In production, `npm run setup` sets the first two for you.
 SESSION_SECRET=replace-with-at-least-32-random-characters
 
@@ -17,14 +17,3 @@ LLM_ALLOWED_HOSTS=
 
 # Set to "block" to refuse text that looks like a prompt injection instead of flagging it.
 INJECTION_FILTER=
-
-# Optional: lets external systems call POST /api/signals with
-# `Authorization: Bearer <value>` instead of an owner session.
-SIGNALS_TOKEN=
-
-# Optional: approved actions are sent to this https address, signed with the secret. Both are required.
-ACTION_WEBHOOK_URL=
-ACTION_WEBHOOK_SECRET=
-
-# Optional: a Slack or Discord webhook address that hears about new approvals and failures.
-ALERT_WEBHOOK_URL=

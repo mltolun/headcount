@@ -1,10 +1,9 @@
 /// <reference types="@cloudflare/vitest-plugin/types" />
 import { applyD1Migrations, env as testEnv, type D1Migration } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { sendAlerts } from '../src/worker/alerts';
 import { app } from '../src/worker/app';
 import { authConfig, createSessionToken, verifySessionToken } from '../src/worker/auth';
-import { decideApproval, createRun, executeRun } from '../src/worker/engine';
+import { createRun, executeRun } from '../src/worker/engine';
 import { setSetting } from '../src/worker/lib';
 import { SIMULATORS } from '../src/worker/simulation';
 import { AGENT_PROFILES } from '../src/shared/agents';
@@ -17,7 +16,6 @@ const base = {
   ...(testEnv as unknown as Env),
   RUN_QUEUE: { send: async () => undefined } as unknown as Env['RUN_QUEUE'],
 };
-const WEBHOOK = { ...base, ACTION_WEBHOOK_URL: 'https://hooks.example/a', ACTION_WEBHOOK_SECRET: 'secret' };
 
 const get = <T = Record<string, unknown>>(sql: string, ...binds: unknown[]) =>
   base.DB.prepare(sql)
@@ -57,13 +55,6 @@ async function refund(input: string, gate: Record<string, unknown>) {
   }>('SELECT * FROM approvals WHERE run_id = ?', id))!;
 }
 
-/** Approve and return what the action webhook received. */
-async function sent(approvalId: string) {
-  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('ok'));
-  await decideApproval(WEBHOOK, approvalId, 'approved');
-  return (JSON.parse(String(fetchMock.mock.calls[0]![1]!.body)) as { action: Record<string, unknown> }).action;
-}
-
 beforeEach(async () => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   await setSetting(base, 'provider', 'simulation');
@@ -96,16 +87,15 @@ describe('currency', () => {
     });
   });
 
-  it('sends the currency to the webhook', async () => {
+  it('keeps the requested currency on the approval', async () => {
     const approval = await refund('I paid €49 twice', { amount_cents: 4900, currency: 'EUR' });
-    expect(await sent(approval.id)).toMatchObject({ amount_cents: 4900, currency: 'EUR', source: 'agent' });
+    expect(approval).toMatchObject({ amount_cents: 4900, currency: 'EUR' });
   });
 
-  it('gives the webhook nothing to act on when the currency is not known', async () => {
+  it('marks the currency as not known when it is not clear', async () => {
     const approval = await refund('I paid 49 twice', { amount_cents: 4900 });
     expect(approval).toMatchObject({ amount_cents: 4900, currency: null });
     expect(approval.description).toContain('currency is not clear');
-    expect(await sent(approval.id)).toMatchObject({ amount_cents: null, currency: null, source: 'policy' });
   });
 });
 
@@ -113,7 +103,7 @@ describe('requested amounts', () => {
   it.each([-4900, 0, 999_999_999_999])('leaves out %s and marks the request for a person', async (amount) => {
     const approval = await refund('I paid $49 twice', { amount_cents: amount, currency: 'USD' });
     expect(approval.amount_cents).toBeNull();
-    expect(await sent(approval.id)).toMatchObject({ amount_cents: null, source: 'policy' });
+    expect(approval.description).toMatch(/not valid|above your limit/);
   });
 
   it('follows the limit set by the owner', async () => {
@@ -223,16 +213,6 @@ describe('robustness', () => {
     await applyD1Migrations(base.DB, TEST_SEEDS, 'test_seeds_again');
     expect(await count()).toEqual(before);
   });
-
-  it('moves the alert watermark when there is nothing to report', async () => {
-    const env = { ...base, ALERT_WEBHOOK_URL: 'https://hooks.example/alerts' };
-    await base.DB.prepare('DELETE FROM audit_log').run();
-    await setSetting(base, 'alerts_sent_until', '2020-01-01T00:00:00.000Z');
-    await sendAlerts(env, new Date('2030-01-01T00:00:05.000Z'));
-    expect(await get('SELECT value FROM settings WHERE key = ?', 'alerts_sent_until')).toEqual({
-      value: '2030-01-01T00:00:00.000Z',
-    });
-  });
 });
 
 describe('registries', () => {
@@ -270,12 +250,16 @@ describe('what a live agent is given', () => {
   }
 
   beforeEach(async () => {
-    for (const [type, title] of [
-      ['ticket.created', 'Private ticket text'],
-      ['charge.created', 'Private charge text'],
-      ['lead.added', 'Lead text'],
+    for (const [id, type, title] of [
+      ['sig-ctx-ticket', 'ticket.created', 'Private ticket text'],
+      ['sig-ctx-charge', 'charge.created', 'Private charge text'],
+      ['sig-ctx-lead', 'lead.added', 'Lead text'],
     ])
-      await request('/api/signals', { method: 'POST', body: JSON.stringify({ type, title }) });
+      await base.DB.prepare(
+        'INSERT INTO signals (id, type, title) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET title = excluded.title',
+      )
+        .bind(id, type, title)
+        .run();
   });
 
   it('shows each agent only the signals its job needs', async () => {
@@ -320,25 +304,5 @@ describe('what a live agent is given', () => {
       "SELECT COUNT(*) AS total FROM agents WHERE schedule_cron IS NOT NULL AND id IN ('support-reply', 'finance-invoices')",
     );
     expect(row!.total).toBe(0);
-  });
-});
-
-describe('signals token', () => {
-  const send = (token: string, configured: string) =>
-    app.request(
-      '/api/signals',
-      {
-        method: 'POST',
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ type: 'lead.added', title: 'A lead' }),
-      },
-      { ...base, SIGNALS_TOKEN: configured },
-    );
-
-  it('accepts only the configured token, and only when it is long enough', async () => {
-    const token = 't'.repeat(32);
-    expect((await send(token, token)).status).toBe(202);
-    expect((await send('u'.repeat(32), token)).status).toBe(401);
-    expect((await send('short', 'short')).status).toBe(503);
   });
 });

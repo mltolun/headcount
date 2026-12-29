@@ -157,8 +157,5 @@ export interface DecisionResponse {
 
 export function decisionMessage({ approval }: DecisionResponse): string {
   if (approval.status === 'rejected') return 'Rejected.';
-  if (approval.delivery_status === 'delivered') return 'Approved and sent to your action webhook.';
-  if (approval.delivery_status === 'pending')
-    return 'Approved. Your action webhook did not accept it yet, so it will be retried.';
   return 'Approved. Headcount does not carry out the action for you.';
 }

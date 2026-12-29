@@ -4,18 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_PROFILES } from '@shared/agents';
 import { app } from '../src/worker/app';
 import { createSessionToken, takeLoginAttempt, verifySessionToken } from '../src/worker/auth';
-import { sendAlerts } from '../src/worker/alerts';
-import { MAX_DELIVERY_ATTEMPTS, deliverAction, retryDelivery } from '../src/worker/delivery';
 import {
   SIGNALS_PER_MINUTE,
   clearDemoData,
   createRun,
-  decideApproval,
   executeRun,
   ingestSignal,
   liveUsage,
   purgeOldData,
-  runScheduler,
 } from '../src/worker/engine';
 import { resolveGate } from '../src/worker/gates';
 import { loadBuckets } from '../src/worker/insights';
@@ -28,11 +24,6 @@ import type { Env } from '../src/worker/types';
 const base = {
   ...(testEnv as unknown as Env),
   RUN_QUEUE: { send: async () => undefined } as unknown as Env['RUN_QUEUE'],
-};
-const WEBHOOK = {
-  ...base,
-  ACTION_WEBHOOK_URL: 'https://hooks.example/actions',
-  ACTION_WEBHOOK_SECRET: 'webhook-secret',
 };
 
 const answer = (extra: Record<string, unknown> = {}) =>
@@ -288,25 +279,34 @@ describe('signals', () => {
     body: 'Two $240 charges, please refund one.',
   };
   const count = async (table: string) => (await get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`))!.n;
+  const product = {
+    sourceId: 'src-ops',
+    kind: 'ticket.created',
+    agentIds: ['support-reply'],
+    eventId: 'evt-1',
+    record: 'ticket/1',
+    version: null,
+    language: null,
+  };
 
   beforeEach(() => base.DB.prepare('UPDATE signals SET created_at = ?').bind('2026-01-01T00:00:00.000Z').run());
 
   it('creates one set of runs when a sender repeats the same event', async () => {
-    const first = await ingestSignal(base, { ...signal, idempotencyKey: 'evt-1' });
+    const first = await ingestSignal(base, { ...signal, product, idempotencyKey: 'evt-1' });
     const runs = await count('runs');
-    const again = await ingestSignal(base, { ...signal, idempotencyKey: 'evt-1' });
+    const again = await ingestSignal(base, { ...signal, product, idempotencyKey: 'evt-1' });
     expect(again).toEqual({ ...first, runIds: expect.arrayContaining(first.runIds), duplicate: true });
     expect(await count('runs')).toBe(runs);
 
     const [a, b] = await Promise.all(
-      ['evt-2', 'evt-2'].map((idempotencyKey) => ingestSignal(base, { ...signal, idempotencyKey })),
+      ['evt-2', 'evt-2'].map((idempotencyKey) => ingestSignal(base, { ...signal, product, idempotencyKey })),
     );
     expect(a!.signalId).toBe(b!.signalId);
     expect(await count('runs')).toBe(runs + first.runIds.length);
   });
 
   it('rejects oversized payloads and bursts', async () => {
-    await expect(ingestSignal(base, { ...signal, payload: { x: 'x'.repeat(20_000) } })).rejects.toMatchObject({
+    await expect(ingestSignal(base, { ...signal, product, payload: { x: 'x'.repeat(20_000) } })).rejects.toMatchObject({
       status: 413,
     });
     await base.DB.batch(
@@ -316,18 +316,14 @@ describe('signals', () => {
         ),
       ),
     );
-    const together = await Promise.allSettled([1, 2, 3].map(() => ingestSignal(base, signal)));
+    const together = await Promise.allSettled([1, 2, 3].map(() => ingestSignal(base, { ...signal, product })));
     expect(together.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
-    await expect(ingestSignal(base, signal)).rejects.toMatchObject({ status: 429 });
+    await expect(ingestSignal(base, { ...signal, product })).rejects.toMatchObject({ status: 429 });
     await base.DB.prepare("DELETE FROM signals WHERE id LIKE 'sig-burst-%'").run();
-    expect(
-      (await request('/api/signals', { method: 'POST', body: JSON.stringify({ ...signal, body: 'x'.repeat(70_000) }) }))
-        .status,
-    ).toBe(413);
   });
 
   it('simulates a refund for the customer and amount in the signal', async () => {
-    const { runIds } = await ingestSignal(base, signal);
+    const { runIds } = await ingestSignal(base, { ...signal, product });
     for (const id of runIds) await executeRun(base, id);
     const approval = await get(
       "SELECT title, amount_cents FROM approvals WHERE agent_id = 'support-reply' AND run_id IN (SELECT value FROM json_each(?))",
@@ -365,78 +361,6 @@ describe('every simulated agent', () => {
       await executeRun(base, id);
       expect(await read(), agentId).toEqual(first);
     }
-  });
-});
-
-describe('action webhook', () => {
-  async function held(agentId = 'finance-invoices'): Promise<string> {
-    const { id } = await createRun(base, { agentId, trigger: 'manual' });
-    await executeRun(base, id);
-    return (await get<{ id: string }>('SELECT id FROM approvals WHERE run_id = ?', id))!.id;
-  }
-  const status = (id: string) =>
-    get('SELECT status, delivery_status, delivery_attempts FROM approvals WHERE id = ?', id);
-
-  it('sends an approved gate once, signed, with the typed action', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('ok'));
-    const id = await held();
-    expect(await decideApproval(WEBHOOK, id, 'approved', 'Go')).toMatchObject({ delivery: 'pending' });
-    expect(await status(id)).toMatchObject({ status: 'approved', delivery_status: 'delivered', delivery_attempts: 1 });
-    await deliverAction(WEBHOOK, id, Date.now() + 86400_000);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-
-    const [url, init] = fetchMock.mock.calls[0]!;
-    const headers = init!.headers as Record<string, string>;
-    expect(url).toBe('https://hooks.example/actions');
-    expect(init!.redirect).toBe('manual');
-    expect(headers['idempotency-key']).toBe(id);
-    expect(JSON.parse(String(init!.body))).toMatchObject({
-      approval_id: id,
-      action: { type: 'money', source: 'agent' },
-      decision: { note: 'Go' },
-    });
-
-    const [, t, v1] = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(headers['x-headcount-signature']!)!;
-    const enc = new TextEncoder();
-    const key = await crypto.subtle.importKey(
-      'raw',
-      enc.encode('webhook-secret'),
-      { name: 'HMAC', hash: 'SHA-256' },
-      false,
-      ['verify'],
-    );
-    const signature = Uint8Array.from(v1!.match(/../g)!, (h) => parseInt(h, 16));
-    expect(await crypto.subtle.verify('HMAC', key, signature, enc.encode(`${t}.${init!.body}`))).toBe(true);
-  });
-
-  it('never sends rejections, spot checks, or anything while unconfigured', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('ok'));
-    await decideApproval(WEBHOOK, await held(), 'rejected');
-    await base.DB.prepare('UPDATE departments SET autonomy = 0').run();
-    await decideApproval(WEBHOOK, await held('research-brief'), 'approved');
-    await decideApproval({ ...WEBHOOK, ACTION_WEBHOOK_SECRET: undefined }, await held(), 'approved');
-    await decideApproval({ ...WEBHOOK, ACTION_WEBHOOK_URL: 'http://hooks.example' }, await held(), 'approved');
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it('retries with growing delays, gives up, and can be sent again', async () => {
-    let code = 503;
-    const fetchMock = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(async () => new Response('no', { status: code }));
-    const id = await held();
-    await decideApproval(WEBHOOK, id, 'approved');
-    expect(await status(id)).toMatchObject({ status: 'approved', delivery_status: 'pending', delivery_attempts: 1 });
-    await runScheduler(WEBHOOK, new Date());
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-
-    for (let day = 1; day < MAX_DELIVERY_ATTEMPTS; day++)
-      await deliverAction(WEBHOOK, id, Date.now() + day * 86400_000);
-    expect(await status(id)).toMatchObject({ delivery_status: 'failed', delivery_attempts: MAX_DELIVERY_ATTEMPTS });
-    code = 200;
-    expect(await retryDelivery(WEBHOOK, id)).toBe(true);
-    expect(await status(id)).toMatchObject({ delivery_status: 'delivered' });
-    expect(await retryDelivery(WEBHOOK, id)).toBe(false);
   });
 });
 
@@ -483,7 +407,10 @@ describe('API validation and queries', () => {
     ]) {
       expect((await patch('/api/settings', body)).status, JSON.stringify(body)).toBe(400);
     }
-    expect((await patch('/api/agents/content-idea', { event_types: ['nope'] })).status).toBe(400);
+    expect(
+      (await request('/api/agents/content-idea/add', { method: 'POST', body: JSON.stringify({ feed: 'signal' }) }))
+        .status,
+    ).toBe(400);
     expect((await patch('/api/agents/content-idea', {})).status).toBe(400);
   });
 
@@ -521,15 +448,6 @@ describe('API validation and queries', () => {
       schedule_tz: 'Asia/Tokyo',
     });
     await patch('/api/settings', { timezone: 'UTC' });
-  });
-
-  it('saves which signals wake an agent', async () => {
-    const res = await patch('/api/agents/research-brief', { event_types: ['question.received'] });
-    expect(((await res.json()) as { agent: { event_types: string[] } }).agent.event_types).toEqual([
-      'question.received',
-    ]);
-    const { runIds } = await ingestSignal(base, { type: 'question.received', title: 'How?' });
-    expect(runIds).toHaveLength(2);
   });
 });
 
@@ -597,19 +515,11 @@ describe('retention and demo data', () => {
     };
     const finished = await make('completed');
     const waiting = await make('waiting_approval');
-    const undelivered = await make('completed');
-    await base.DB.prepare(
-      `INSERT INTO approvals (id, run_id, agent_id, department_id, kind, title, status, created_at, delivery_status)
-       VALUES ('apr-undelivered', ?, 'content-idea', 'support', 'gate', 'Refund', 'approved', ?, 'failed')`,
-    )
-      .bind(undelivered, old)
-      .run();
     await purgeOldData(base, 0, new Date());
     expect(await get('SELECT id FROM runs WHERE id = ?', finished)).toBeTruthy();
     await purgeOldData(base, 90, new Date());
     expect(await get('SELECT id FROM runs WHERE id = ?', finished)).toBeNull();
     expect(await get('SELECT id FROM runs WHERE id = ?', waiting)).toBeTruthy();
-    expect(await get('SELECT id FROM runs WHERE id = ?', undelivered)).toBeTruthy();
   });
 
   it('removes the demo history but keeps real work', async () => {
@@ -619,50 +529,6 @@ describe('retention and demo data', () => {
     expect(await get("SELECT COUNT(*) AS n FROM approvals WHERE id LIKE '%-seed-%'")).toEqual({ n: 0 });
     expect(await get('SELECT id FROM runs WHERE id = ?', id)).toBeTruthy();
     expect(await get("SELECT value FROM settings WHERE key = 'org_name'")).toEqual({ value: 'My Company' });
-  });
-});
-
-describe('alerts', () => {
-  const URL_SLACK = 'https://hooks.slack.example/x';
-  const at = (seconds: number) => new Date(Date.now() + seconds * 1000);
-
-  it('sends one message with counts only, and retries until it is received', async () => {
-    const sent: string[] = [];
-    let status = 500;
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
-      sent.push(String(init?.body));
-      return new Response(null, { status });
-    });
-    const env = { ...base, ALERT_WEBHOOK_URL: URL_SLACK };
-    await base.DB.prepare("DELETE FROM settings WHERE key = 'alerts_sent_until'").run();
-    await sendAlerts(env, at(6));
-    expect(sent).toHaveLength(0);
-
-    await new Promise((resolve) => setTimeout(resolve, 1100));
-    for (const [action, detail] of [
-      ['approval.requested', 'Refund Maya'],
-      ['spot_check.requested', 'Check'],
-      ['run.failed', 'Boom'],
-    ])
-      await base.DB.prepare(
-        "INSERT INTO audit_log (actor, action, entity_type, detail, created_at) VALUES ('system', ?, 'run', ?, ?)",
-      )
-        .bind(action, detail, new Date().toISOString())
-        .run();
-
-    await expect(sendAlerts(env, at(10))).rejects.toThrow('500');
-    status = 200;
-    await sendAlerts(env, at(10));
-    await sendAlerts(env, at(20));
-    expect(sent).toHaveLength(2);
-    expect(JSON.parse(sent[1]!)).toEqual({ text: 'Headcount: 2 new approvals, 1 failed run.' });
-  });
-
-  it('stays off without an https address', async () => {
-    const fetch = vi.spyOn(globalThis, 'fetch');
-    await sendAlerts(base, at(10));
-    await sendAlerts({ ...base, ALERT_WEBHOOK_URL: 'http://chat.example' }, at(10));
-    expect(fetch).not.toHaveBeenCalled();
   });
 });
 
@@ -727,7 +593,6 @@ describe('starting for real', () => {
       added: true,
       enabled: false,
       instructions: 'Sum up.',
-      event_types: [],
       feeds: [{ kind: 'schedule' }],
     });
     expect((await send(`${url}/run`, 'POST', {})).status).toBe(409);

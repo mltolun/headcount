@@ -2,16 +2,8 @@ import { profileOf } from '@shared/agents';
 import { SIGNAL_TYPES, type SignalType } from '@shared/catalog';
 import type { ImportItem } from '@shared/csv';
 import { mask } from '@shared/mask';
-import type { DeliveryStatus, Evaluation, Run, RunTrigger, SecurityMetadata, Settings, Verdict } from '@shared/types';
-import { sendAlerts } from './alerts';
+import type { Evaluation, Run, RunTrigger, SecurityMetadata, Settings, Verdict } from '@shared/types';
 import { nextCronRun } from './cron';
-import {
-  deliverAction,
-  deliverDueActions,
-  deliverDueProductNotices,
-  deliverProductNotice,
-  deliveryConfigured,
-} from './delivery';
 import { resolveGate } from './gates';
 import {
   ApiError,
@@ -28,14 +20,7 @@ import {
   settingStatement,
 } from './lib';
 import { MAX_TOKENS, callLlm } from './llm';
-import {
-  checkProposals,
-  closeProductRun,
-  decisionStatements,
-  enqueueProductNotice,
-  productContext,
-  proposalStatements,
-} from './products';
+import { checkProposals, closeProductRun, decisionStatements, productContext, proposalStatements } from './products';
 import { getAgent, getApproval, getDepartment, getEvaluation, getRun, type AgentRow } from './repo';
 import { evaluateGateway, isBlockedDecision, SecurityBlockedError } from './security/gateway';
 import { redactSecrets } from './security/redact';
@@ -126,13 +111,6 @@ export const MAX_ATTEMPTS = 4;
 const STALE_AFTER_MS = 10 * 60 * 1000;
 const RECOVERY_BATCH = 50;
 
-async function notifyProduct(env: Env, approvalId: string | null): Promise<void> {
-  if (!approvalId) return;
-  await deliverProductNotice(env, approvalId).catch((err) =>
-    console.error('product notice failed', approvalId, safeError(err)),
-  );
-}
-
 async function markFailed(env: Env, runId: string, attempt: number, startedAt: number, message: string): Promise<void> {
   const updated = await env.DB.prepare(
     `UPDATE runs SET status = 'failed', summary = ?, error = ?, finished_at = ?, latency_ms = ? WHERE id = ? AND status = 'running' AND attempts = ?`,
@@ -147,7 +125,7 @@ async function markFailed(env: Env, runId: string, attempt: number, startedAt: n
     )
     .run();
   if (!updated.meta.changes) return;
-  await notifyProduct(env, await closeProductRun(env, runId, 'failed', message));
+  await closeProductRun(env, runId, 'failed', message);
   await audit(env, 'system', 'run.failed', 'run', runId, message.slice(0, 300));
 }
 
@@ -522,10 +500,7 @@ export async function cancelRun(env: Env, runId: string): Promise<void> {
       ? new ApiError(409, 'Only queued or running runs can be cancelled.')
       : new ApiError(404, 'Run not found.');
   }
-  await notifyProduct(
-    env,
-    await closeProductRun(env, runId, 'cancelled', 'Cancelled before an action could be proposed.'),
-  );
+  await closeProductRun(env, runId, 'cancelled', 'Cancelled before an action could be proposed.');
   await audit(env, 'owner', 'run.cancelled', 'run', runId, 'Cancelled before finishing');
 }
 
@@ -540,10 +515,7 @@ export async function recoverStaleRuns(env: Env, now: Date = new Date()): Promis
     .bind(now.toISOString(), cutoff, MAX_ATTEMPTS)
     .all<{ id: string }>();
   for (const { id } of exhausted) {
-    await notifyProduct(
-      env,
-      await closeProductRun(env, id, 'failed', 'The run was interrupted repeatedly and has no attempts left.'),
-    );
+    await closeProductRun(env, id, 'failed', 'The run was interrupted repeatedly and has no attempts left.');
     await audit(env, 'system', 'run.failed', 'run', id, 'Interrupted repeatedly; no attempts left');
   }
 
@@ -578,7 +550,7 @@ export async function decideApproval(
   decision: 'approved' | 'rejected',
   note?: string | null,
   edits: { id: string; params: unknown }[] = [],
-): Promise<{ approvalId: string; runId: string; status: string; delivery: DeliveryStatus | null }> {
+): Promise<{ approvalId: string; runId: string; status: string }> {
   const approval = await getApproval(env, approvalId);
   if (!approval) throw new ApiError(404, 'Approval not found.');
   if (approval.status !== 'pending') throw new ApiError(409, 'This request has already been decided.');
@@ -588,11 +560,6 @@ export async function decideApproval(
   const runStatus = decision === 'approved' ? 'completed' : 'rejected';
   const verdict: Verdict = decision === 'approved' ? 'good' : 'needs_work';
   const product = await decisionStatements(env, approvalId, decision, edits);
-  // A product fetches its own decisions. Sending them to the webhook too could carry an action out twice.
-  const delivery: DeliveryStatus | null =
-    decision === 'approved' && approval.kind === 'gate' && !product.proposals && deliveryConfigured(env)
-      ? 'pending'
-      : null;
   const undecided = "EXISTS (SELECT 1 FROM approvals WHERE id = ? AND status = 'pending')";
 
   // A decision is a lightweight evaluation. It never overwrites an owner's fuller evaluation.
@@ -608,8 +575,8 @@ export async function decideApproval(
        ON CONFLICT(run_id) DO NOTHING`,
     ).bind(newId('eval'), approval.run_id, approval.department_id, verdict, cleanNote, now, now, approvalId),
     env.DB.prepare(
-      "UPDATE approvals SET status = ?, decision_note = ?, decided_by = 'owner', decided_at = ?, delivery_status = ?, delivery_next_at = ? WHERE id = ? AND status = 'pending'",
-    ).bind(decision, cleanNote, now, delivery, delivery && now, approvalId),
+      "UPDATE approvals SET status = ?, decision_note = ?, decided_by = 'owner', decided_at = ? WHERE id = ? AND status = 'pending'",
+    ).bind(decision, cleanNote, now, approvalId),
   ]);
   if (!saved.at(-1)!.meta.changes) throw new ApiError(409, 'This request has already been decided.');
 
@@ -621,13 +588,7 @@ export async function decideApproval(
     approvalId,
     `${approval.title}${cleanNote ? ` — ${cleanNote}` : ''}`.slice(0, 420),
   );
-  // The decision is already saved; a failed delivery is retried by the scheduler.
-  if (delivery)
-    await deliverAction(env, approvalId).catch((err) =>
-      console.error('action delivery failed', approvalId, safeError(err)),
-    );
-  if (await enqueueProductNotice(env, approvalId, now)) await notifyProduct(env, approvalId);
-  return { approvalId, runId: approval.run_id, status: runStatus, delivery };
+  return { approvalId, runId: approval.run_id, status: runStatus };
 }
 
 /** Upsert the owner's evaluation for a finished run and sync denormalized fields. */
@@ -676,7 +637,7 @@ export async function evaluateRun(
 const PURGE_BATCH = 200;
 const SECURITY_RETENTION_DAYS = 90;
 
-/** Delete finished work older than the retention setting, a batch per tick. Open runs and undelivered actions are kept. */
+/** Delete finished work older than the retention setting, a batch per tick. Open runs and unreported operations are kept. */
 export async function purgeOldData(env: Env, retentionDays: number, now: Date): Promise<void> {
   await env.DB.prepare('DELETE FROM login_attempts WHERE reset_at <= ?').bind(now.toISOString()).run();
   await env.DB.prepare('DELETE FROM request_limits WHERE reset_at <= ?').bind(now.toISOString()).run();
@@ -695,8 +656,6 @@ export async function purgeOldData(env: Env, retentionDays: number, now: Date): 
     env.DB.prepare(
       `DELETE FROM runs WHERE id IN (
          SELECT id FROM runs WHERE created_at < ? AND status IN ('completed', 'rejected', 'failed')
-           AND NOT EXISTS (SELECT 1 FROM approvals WHERE run_id = runs.id AND delivery_status IN ('pending', 'failed'))
-           AND NOT EXISTS (SELECT 1 FROM approvals WHERE run_id = runs.id AND product_notify_status = 'pending')
            AND NOT EXISTS (SELECT 1 FROM approvals ap JOIN proposals p ON p.approval_id = ap.id
              WHERE ap.run_id = runs.id AND (p.status IS NULL OR p.retryable = 1))
          ORDER BY created_at LIMIT ?)`,
@@ -720,7 +679,7 @@ export interface SchedulerResult {
 }
 
 /**
- * Cron entry point: recover stalled runs, retry action deliveries, send alerts, apply retention, initialize next_run_at for new schedules and
+ * Cron entry point: recover stalled runs, apply retention, initialize next_run_at for new schedules and
  * enqueue every schedule that is due (at most once per agent per tick; missed windows coalesce).
  * One agent's failure never blocks the others, and its window is retried on the next tick.
  */
@@ -734,12 +693,7 @@ export async function runScheduler(env: Env, now: Date = new Date()): Promise<Sc
   }
 
   const settings = await getSettings(env);
-  for (const upkeep of [
-    () => deliverDueActions(env, now),
-    () => deliverDueProductNotices(env, now),
-    () => sendAlerts(env, now),
-    () => purgeOldData(env, settings.retention_days, now),
-  ]) {
+  for (const upkeep of [() => purgeOldData(env, settings.retention_days, now)]) {
     try {
       await upkeep();
     } catch (err) {
@@ -858,7 +812,7 @@ export async function findSignalByKey(env: Env, key: string): Promise<SignalResu
   return findSignal(env, key);
 }
 
-/** Record an inbound signal (ticket, question, lead, charge) and trigger matching agents. */
+/** Record a connected product event as a signal and start the agents assigned to it. */
 export async function ingestSignal(env: Env, input: SignalInput): Promise<SignalResult> {
   const type = input.type.trim();
   const product = input.product;
@@ -911,14 +865,15 @@ export async function ingestSignal(env: Env, input: SignalInput): Promise<Signal
   const gate = await inspect('signal', raw);
   if (payload !== '{}') await inspect('signal_payload', payload);
   const text = redactSecrets(raw);
-  const { results } = await env.DB.prepare(
-    'SELECT id, department_id, event_types FROM agents WHERE enabled = 1 ORDER BY department_id, sort_order',
-  ).all<{ id: string; department_id: string; event_types: string }>();
-  const runs = results
-    .filter((agent) =>
-      product ? product.agentIds.includes(agent.id) : parseJson<string[]>(agent.event_types, []).includes(type),
-    )
-    .map((agent) => ({ id: newId('run'), agent }));
+  const runs = product
+    ? (
+        await env.DB.prepare(
+          'SELECT id, department_id FROM agents WHERE enabled = 1 ORDER BY department_id, sort_order',
+        ).all<{ id: string; department_id: string }>()
+      ).results
+        .filter((agent) => product.agentIds.includes(agent.id))
+        .map((agent) => ({ id: newId('run'), agent }))
+    : [];
 
   // One transaction: a sender that retries finds either everything or nothing, and a burst cannot pass the limit.
   const saved = await env.DB.batch([

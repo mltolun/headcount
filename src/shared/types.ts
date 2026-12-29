@@ -5,7 +5,6 @@ type DepartmentId = 'support' | 'content' | 'sales' | 'research' | 'finance';
 export type RunStatus = 'queued' | 'running' | 'waiting_approval' | 'completed' | 'rejected' | 'failed' | 'cancelled';
 export type RunTrigger = 'manual' | 'schedule' | 'event' | 'seed';
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
-export type DeliveryStatus = 'pending' | 'delivered' | 'failed';
 export type ApprovalKind = 'gate' | 'spot_check';
 export type Verdict = 'good' | 'needs_work' | 'bad';
 export type Provider = 'simulation' | 'workers_ai' | 'openai_compatible';
@@ -99,7 +98,6 @@ export interface Agent {
   instructions: string;
   schedule_cron: string | null;
   schedule_tz: string;
-  event_types: string[];
   enabled: boolean;
   next_run_at: string | null;
   last_run_at: string | null;
@@ -121,7 +119,7 @@ export interface Agent {
   reads?: SignalType[];
   week?: boolean;
   /** Where its work comes from. */
-  feeds?: { kind: 'event' | 'signal' | 'schedule' | 'manual'; label: string }[];
+  feeds?: { kind: 'event' | 'schedule' | 'manual'; label: string }[];
   /** Why it has nothing to do, if so. */
   feed_warning?: string | null;
 }
@@ -173,10 +171,6 @@ export interface Approval {
   decided_by: string | null;
   created_at: string;
   decided_at: string | null;
-  /** Null when no action webhook applied to this approval. */
-  delivery_status: DeliveryStatus | null;
-  delivery_attempts: number;
-  delivery_error: string | null;
   /** Set when a product run ended before the owner could decide: the product hears `failed` or `cancelled`. */
   product_outcome?: 'failed' | 'cancelled' | null;
   // Joined for convenience.
@@ -348,7 +342,6 @@ export interface ScheduleResponse {
   server_time: string;
   cadence_minutes: number;
   schedules: ScheduledAgent[];
-  event_rules: ScheduledAgent[];
   upcoming: UpcomingRun[];
 }
 
@@ -390,8 +383,6 @@ export interface SettingsResponse {
     month_spend_usd: number;
     /** Live model calls since midnight UTC. */
     live_calls_today: number;
-    action_webhook: boolean;
-    alerts: boolean;
   };
 }
 
@@ -415,7 +406,7 @@ export const PROVIDER_LABEL: Record<Provider, string> = {
   openai_compatible: 'OpenAI-compatible',
 };
 
-/** A connected tool that can send signals with its own token. */
+/** A connected tool that uses the Connect contract with its own token. */
 export interface SignalSource {
   id: string;
   name: string;
@@ -423,7 +414,7 @@ export interface SignalSource {
   mask: boolean;
   created_at: string;
   last_used_at: string | null;
-  /** What a product declared or the owner configured, empty for a tool that only sends signals. */
+  /** What a product declared or the owner configured. */
   events: {
     type: string;
     department: string;

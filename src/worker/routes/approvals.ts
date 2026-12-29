@@ -1,5 +1,4 @@
 import type { ApprovalListResponse } from '@shared/types';
-import { deliveryConfigured, retryDelivery } from '../delivery';
 import { decideApproval } from '../engine';
 import { body, choiceQuery, intQuery, router } from '../http';
 import { ApiError } from '../lib';
@@ -42,11 +41,4 @@ approvalRoutes.post('/api/approvals/:id/decide', async (c) => {
   const note = typeof data.note === 'string' ? data.note : null;
   const result = await decideApproval(c.env, id, data.decision, note, edits as { id: string; params: unknown }[]);
   return c.json({ ...result, approval: await getApproval(c.env, id) });
-});
-
-approvalRoutes.post('/api/approvals/:id/redeliver', async (c) => {
-  const id = c.req.param('id');
-  if (!deliveryConfigured(c.env)) throw new ApiError(409, 'No action webhook is configured.');
-  if (!(await retryDelivery(c.env, id))) throw new ApiError(409, 'Only a failed delivery can be retried.');
-  return c.json({ approval: await getApproval(c.env, id) });
 });

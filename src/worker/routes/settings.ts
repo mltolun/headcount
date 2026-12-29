@@ -1,8 +1,6 @@
 import { APP_VERSION, MAX_COMPANY_NOTES_CHARS } from '@shared/catalog';
 import type { Provider, SettingsResponse } from '@shared/types';
-import { alertsConfigured } from '../alerts';
 import { nextCronRun } from '../cron';
-import { deliveryConfigured } from '../delivery';
 import { clearDemoData, liveUsage, startForReal } from '../engine';
 import { body, boolean, numberIn, router } from '../http';
 import { ApiError, audit, getSettings, isDemoMode, nowIso, settingStatement, validTimezone } from '../lib';
@@ -26,8 +24,6 @@ async function settingsPayload(env: Env): Promise<SettingsResponse> {
       demo_mode: await isDemoMode(env),
       month_spend_usd: Math.round(usage.month_spend_usd * 10000) / 10000,
       live_calls_today: usage.live_calls_today,
-      action_webhook: deliveryConfigured(env),
-      alerts: alertsConfigured(env),
     },
   };
 }

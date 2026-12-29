@@ -172,7 +172,7 @@ connectRoutes.get('/api/connect', async (c) => {
     checklist: {
       live_model: settings.provider !== 'simulation',
       facts: Boolean(settings.company_notes || notes),
-      source: sources.length > 0 || Boolean(c.env.SIGNALS_TOKEN),
+      source: sources.length > 0,
       first_event: Boolean(outside),
       agent: Boolean(agent),
       approve_all: settings.strict_gates,

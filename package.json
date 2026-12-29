@@ -25,7 +25,6 @@
     "build": "vite build",
     "deploy": "npm run build && wrangler deploy --env=\"\"",
     "init:local": "node scripts/init-local.mjs",
-    "signal:test": "node scripts/send-test-signal.mjs",
     "check:deploy": "node scripts/check-deploy.mjs",
     "setup": "npm run build && node scripts/setup.mjs",
     "db:migrate:local": "wrangler d1 migrations apply headcount-db --local --env local",

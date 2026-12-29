@@ -23,13 +23,7 @@ rmSync(STATE, { recursive: true, force: true });
 wrangler('d1', 'migrations', 'apply', 'headcount-db', '--local');
 wrangler('d1', 'execute', 'headcount-db', '--local', '--file', 'seeds/demo.sql');
 
-// Blank webhooks, so nothing here reaches a real one set in .dev.vars.
-const vars = [
-  `APP_PASSWORD:${PASSCODE}`,
-  'SESSION_SECRET:screenshot-session-secret-0123456789',
-  'ACTION_WEBHOOK_URL:',
-  'ALERT_WEBHOOK_URL:',
-];
+const vars = [`APP_PASSWORD:${PASSCODE}`, 'SESSION_SECRET:screenshot-session-secret-0123456789'];
 const server = spawn(
   'npx',
   [

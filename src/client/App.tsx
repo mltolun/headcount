@@ -24,7 +24,6 @@ import { api, post } from './api';
 import { AddAgent, type AddAgentStart } from './components/AddAgent';
 import { AgentDrawer } from './components/AgentDrawer';
 import { RunDrawer } from './components/RunDrawer';
-import { SignalsDialog } from './components/SignalsDialog';
 import { PageLoading, Spinner, ToastProvider } from './components/ui';
 import { Approvals } from './pages/Approvals';
 import { Connect } from './pages/Connect';
@@ -79,7 +78,6 @@ function AppInner() {
   const [runId, setRunId] = useState<string | null>(null);
   const [agentCtx, setAgentCtx] = useState<{ agent: Agent; dept: Department } | null>(null);
   const [adding, setAdding] = useState<AddAgentStart | null>(null);
-  const [signalsOpen, setSignalsOpen] = useState(false);
   const [bootError, setBootError] = useState<string | null>(null);
   // Only narrow screens hide the menu behind a button.
   const [menuOpen, setMenuOpen] = useState(false);
@@ -142,7 +140,6 @@ function AppInner() {
       setRunId(null);
       setAgentCtx(null);
       setAdding(null);
-      setSignalsOpen(false);
     };
     window.addEventListener('hc:unauthorized', onUnauthorized);
     return () => window.removeEventListener('hc:unauthorized', onUnauthorized);
@@ -154,7 +151,6 @@ function AppInner() {
       setPathname(window.location.pathname || '/');
       setSearch(window.location.search || '');
       setAdding(null);
-      setSignalsOpen(false);
       setMenuOpen(false);
     };
     window.addEventListener('popstate', onPop);
@@ -195,7 +191,6 @@ function AppInner() {
     setRunId(null);
     setAgentCtx(null);
     setAdding(null);
-    setSignalsOpen(false);
     navigate(to);
   };
 
@@ -215,7 +210,6 @@ function AppInner() {
     setRunId(null);
     setAgentCtx(null);
     setAdding(null);
-    setSignalsOpen(false);
     setAuth({ phase: 'login', needsSetup: false, missing: [] });
   };
 
@@ -258,20 +252,11 @@ function AppInner() {
     setAgentCtx(null);
     setAdding(start);
   };
-  const openSignals = () => setSignalsOpen(true);
 
   let page: ReactNode;
   switch (pathname) {
     case '/organization':
-      page = (
-        <Organization
-          tick={tick}
-          onOpenAgent={openAgent}
-          onNavigate={navigate}
-          onOpenSignals={openSignals}
-          onAddAgent={openAdd}
-        />
-      );
+      page = <Organization tick={tick} onOpenAgent={openAgent} onNavigate={navigate} onAddAgent={openAdd} />;
       break;
     case '/runs':
       page = <Runs tick={tick} search={search} onOpenRun={openRun} />;
@@ -307,7 +292,6 @@ function AppInner() {
           onOpenAgent={openAgent}
           onNavigate={navigate}
           onRefreshShell={loadShell}
-          onOpenSignals={openSignals}
           onAddAgent={openAdd}
         />
       );
@@ -454,16 +438,6 @@ function AppInner() {
           onClose={() => setRunId(null)}
           onChanged={onChanged}
           onOpenRun={(id) => setRunId(id)}
-        />
-      ) : null}
-
-      {signalsOpen ? (
-        <SignalsDialog
-          onClose={() => setSignalsOpen(false)}
-          onSent={() => {
-            onChanged();
-            window.setTimeout(onChanged, 1800);
-          }}
         />
       ) : null}
 

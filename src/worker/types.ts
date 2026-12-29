@@ -17,12 +17,6 @@ export interface Env {
   LLM_API_KEY?: string;
   /** Optional: comma-separated hosts the API key may be sent to. Defaults to api.openai.com. */
   LLM_ALLOWED_HOSTS?: string;
-  SIGNALS_TOKEN?: string;
-  /** Optional pair: approved gates are sent to this https URL, signed with the secret. */
-  ACTION_WEBHOOK_URL?: string;
-  ACTION_WEBHOOK_SECRET?: string;
-  /** Optional: a Slack-style or Discord webhook that hears about new approvals and failures. */
-  ALERT_WEBHOOK_URL?: string;
 }
 
 export interface RunQueueMessage {

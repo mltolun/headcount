@@ -15,13 +15,7 @@ rmSync(STATE, { recursive: true, force: true });
 wrangler('d1', 'migrations', 'apply', 'headcount-db', '--local');
 wrangler('d1', 'execute', 'headcount-db', '--local', '--file', 'seeds/demo.sql');
 
-// Blank webhooks, so approving in a test never reaches a real one set in .dev.vars.
-const vars = [
-  'APP_PASSWORD:e2e-passcode',
-  'SESSION_SECRET:e2e-session-secret-0123456789abcdef',
-  'ACTION_WEBHOOK_URL:',
-  'ALERT_WEBHOOK_URL:',
-];
+const vars = ['APP_PASSWORD:e2e-passcode', 'SESSION_SECRET:e2e-session-secret-0123456789abcdef'];
 const server = spawn(
   'npx',
   ['wrangler', 'dev', '--env', 'local', '--persist-to', STATE, '--port', '8788', ...vars.flatMap((v) => ['--var', v])],

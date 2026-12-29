@@ -16,7 +16,7 @@ form / website ──signed POST──► contact-form connector (your Cloudflar
                                       └──► your reply endpoint ──► send email with your own credentials
 ```
 
-- The connector holds one Headcount connected-tool token and two webhook secrets. It never reads a database.
+- The connector holds one Headcount connected-tool token and two secrets for its own endpoints (the form intake and your reply handler). Headcount calls none of them. It never reads a database.
 - Headcount never receives Supabase, Resend, database, or other customer credentials.
 - A privacy request (`category: "privacidad"` or `"privacy"`) is acknowledged and **never sent** to Headcount.
 - Only `id`, `subject`, `message`, `category`, `language`, `version`, and optional `url` are mapped. Names, email addresses, phone numbers, IP addresses, and every other field in the form payload are ignored.

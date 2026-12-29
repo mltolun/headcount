@@ -10,7 +10,7 @@ You are auditing **Headcount** (`/home/minipc/projects/headcount`) as an open-so
 
 Headcount lets a small company run AI agents that draft work and wait for human approval before risky actions. It runs in the user's own Cloudflare account (Workers, D1, optional Workers AI / external model key). Key surfaces:
 
-- `src/worker/` — Hono API, auth, agents/engine, approvals, scheduling/cron, delivery, security gateway (redaction, detection, output filtering, audit), insights, products, repository layer.
+- `src/worker/` — Hono API, auth, agents/engine, approvals, scheduling/cron, Connect products, security gateway (redaction, detection, output filtering, audit), insights, repository layer.
 - `src/worker/routes/` — HTTP routes: approvals, connect, exports, insights, organization, products, public, runs, scheduling, security, settings.
 - `src/worker/simulation/` — simulated agent behavior for local/demo use.
 - `src/shared/` — shared types, catalog, agents, metrics, masking, CSV, money.
@@ -32,13 +32,13 @@ Produce findings in these four areas, in priority order:
    - Look for open-source readiness gaps: dead or private-only assumptions, hardcoded URLs/secrets, missing env documentation, setup friction, contributor traps, generated artifacts committed or missing, CI coverage vs local commands.
 
 2. **Repeated integrations (duplication and fragmentation)**
-   - Map every external ingress/egress path: Connect routes, contact-form/Zendesk/webhook connectors, signal ingestion, event mapping, outbound action webhook, SDK, CSV/file import, public API, scheduled jobs, model providers, and examples.
+   - Map every external ingress/egress path: Connect contract routes, contact-form connector, event mapping, SDK, CSV/file import, owner API, scheduled jobs, model providers, and examples.
    - Identify duplicated or near-duplicated logic (signature verification/HMAC, secret handling, payload validation, idempotency, retries/backoff, error mapping, event normalization, redaction, audit logging, auth/scoping, rate limiting, response shaping).
    - Flag inconsistent contracts between integrations (naming, payload shapes, status codes, auth model, replay/duplicate handling, error semantics, docs vs code, SDK vs API).
    - Recommend a small number of shared primitives/adapters and a concrete migration order; do not propose a generic framework unless the evidence justifies it.
 
 3. **Functionality and correctness**
-   - Trace critical flows through code and tests: first-run setup -> login -> add/configure agent -> run -> approval/rejection -> rating -> autonomy/trust changes; scheduled runs and signal-triggered runs; security gateway redaction/injection handling; Connect connector receipt -> agent assignment -> run -> action delivery; exports/imports; settings/model switching; reset/recovery.
+   - Trace critical flows through code and tests: first-run setup -> login -> add/configure agent -> run -> approval/rejection -> rating -> autonomy/trust changes; scheduled runs and Connect-event runs; security gateway redaction/injection handling; Connect connector receipt -> agent assignment -> run -> decision polling -> result reporting; exports/imports; settings/model switching; reset/recovery.
    - Check authorization boundaries, workspace isolation, input validation, SSRF/secret exposure, prompt-injection handling, dangerous actions behind gates, idempotency, failure modes, and data integrity (migrations vs types vs queries).
    - Verify whether tests cover the real behavior or mostly mocks/simulation. Note untested or weakly tested paths, and docs that overpromise relative to what exists.
    - Identify broken or misleading edges: TODO/FIXME, dead code, unused exports, stale routes, mismatched OpenAPI schemas, UI states that can strand a user, and examples that no longer run.

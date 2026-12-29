@@ -17,7 +17,6 @@ product                                                   Headcount
    │                                                           │  owner edits and decides
    │ GET  /decisions  what was decided?               ──►      │
    │ POST /results    done, or why not                ──►      │
-   │ ◄── optional signed decision.available notice     ──      │
 ```
 
 All paths start with `/api/connect/v1`, over HTTPS, with JSON bodies.
@@ -49,16 +48,11 @@ The product declares its events and operations with `PUT /manifest`.
         "properties": { "text": { "type": "string", "maxLength": 4000 } }
       }
     }
-  ],
-  "notifications": {
-    "url": "https://shop.example/hooks/headcount",
-    "secret": "a-long-shared-secret-of-at-least-16-characters"
-  }
+  ]
 }
 ```
 
 - **A new or changed operation is off until the owner switches it on.** A key cannot widen what agents may propose.
-- `notifications` is optional. Send `null` to remove it; leave it out to keep the current setting. Its URL must be a public `https://` address without credentials, and its secret must be at least 16 characters. Headcount stores the secret encrypted at rest with a key derived from `SESSION_SECRET`; rotating `SESSION_SECRET` requires re-sending the manifest. The notice is only a hint; polling still returns every undecided decision.
 - The owner can also configure an event, an optional action, and its agent on **Connect** without sending a manifest. Owner-configured events and operations are marked `origin: "owner"` and are kept when a manifest arrives; they are not removed or overwritten by the product.
 - `department` is a suggestion. On **Connect**, the owner chooses which agents each event starts, and which one of them may propose operations.
 - `kind` is optional and says what an event counts as: `ticket.created`, `question.received`, `lead.added`, or `charge.created`. Agents that sum up recent signals read it as that. Without it, Headcount goes by the department: tickets for support, leads for sales, charges for finance, and questions for the rest.
@@ -136,16 +130,7 @@ An event is at most 16 KB.
 - `subject` and `version` are copied from the event by Headcount. A model never writes them.
 - In version 1, only work that an event started can propose an operation.
 
-The product chooses how often to ask. That sets the delay. When the manifest registers `notifications`, Headcount also sends a signed `decision.available` request after each terminal decision:
-
-```http
-POST <notifications.url>
-webhook-id: <approval id>
-webhook-timestamp: <unix seconds>
-webhook-signature: v1,<base64(HMAC-SHA256(secret, "<webhook-id>.<webhook-timestamp>.<raw body>"))>
-```
-
-The body is only `{ "event": "decision.available", "approval_id": "...", "decided_at": "..." }`. It carries no draft text or record details, so the product fetches `GET /decisions` with its token. A missed or duplicated notice is harmless: decisions stay on the polling list until the product reports a final result. Notices retry with growing delays and then stop; polling keeps working.
+The product chooses how often to ask. That sets the delay. Headcount sends no callback or webhook, so polling is the only way a product learns about a decision. A decision stays on the polling list until the product reports a final result.
 
 ## Results
 
@@ -210,9 +195,7 @@ A product that is only a website and a hosted database can follow the contract f
 - One agent for each event may propose operations, once each. Others can only write for the owner.
 - A key is replaced by making a new one, so decisions not yet fetched with the old key are lost.
 - Running a failed or cancelled event again from **Runs** creates a new approval; the product may receive another decision for the same event.
-- Notices are best effort. A product must still poll; a failed notice does not mark a decision as delivered or remove it from the list.
-
-`POST /api/signals` and the action webhook keep working. An approval that a product fetches is never also sent to the action webhook.
+Headcount has no one-way signal endpoint and sends no outbound webhooks. The connect contract is the only integration path.
 
 ## Open questions
 

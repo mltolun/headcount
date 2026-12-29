@@ -18,8 +18,8 @@ const STEPS: { key: keyof ConnectResponse['checklist']; label: string; detail: s
   },
   {
     key: 'source',
-    label: 'Connect a tool',
-    detail: 'Make a token for your helpdesk, form, or automation.',
+    label: 'Connect an app',
+    detail: 'Make a token for your website or app.',
     path: '/connect',
     go: 'Connect',
   },
@@ -32,10 +32,10 @@ const STEPS: { key: keyof ConnectResponse['checklist']; label: string; detail: s
   },
   {
     key: 'first_event',
-    label: 'Receive the first signal',
-    detail: 'Send a test, then open a real ticket.',
+    label: 'Receive the first event',
+    detail: 'Send a CloudEvent from your app, or import a CSV file.',
     path: '/connect',
-    go: 'Test',
+    go: 'Open',
   },
   {
     key: 'approve_all',

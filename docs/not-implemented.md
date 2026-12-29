@@ -4,7 +4,7 @@ Headcount is an alpha for one owner. This page lists what it does not do, and wh
 
 ## Integrations
 
-- **Headcount does not carry out actions itself.** By default, approving a refund, post, offer, or invoice only records your decision. A product that follows the [connect contract](connect-contract.md) fetches the decision and carries it out with its own credentials and reports the result; the [action webhook](configuration.md#action-webhook) sends approved actions to a system you build. There are no ready-made email, payment, CRM, or publishing integrations. Incoming data has a [Zendesk relay](connect-zendesk.md), not yet tried against a real Zendesk account, and [no-code routes](connect-no-code.md), of which only n8n is tested.
+- **Headcount does not carry out actions itself.** Approving a refund, post, offer, or invoice only records your decision. An app that follows the [connect contract](connect-contract.md) fetches the decision and carries it out with its own credentials and reports the result. There are no ready-made email, payment, CRM, or publishing integrations, no one-way signal endpoint, and no outbound webhooks or alerts.
 - **No lookups.** Headcount cannot fetch a customer's or order's history, and most agents read only the 8 newest signals, so an imported file is not a searchable history.
 - **Hiding personal details is by pattern.** Names and street addresses are not detected. See [what it covers](data-integration.md#hiding-personal-details).
 - **Agents have no tools.** Live models cannot browse, read your accounts, or fetch competitor pages. Agents know only what is listed in [company data](data-integration.md).
@@ -13,7 +13,7 @@ Headcount is an alpha for one owner. This page lists what it does not do, and wh
 ## Live models
 
 - **Models make mistakes, including with amounts.** In our test runs, models asked to refund $98 for a duplicate $49 charge, and once asked to refund "both charges" without an amount. Approvals point out a missing amount and list figures that are not in the input, but they cannot catch everything. Always check.
-- **A model's summary can be wrong about what happened.** In one test it said "Sent" about a message that was only drafted. Only you, or a webhook you connect, can carry anything out.
+- **A model's summary can be wrong about what happened.** In one test it said "Sent" about a message that was only drafted. Only you, or a connected app that fetches the decision, can carry anything out.
 - **Currencies are read from a short list.** Symbols and three-letter codes are recognised; spelled-out names other than "euro" are not. When unsure, Headcount shows the currency as not known.
 - **Tested with real Workers AI models by hand, not in CI.** On 28 December 2026 the default model answered 10 of 10 sample tasks in the expected format, twice, and all gated work was held. OpenAI-compatible providers are covered only by automated tests with stand-in responses.
 - **Screening is not a guarantee.** For First responder and Sales writer, the Worker looks for keywords in English, Spanish, Portuguese, French, Italian, and German, and holds text in non-Latin scripts. Unusual wording can slip through. **Approve every message to customers** in Settings is on by default and holds every live run of these agents. If you turn it off, the keywords decide which messages ask for approval; the rest wait as spot checks if they read outside text.
@@ -29,11 +29,11 @@ Headcount is an alpha for one owner. This page lists what it does not do, and wh
 
 ## Operations
 
-- **Signals are limited to 60 per minute** across all senders, and connected-product contract calls to 120 per minute per tool. These protect your budget, not your whole Worker request quota; use Cloudflare rate limiting for that.
+- **Connected-product contract calls are limited to 120 per minute per tool**, and stored signals to 60 per minute across Connect events and internal ingestion. These protect your budget, not your whole Worker request quota; use Cloudflare rate limiting for that.
 - **Nothing is deleted unless you turn on retention** in Settings.
-- **Alerts go to one webhook,** such as Slack or Discord. There are no email or phone notifications, and nothing warns you if the every-minute check itself stops.
+- **No push notifications or alerts.** There are no email, chat, or webhook notifications; check the dashboard for approvals and failed runs, and have your connected app poll decisions.
 - **Schedules do not fire by themselves in local development.** Use **Schedule → Start due agents now**.
-- **It has had only a small load test,** on one computer with simulated work: of 70 signals sent at once, the limit accepted 60, and all 120 runs they started finished (two agents handled each ticket then). It has not run in production over a long period.
+- **It has had only a small load test,** on one computer with simulated work: of 70 signals ingested at once, the limit accepted 60, and all 120 runs they started finished (two agents handled each ticket then). It has not run in production over a long period.
 
 ## Project
 

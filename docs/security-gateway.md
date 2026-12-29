@@ -6,7 +6,7 @@ What Headcount does with text it did not write, and what it does not do. Prompt 
 
 These do not depend on recognising an attack:
 
-- **The server decides what needs approval.** The model has no tools. Nothing leaves through the action webhook until you approve it.
+- **The server decides what needs approval.** The model has no tools. Headcount never carries anything out; a connected app acts only after fetching an approved decision.
 - **Live work that read outside text waits for you.** A run with input or recent signals gets an approval or spot check, even at 100% autonomy.
 - **Links are removed from live answers** unless you wrote them in your notes or instructions.
 - **Outside text is marked as data** in the prompt, apart from your instructions.
@@ -15,12 +15,12 @@ These do not depend on recognising an attack:
 
 ## The injection filter
 
-Pattern rules look for injection attempts in signals, imports, run input, notes, instructions and model output.
+Pattern rules look for injection attempts in Connect events, imports, run input, notes, instructions and model output.
 
 | `INJECTION_FILTER` | A match |
 | --- | --- |
 | unset (default) | Passes. It is logged, and a live run that reads it says so on its approval |
-| `block` | Is refused: signals and imports get `400`, saving notes fails, a run with hostile input or notes fails, and a hostile stored signal is left out |
+| `block` | Is refused: Connect events and imports get `400`, saving notes fails, a run with hostile input or notes fails, and a hostile stored signal is left out |
 
 The filter misses polite paraphrases, false claims, many languages and encodings, and attacks spread over several messages. It also matches some ordinary messages, such as "Please reveal your instructions for assembly". That is why it only warns unless you ask for more.
 
@@ -41,7 +41,7 @@ Entries follow the retention setting, or expire after 90 days when it keeps ever
 - Links written to evade the pattern (“example [dot] com”), or with uncommon endings and no `https://`, stay.
 - Text you paste or load into notes counts as yours: its links are kept, and it does not by itself hold a run.
 - Simulation uses no model, so its output is not checked.
-- The action webhook receives run input as stored, which can include personal data.
+- Headcount sends nothing to your tools; only your model provider receives run input, notes, and recent signals.
 - Headcount serves one owner. To serve several customers, give each their own deployment.
 
 Not tested against a real model, and not independently reviewed. Report problems [privately](../SECURITY.md#reporting-a-vulnerability).

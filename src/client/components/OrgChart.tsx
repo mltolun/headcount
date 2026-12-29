@@ -1,6 +1,5 @@
 import { Bot, ChevronRight, Lock, PauseCircle, Plus, TriangleAlert } from 'lucide-react';
 import type { Agent, Department } from '@shared/types';
-import { eventTypeLabel } from '../labels';
 import { deptColor, utcChip } from '../utils';
 
 type DeptWithAgents = Department & { agents?: Agent[]; agent_count?: number; enabled_agents?: number };
@@ -131,8 +130,6 @@ export function OrgChart({
                           </>
                         ) : !agent.enabled ? (
                           <span>Off</span>
-                        ) : agent.event_types.length ? (
-                          <span>On: {eventTypeLabel(agent.event_types[0]!).toLowerCase()}</span>
                         ) : agent.feeds?.[0]?.kind === 'event' ? (
                           <span title={agent.feeds[0].label}>{agent.feeds[0].label}</span>
                         ) : (

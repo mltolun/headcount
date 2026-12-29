@@ -14,11 +14,10 @@ interface OrganizationProps {
   tick: number;
   onOpenAgent: (agent: Agent, dept: Department) => void;
   onNavigate: (path: string) => void;
-  onOpenSignals: () => void;
   onAddAgent: (start: AddAgentStart) => void;
 }
 
-export function Organization({ tick, onOpenAgent, onNavigate, onOpenSignals, onAddAgent }: OrganizationProps) {
+export function Organization({ tick, onOpenAgent, onNavigate, onAddAgent }: OrganizationProps) {
   const [org, setOrg] = useState<OrgResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -57,9 +56,6 @@ export function Organization({ tick, onOpenAgent, onNavigate, onOpenSignals, onA
           <p className="page-sub">Add an agent when there is a job for it. Select one to change or run it.</p>
         </div>
         <div className="head-actions">
-          <button type="button" className="btn" onClick={onOpenSignals}>
-            Send a signal
-          </button>
           {org.totals.agents ? (
             <button type="button" className="btn btn-primary" onClick={() => onAddAgent({})}>
               <Plus size={15} /> Add an agent

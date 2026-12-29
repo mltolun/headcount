@@ -10,7 +10,7 @@
 | **Notes** | Facts you give to all agents (company notes) or to one department (reference notes) |
 | **Department** | A group of agents that share notes, an autonomy setting, and an approval rule |
 | **Run** | One piece of work by one agent |
-| **Signal** | A report that something happened: a new ticket, customer question, lead, or card charge. It starts the agents that listen for it |
+| **Signal** | A stored report that something happened, created by a connected app's event, CSV import, or demo data. Agents read recent signals, and a connected event starts the agent assigned to it |
 | **Approval** | A run waiting for your yes or no |
 | **Gate** (hard gate) | The rule that holds risky work, such as a refund, at every setting. Shown as **Needs approval** |
 | **Spot check** | Ordinary work picked for you to look at |
@@ -20,4 +20,4 @@
 | **Simulation** | The starting mode. Made-up example work, with no model and no cost |
 | **Live model** | Workers AI or an OpenAI-compatible provider |
 | **Product** | A connected tool, such as your website, that sends events, fetches your decisions, and carries them out |
-| **Token** | The password one connected tool uses to send signals and use the Connect contract for its own events and decisions |
+| **Token** | The password one connected app uses for the Connect contract: sending events, polling decisions, reporting results, and erasing subjects |

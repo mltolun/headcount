@@ -6,7 +6,6 @@ import {
   CircleDollarSign,
   Inbox,
   ListChecks,
-  Plus,
   Sparkles,
   Star,
   Zap,
@@ -26,21 +25,12 @@ interface DashboardProps {
   onOpenAgent: (agent: Agent, dept: Department) => void;
   onNavigate: (path: string) => void;
   onRefreshShell: () => void;
-  onOpenSignals: () => void;
   onAddAgent: (start: AddAgentStart) => void;
 }
 
 const WINDOWS = [7, 30, 90];
 
-export function Dashboard({
-  tick,
-  onOpenRun,
-  onOpenAgent,
-  onNavigate,
-  onRefreshShell,
-  onOpenSignals,
-  onAddAgent,
-}: DashboardProps) {
+export function Dashboard({ tick, onOpenRun, onOpenAgent, onNavigate, onRefreshShell, onAddAgent }: DashboardProps) {
   const [days, setDays] = useState(7);
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [org, setOrg] = useState<OrgResponse | null>(null);
@@ -126,9 +116,6 @@ export function Dashboard({
           </p>
         </div>
         <div className="head-actions">
-          <button type="button" className="btn" onClick={onOpenSignals}>
-            <Plus size={15} /> Send a signal
-          </button>
           <button type="button" className="btn btn-primary" onClick={() => onNavigate('/approvals')}>
             <Inbox size={15} /> Review {pending.length ? `${pending.length} waiting` : 'inbox'}
           </button>
@@ -253,7 +240,7 @@ export function Dashboard({
           </div>
           {recent.length === 0 ? (
             <EmptyState icon={<Sparkles size={25} />} title="No runs yet">
-              Open an agent and press Run now, or send a signal.
+              Open an agent and press Run now, or connect an app.
             </EmptyState>
           ) : (
             <div className="table-scroll">

@@ -38,12 +38,9 @@ describe('formatting', () => {
   });
 
   it('says honestly what an approval did', () => {
-    const message = (status: string, delivery_status: string | null) =>
-      decisionMessage({ approval: { status, delivery_status } } as DecisionResponse);
-    expect(message('rejected', null)).toBe('Rejected.');
-    expect(message('approved', null)).toContain('does not carry out');
-    expect(message('approved', 'pending')).toContain('retried');
-    expect(message('approved', 'delivered')).toContain('sent to your action webhook');
+    const message = (status: string) => decisionMessage({ approval: { status } } as DecisionResponse);
+    expect(message('rejected')).toBe('Rejected.');
+    expect(message('approved')).toContain('does not carry out');
   });
 });
 

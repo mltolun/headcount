@@ -6,4 +6,4 @@
 - [ ] `npm run test:e2e` passes, if the interface changed
 - [ ] Docs and `CHANGELOG.md` are updated, if behavior changed
 - [ ] New migrations, secrets, or bindings are listed above
-- [ ] Any effect on approvals, authentication, signals, or the action webhook is explained above
+- [ ] Any effect on approvals, authentication, signals, or the Connect contract is explained above

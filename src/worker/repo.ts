@@ -35,7 +35,6 @@ export interface AgentRow {
   instructions: string;
   schedule_cron: string | null;
   schedule_tz: string;
-  event_types: string;
   enabled: number;
   next_run_at: string | null;
   last_run_at: string | null;
@@ -74,26 +73,6 @@ interface ArtifactRow extends Omit<Artifact, 'meta'> {
 
 type EvaluationRow = Evaluation;
 
-function eventLabel(type: string): string {
-  switch (type) {
-    case 'ticket.created':
-      return 'new ticket';
-    case 'question.received':
-      return 'new customer question';
-    case 'lead.added':
-      return 'new lead';
-    case 'charge.created':
-      return 'new charge';
-    default:
-      return type;
-  }
-}
-
-function eventLabels(types: string[]): string {
-  if (!types.length) return '';
-  return `On ${types.map(eventLabel).join(' / ')}`;
-}
-
 function mapDepartment(row: DepartmentRow): Department {
   return {
     id: row.id,
@@ -111,7 +90,6 @@ function mapDepartment(row: DepartmentRow): Department {
 export function mapAgent(row: AgentRow): Agent {
   const schedule_cron: string | null = row.schedule_cron ?? null;
   const schedule_tz: string = row.schedule_tz || 'UTC';
-  const event_types: string[] = parseJson<string[]>(row.event_types, []);
   const enabled = Boolean(row.enabled);
   const custom = row.custom === 1;
   let nextEffective: string | null = null;
@@ -126,7 +104,6 @@ export function mapAgent(row: AgentRow): Agent {
     instructions: row.instructions || '',
     schedule_cron,
     schedule_tz,
-    event_types,
     enabled,
     added: row.added === 1,
     custom,
@@ -143,11 +120,7 @@ export function mapAgent(row: AgentRow): Agent {
     last_run_at: row.last_run_at ?? null,
     sort_order: Number(row.sort_order),
     next_run_at_effective: nextEffective,
-    schedule_label: schedule_cron
-      ? humanCron(schedule_cron, schedule_tz)
-      : event_types.length
-        ? eventLabels(event_types)
-        : 'Manual only',
+    schedule_label: schedule_cron ? humanCron(schedule_cron, schedule_tz) : 'Manual only',
     pending_approvals: row.pending_approvals !== undefined ? Number(row.pending_approvals) : undefined,
     runs_7d: row.runs_7d !== undefined ? Number(row.runs_7d) : undefined,
   };
@@ -212,9 +185,6 @@ function mapApproval(row: ApprovalRow): Approval {
     decided_by: row.decided_by ?? null,
     created_at: row.created_at,
     decided_at: row.decided_at ?? null,
-    delivery_status: row.delivery_status ?? null,
-    delivery_attempts: Number(row.delivery_attempts || 0),
-    delivery_error: row.delivery_error ?? null,
     product_outcome: row.product_outcome ?? null,
     run_summary: row.run_summary,
     run_created_at: row.run_created_at,
@@ -272,31 +242,6 @@ const APPROVAL_SELECT = `
   JOIN departments d ON d.id = ap.department_id
 `;
 
-export interface ApprovalDetailRow {
-  id: string;
-  run_id: string;
-  agent_id: string;
-  department_id: string;
-  action_type: string;
-  title: string;
-  description: string;
-  amount_cents: number | null;
-  currency: string | null;
-  decision_note: string | null;
-  decided_at: string | null;
-  gated_action: string | null;
-  input: string | null;
-  output: string | null;
-}
-
-export async function getApprovalDetail(env: { DB: D1Database }, id: string): Promise<ApprovalDetailRow | null> {
-  return env.DB.prepare(
-    'SELECT ap.*, r.gated_action, r.input, r.output FROM approvals ap JOIN runs r ON r.id = ap.run_id WHERE ap.id = ?',
-  )
-    .bind(id)
-    .first<ApprovalDetailRow>();
-}
-
 type Db = { DB: D1Database };
 
 export async function getAgent(env: Db, id: string): Promise<Agent | null> {
@@ -351,7 +296,6 @@ export async function withFeeds(
       .filter((e) => e.agent_id === agent.id)
       .map((e) => ({ kind: 'event', label: `${e.source}: ${e.description || e.type}` }));
     const fromProduct = feeds.length > 0;
-    for (const type of agent.event_types) feeds.push({ kind: 'signal', label: eventLabel(type) });
     if (agent.schedule_cron) feeds.push({ kind: 'schedule', label: agent.schedule_label ?? agent.schedule_cron });
     const manual = byHand.some((a) => a.id === agent.id);
     if (!feeds.length && manual) feeds.push({ kind: 'manual', label: 'You start it' });
@@ -360,12 +304,10 @@ export async function withFeeds(
     let warning: string | null = null;
     if (!feeds.length) warning = 'Nothing feeds this agent.';
     else if (fromProduct || feeds[0]!.kind === 'manual') warning = null;
-    else if (agent.schedule_cron && !agent.event_types.length && !schedulesOn)
+    else if (agent.schedule_cron && !schedulesOn)
       warning = 'Schedules are paused, so it will not start. Turn them on in Schedule.';
     else if (agent.schedule_cron && reads.length && !reads.some((type) => readable[type]))
       warning = 'It runs on a schedule, but there is nothing for it to read yet.';
-    else if (!agent.schedule_cron && !agent.event_types.some((type) => readable[type]))
-      warning = 'It is waiting for its first event. No connected tool has sent one.';
     return { ...agent, feeds, feed_warning: agent.added ? warning : null };
   });
 }

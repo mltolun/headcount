@@ -105,7 +105,7 @@ export function WorkspaceCard({ payload, onSaved }: SettingsCardProps) {
             />
             <span style={{ fontSize: 13 }}>{scheduleEnabled ? 'On' : 'Paused'}</span>
           </div>
-          <span className="field-hint">You can still run agents and send signals while this is paused.</span>
+          <span className="field-hint">You can still run agents by hand while this is paused.</span>
         </div>
       </div>
       <div className="field">

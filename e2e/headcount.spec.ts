@@ -133,13 +133,6 @@ test('saving one settings card keeps the edits in the other', async ({ page }) =
   await expect(page.getByLabel('Monthly budget (USD)')).toHaveValue('31');
 });
 
-test('a signal sent from the dashboard starts agents', async ({ page }) => {
-  await signIn(page);
-  await page.getByRole('button', { name: 'Send a signal' }).first().click();
-  await page.getByRole('button', { name: 'Send signal' }).click();
-  await expect(page.getByText(/Signal sent\. \d+ agents? started\./)).toBeVisible();
-});
-
 test('department notes are saved and shown to its agents', async ({ page }) => {
   await signIn(page);
   await page.goto('/organization');
@@ -158,21 +151,15 @@ test('department notes are saved and shown to its agents', async ({ page }) => {
   expect(results.violations).toEqual([]);
 });
 
-test('a tool is connected, tested, and removed without a terminal', async ({ page }) => {
+test('a tool is connected and removed without a terminal', async ({ page }) => {
   await signIn(page);
   await expect(page.getByRole('heading', { name: 'Set up your own data' })).toBeVisible();
   await page.goto('/connect');
   await page.getByLabel('Tool name').fill('Contact form');
   await page.getByRole('button', { name: 'Create token' }).click();
   await expect(page.getByText('Copy it now, it is not shown again.')).toBeVisible();
-  await page.getByRole('button', { name: 'Send a test ticket' }).click();
-  await expect(page.getByText(/The token works\. 1 agent started\./)).toBeVisible();
-  await expect(page.getByText('ticket.created from Contact form')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'How to connect' })).toBeVisible();
   await expectAccessible(page);
-  for (const tab of ['Zapier, Make, or n8n', 'Anything else']) {
-    await page.getByRole('button', { name: tab }).click();
-    await expectAccessible(page);
-  }
   page.on('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Remove Contact form' }).click();
   await expect(page.getByText('Contact form removed.')).toBeVisible();

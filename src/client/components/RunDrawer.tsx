@@ -14,17 +14,7 @@ import {
 import { ArtifactCard } from './ArtifactCard';
 import { editList, Operations, type Edits } from './Operations';
 import { useDecision } from './useDecision';
-import {
-  ApprovalStatusBadge,
-  Badge,
-  DeliveryNote,
-  DeptChip,
-  Drawer,
-  PageLoading,
-  Spinner,
-  StatusBadge,
-  useToast,
-} from './ui';
+import { ApprovalStatusBadge, Badge, DeptChip, Drawer, PageLoading, Spinner, StatusBadge, useToast } from './ui';
 
 type RunDetail = Run & {
   artifacts: Artifact[];
@@ -391,7 +381,6 @@ function ApprovalBox({ approval, onChanged }: { approval: Approval; onChanged: (
           {' · '}
           {formatFullDateTime(approval.decided_at)}
           {approval.decision_note ? <div style={{ marginTop: 4 }}>“{approval.decision_note}”</div> : null}
-          <DeliveryNote approval={approval} onChanged={onChanged} />
         </div>
       )}
     </div>

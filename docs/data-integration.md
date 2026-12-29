@@ -8,13 +8,11 @@ What agents know, and the ways to give them more.
 | --- | --- | --- |
 | Facts about the whole company | **Organization → Notes for your agents → Company notes**, typed or from a text file | Nothing else |
 | Facts for one department | **Organization → Notes for your agents → Reference notes**, next to the department, typed or from a text file | Nothing else |
-| One thing that just happened | **Send a signal**, or type it when you run an agent | Nothing else |
+| One thing that just happened | Type it when you run an agent | Nothing else |
 | A list of charges, leads, tickets, or questions | **Connect → Import a CSV file** | A file with a header row |
-| New events from Zendesk | [The Zendesk relay](connect-zendesk.md) | A terminal, once |
-| New events from most other tools | [Zapier, Make, or n8n](connect-no-code.md) | An account with that tool |
-| New events and decisions for your own app or website | [Connect an app](connect-app.md) with the [connect contract](connect-contract.md), or [`POST /api/signals`](configuration.md#signals-and-external-webhooks) for one-way events | Code, or configuration for a case event |
+| New events and decisions for your own app or website | [Connect an app](connect-app.md) with the [connect contract](connect-contract.md) | Code, or a configured case on Connect |
 
-Headcount gets no password for connected tools and cannot read or change anything in them. A tool only sends data in, unless it follows the [connect contract](connect-contract.md): then it also fetches your decisions and carries them out itself. What Headcount sends out goes to your model provider, to the optional [action](configuration.md#action-webhook) and [alert](configuration.md#alerts) webhooks, and to a product's registered [decision notice endpoint](configuration.md#connected-product-notices).
+Headcount gets no password for connected tools and cannot read or change anything in them. A connected product sends events and fetches decisions through the [connect contract](connect-contract.md); it carries out approved operations itself. Headcount sends nothing to your tools, only your prompts and data to your model provider.
 
 On **Connect → Connected tools → Add a case**, you can configure an event and an optional action for a tool without the tool sending a manifest first. The same step can assign a ready-made agent or create a custom agent with its own role, approval mode, and recent signals. See [configured cases](connect-contract.md#configured-cases) for a worked example.
 
@@ -24,7 +22,7 @@ On **Connect → Connected tools → Add a case**, you can configure an event an
 - Your company name.
 - Your **company notes**, up to 4,000 characters. Every agent gets these, including those that write to customers.
 - Your **reference notes** for its department, up to 8,000 characters.
-- What you type, or the signal that started it.
+- What you type, or the event that started it.
 - The 8 newest signals of the types below, each cut to 700 characters. Weekly review gets the last 7 days instead, up to 100 signals and 20,000 characters, and is told when some were left out.
 
 Nothing else. No agent can open your systems or the web, or see earlier runs. Simulation mode uses none of the notes and makes up example work.
@@ -53,29 +51,29 @@ The first row names the columns. One must be `title`, `subject`, `description`, 
 
 For tools with their own token, imports, and both sample relays, Headcount replaces email addresses, phone numbers, card and bank numbers, and other runs of eight or more digits, unless you turn this off for a tool or an import. Dates, amounts written with a currency, and numbers marked as an order, invoice, or ticket are kept.
 
-It works by pattern, so it **does not detect names or street addresses**, and can miss unusual formats or hide a harmless long number. It does not apply to the owner session or the older `SIGNALS_TOKEN` secret, which store text as sent.
+It works by pattern, so it **does not detect names or street addresses**, and can miss unusual formats or hide a harmless long number. It does not apply to the owner session.
 
 ## A first integration
 
 ### Recommendation
 
-Start with **one inbound feed into Support: new tickets from your helpdesk**, together with your refund policy and help articles in the Support notes.
+Start with **one Connect event into Support: a new message from your app or contact form**, together with your refund policy and help articles in the Support notes.
 
-- It is one way, and repeats are ignored.
-- It covers the whole loop: a ticket arrives, a reply is drafted, you approve it, and you can judge the quality.
+- The app sends a CloudEvent and polls for the decision.
+- It covers the whole loop: a message arrives, a reply is drafted, you approve it, the app carries it out and reports the result, and you can judge the quality.
 
 Card charges into Finance are a good second feed. They are structured, and Expense sorter only categorizes them.
 
 ### Before turning it on
 
-- Ticket text goes to your model provider, and to any automation tool in between. Check that your terms with them and your customers allow it.
+- Message text goes to your model provider. Check that your terms with them and your customers allow it.
 - Set **Settings → Delete finished work after** to limit how long ticket text is kept.
 - Set **Settings → Live runs per day** and **Monthly budget**. Each ticket starts one run.
 - Keep **Approve every message to customers** on.
 
 ### How to judge it
 
-Run it for two weeks and rate every reply. Decide in advance what is good enough, for example four in five rated 4 or higher with no invented facts. If it falls short, improve the notes before adding connectors.
+Run it for two weeks and rate every reply. Decide in advance what is good enough, for example four in five rated 4 or higher with no invented facts. If it falls short, improve the notes before connecting more apps.
 
 ## Later steps
 
@@ -86,4 +84,4 @@ Run it for two weeks and rate every reply. Decide in advance what is good enough
 | 3. Search over documents | More help content than the notes can hold | Medium. Only worth it once the notes are too small |
 | 4. Tools the model can call | The model chooses what to read | Large. Text in a ticket could steer what it reads |
 
-Write actions should keep going through the [action webhook](configuration.md#action-webhook), after your approval.
+Write actions should happen only in your product after it fetches an approved decision through the [connect contract](connect-contract.md).

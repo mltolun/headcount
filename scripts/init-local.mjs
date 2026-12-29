@@ -7,7 +7,6 @@ if (created) {
   const values = {
     SESSION_SECRET: randomBytes(32).toString('hex'),
     SETUP_CODE: randomBytes(18).toString('base64url'),
-    SIGNALS_TOKEN: randomBytes(32).toString('hex'),
   };
   let text = readFileSync('.dev.vars.example', 'utf8');
   for (const [name, value] of Object.entries(values))

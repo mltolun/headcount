@@ -29,7 +29,6 @@ export default defineConfig({
               bindings: {
                 APP_PASSWORD: 'test-passcode',
                 SESSION_SECRET: 'test-session-secret-0123456789abcdef0123456789abcdef',
-                SIGNALS_TOKEN: 'test-signals-token-of-32-characters',
                 TEST_MIGRATIONS: migrations,
                 TEST_SEEDS: seeds,
               },

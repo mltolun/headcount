@@ -249,28 +249,8 @@ export async function closeProductRun(
     ),
   ]);
   if (!saved[0]!.meta.changes) return null;
-  await enqueueProductNotice(env, approvalId, now);
   await audit(env, 'system', `product.${outcome}`, 'approval', approvalId, `${run.record}: ${note}`.slice(0, 300));
   return approvalId;
-}
-
-/** Mark a decided product approval for a signed notice when the product registered a notice endpoint. */
-export async function enqueueProductNotice(env: Env, approvalId: string, now = nowIso()): Promise<boolean> {
-  const configured = await env.DB.prepare(
-    `SELECT 1 AS found FROM proposals p JOIN signal_sources s ON s.id = p.source_id
-     WHERE p.approval_id = ? AND s.notify_url IS NOT NULL AND s.notify_secret IS NOT NULL LIMIT 1`,
-  )
-    .bind(approvalId)
-    .first();
-  if (!configured) return false;
-  const updated = await env.DB.prepare(
-    `UPDATE approvals SET product_notify_status = 'pending', product_notify_attempts = 0,
-       product_notify_next_at = ?, product_notify_error = NULL
-     WHERE id = ? AND product_notify_status IS NULL`,
-  )
-    .bind(now, approvalId)
-    .run();
-  return updated.meta.changes > 0;
 }
 
 /** The proposals of each approval, for the console. */

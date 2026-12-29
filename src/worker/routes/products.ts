@@ -6,7 +6,6 @@ import { body, numberIn, router } from '../http';
 import { ApiError, audit, nowIso, sha256 } from '../lib';
 import { openDecisions, paramsError, recordResult } from '../products';
 import { redactSecrets } from '../security/redact';
-import { encryptSecret } from '../secret-box';
 
 /** The calls in docs/connect-contract.md. A product signs in with its own token, never with a session. */
 export const productRoutes = router();
@@ -42,35 +41,6 @@ function list(value: unknown, label: string): Record<string, unknown>[] {
   if (!Array.isArray(value) || value.length > MAX_DECLARED)
     throw new ApiError(400, `${label} must be a list of up to ${MAX_DECLARED}.`);
   return value.map((item) => object(item, label));
-}
-
-/** A notice address must be public HTTPS: Headcount never posts decisions to a private or local address. */
-function publicHttpsUrl(value: string): boolean {
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return false;
-  }
-  if (url.protocol !== 'https:' || url.username || url.password) return false;
-  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  const ipv6 = host.includes(':');
-  if (
-    host === 'localhost' ||
-    host.endsWith('.localhost') ||
-    host.endsWith('.internal') ||
-    host === '0.0.0.0' ||
-    (ipv6 &&
-      (host === '::' ||
-        host === '::1' ||
-        host.startsWith('fc') ||
-        host.startsWith('fd') ||
-        host.startsWith('fe80:') ||
-        host.startsWith('::ffff:'))) ||
-    /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)
-  )
-    return false;
-  return true;
 }
 
 productRoutes.put(`${BASE}/manifest`, async (c) => {
@@ -109,26 +79,6 @@ productRoutes.put(`${BASE}/manifest`, async (c) => {
   if (new Set(operations.map((o) => o.name)).size !== operations.length)
     throw new ApiError(400, 'An operation is listed twice.');
 
-  let notification: D1PreparedStatement | null = null;
-  if (data.notifications === null) {
-    notification = c.env.DB.prepare(
-      'UPDATE signal_sources SET notify_url = NULL, notify_secret = NULL WHERE id = ?',
-    ).bind(source.id);
-  } else if (data.notifications !== undefined) {
-    const note = object(data.notifications, 'notifications');
-    const url = string(note.url, 'notifications.url', 500);
-    if (!publicHttpsUrl(url))
-      throw new ApiError(400, 'notifications.url must be a public https address without credentials.');
-    const secret = string(note.secret, 'notifications.secret', 200);
-    if (secret.length < 16) throw new ApiError(400, 'notifications.secret must be at least 16 characters.');
-    const storedSecret = await encryptSecret(c.env, secret);
-    notification = c.env.DB.prepare('UPDATE signal_sources SET notify_url = ?, notify_secret = ? WHERE id = ?').bind(
-      url,
-      storedSecret,
-      source.id,
-    );
-  }
-
   await c.env.DB.batch([
     c.env.DB.prepare(
       "DELETE FROM product_events WHERE source_id = ? AND origin = 'manifest' AND type NOT IN (SELECT value FROM json_each(?))",
@@ -156,7 +106,6 @@ productRoutes.put(`${BASE}/manifest`, async (c) => {
          WHERE product_operations.origin != 'owner'`,
       ).bind(source.id, o.name, o.description, o.params, o.expires_after_hours),
     ),
-    ...(notification ? [notification] : []),
   ]);
   await audit(c.env, 'signal', 'product.declared', 'source', source.id, `${source.name} sent its manifest`);
   const { results } = await c.env.DB.prepare(

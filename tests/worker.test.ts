@@ -339,49 +339,12 @@ describe('configuration', () => {
   });
 });
 
-describe('signals, schedule and exports', () => {
-  it('accepts a signal with the optional bearer token and wakes matching agents', async () => {
-    const wrong = await call('/api/signals', {
-      auth: false,
-      method: 'POST',
-      headers: { authorization: 'Bearer wrong-token' },
-      body: { type: 'lead.added', title: 'Acme Co' },
-    });
-    expect(wrong.status).toBe(401);
-
-    const ok = await call<{ signal_id: string; run_ids: string[] }>('/api/signals', {
-      auth: false,
-      method: 'POST',
-      headers: { authorization: 'Bearer test-signals-token-of-32-characters' },
-      body: {
-        type: 'lead.added',
-        subject: 'Acme Co',
-        title: 'Acme Co — expanding support team',
-        body: 'Hiring three support reps.',
-      },
-    });
-    expect(ok.status).toBe(202);
-    expect(ok.data.signal_id).toMatch(/^sig-/);
-    expect(ok.data.run_ids.length).toBeGreaterThanOrEqual(1);
-    const run = await waitForRun(ok.data.run_ids[0]!, (r) => r.status !== 'queued' && r.status !== 'running');
-    expect(run.trigger).toBe('event');
-    expect(run.trigger_ref).toBe(`signal:${ok.data.signal_id}`);
-    expect(['completed', 'waiting_approval']).toContain(run.status);
-  });
-
-  it('rejects malformed signals', async () => {
-    const badType = await call('/api/signals', { body: { type: 'made.up', title: 'Nope' } });
-    expect(badType.status).toBe(400);
-    const missingTitle = await call('/api/signals', { body: { type: 'ticket.created' } });
-    expect(missingTitle.status).toBe(400);
-  });
-
+describe('schedule and exports', () => {
   it('returns schedule and initializes next run times without firing on the first tick', async () => {
     const schedule = await call<ScheduleResponse>('/api/schedule');
     expect(schedule.status).toBe(200);
     expect(schedule.data.cadence_minutes).toBe(1);
     expect(schedule.data.schedules.length).toBeGreaterThan(0);
-    expect(schedule.data.event_rules.length).toBeGreaterThan(0);
 
     const tick = await call<{ initialized: number; due: number; runIds: string[] }>('/api/scheduler/tick', {
       method: 'POST',

@@ -78,7 +78,7 @@ export class HeadcountConnectClient {
 
   /**
    * Declare what the product sends and can do. Operations start switched off until the owner enables them.
-   * @param {{ product: string, events: unknown[], operations: unknown[], notifications?: unknown }} manifest
+   * @param {{ product: string, events: unknown[], operations: unknown[] }} manifest
    */
   async putManifest(manifest) {
     if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {

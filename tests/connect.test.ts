@@ -2,6 +2,7 @@
 import { SELF, env as testEnv } from 'cloudflare:test';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ConnectResponse, SignalSource } from '../src/shared/types';
+import { ingestSignal } from '../src/worker/engine';
 import { callLlm } from '../src/worker/llm';
 import { getAgent, getDepartment } from '../src/worker/repo';
 import { getSettings } from '../src/worker/lib';
@@ -23,20 +24,62 @@ async function call<T = Record<string, unknown>>(
   return { status: res.status, data: (await res.json()) as T };
 }
 
-/** A request from another system: no session, only a token. */
-const send = (token: string, body: unknown, key?: string) =>
-  call<{ signal_id: string; run_ids: string[]; duplicate: boolean; error?: string }>('/api/signals', {
+/** A request from a connected product: no session, only its token. */
+const connect = (token: string, method: string, path: string, body?: unknown) =>
+  call(`/api/connect/v1${path}`, {
+    method,
     body,
-    headers: { cookie: '', authorization: `Bearer ${token}`, ...(key ? { 'idempotency-key': key } : {}) },
+    headers: { cookie: '', authorization: `Bearer ${token}` },
   });
 
 const create = (name: string, mask?: boolean) =>
   call<{ source: SignalSource; token: string }>('/api/sources', { body: { name, mask } });
 
-const signal = (id: string) =>
-  env.DB.prepare('SELECT source, title, body, subject, payload FROM signals WHERE id = ?')
-    .bind(id)
-    .first<{ source: string; title: string; body: string; subject: string; payload: string }>();
+const MANIFEST = (type = 'org.example.message.received') => ({
+  product: 'example',
+  events: [{ type, department: 'support', description: 'A customer wrote to us' }],
+  operations: [
+    {
+      name: 'email.reply',
+      description: 'Reply by email',
+      params: {
+        type: 'object',
+        required: ['text'],
+        additionalProperties: false,
+        properties: { text: { type: 'string', maxLength: 4000 } },
+      },
+    },
+  ],
+});
+
+const event = (id: string, type = 'org.example.message.received', text = 'The hours shown are wrong.') => ({
+  specversion: '1.0',
+  id,
+  source: 'urn:product:example',
+  type,
+  subject: `message/${id}`,
+  data: { title: 'Wrong opening hours', text, version: '1' },
+});
+
+async function product(name: string, mask?: boolean) {
+  const made = await create(name, mask);
+  expect(made.status).toBe(201);
+  const { token, source } = made.data;
+  expect((await connect(token, 'PUT', '/manifest', MANIFEST())).status).toBe(200);
+  expect(
+    (
+      await call(`/api/agents/support-reply/add`, {
+        body: {
+          feed: 'event',
+          source_id: source.id,
+          type: 'org.example.message.received',
+          operations: ['email.reply'],
+        },
+      })
+    ).status,
+  ).toBe(200);
+  return { token, source };
+}
 
 beforeAll(async () => {
   const res = await SELF.fetch(`${BASE}/api/auth/login`, {
@@ -48,49 +91,71 @@ beforeAll(async () => {
 });
 
 describe('connected tools', () => {
-  it('gives each tool its own token, cleans what it sends, and stores only a hash', async () => {
+  it('gives each tool its own token, hides what it sends, and stores only a hash', async () => {
     const made = await create('Helpdesk');
     expect(made.status).toBe(201);
     expect(made.data.token).toMatch(/^hcs_[\w-]{43}$/);
-    const stored = await env.DB.prepare('SELECT token_hash FROM signal_sources').first<{ token_hash: string }>();
+    const stored = await env.DB.prepare('SELECT token_hash FROM signal_sources WHERE id = ?')
+      .bind(made.data.source.id)
+      .first<{ token_hash: string }>();
     expect(made.data.token).not.toContain(stored!.token_hash);
 
-    const sent = await send(made.data.token, {
-      type: 'ticket.created',
-      source: 'someone else',
-      title: 'Call +34 600 123 456',
-      body: 'maya@example.com',
-      subject: 'maya@example.com',
-      payload: { phone: '600123456' },
+    const { token, source } = made.data;
+    await connect(token, 'PUT', '/manifest', MANIFEST());
+    await call('/api/agents/support-reply/add', {
+      body: { feed: 'event', source_id: source.id, type: 'org.example.message.received', operations: ['email.reply'] },
+    });
+    const sent = await connect(token, 'POST', '/events', {
+      specversion: '1.0',
+      id: 'message-1',
+      source: 'urn:product:helpdesk',
+      type: 'org.example.message.received',
+      subject: 'message/1',
+      data: { title: 'Call +34 600 123 456', text: 'maya@example.com' },
     });
     expect(sent.status).toBe(202);
-    expect(sent.data.run_ids).toHaveLength(1);
-    expect(await signal(sent.data.signal_id)).toEqual({
+    const row = await env.DB.prepare(
+      "SELECT source, title, body, subject, payload FROM signals WHERE record = 'message/1'",
+    ).first<{ source: string; title: string; body: string; subject: string | null; payload: string }>();
+    expect(row).toEqual({
       source: 'Helpdesk',
       title: 'Call [number]',
       body: '[email]',
-      subject: '[email]',
+      subject: null,
       payload: '{}',
     });
   });
 
-  it('keeps one tool’s ids apart from another’s, and can leave text as sent', async () => {
-    const a = (await create('A', false)).data.token;
-    const b = (await create('B')).data.token;
-    const ticket = { type: 'lead.added', title: 'mail a@example.com' };
-    const first = await send(a, ticket, '1');
-    expect((await signal(first.data.signal_id))!.title).toBe('mail a@example.com');
-    expect((await send(a, ticket, '1')).data.duplicate).toBe(true);
-    expect((await send(b, ticket, '1')).data.duplicate).toBe(false);
+  it('keeps one tool’s events apart from another’s, and can leave text as sent', async () => {
+    const a = await product('A', false);
+    const b = await product('B');
+    const emailEvent = (id: string) => {
+      const base = event(id);
+      return { ...base, data: { ...base.data, title: 'mail a@example.com' } };
+    };
+    const first = await connect(a.token, 'POST', '/events', emailEvent('same'));
+    expect(first.status).toBe(202);
+    const again = await connect(a.token, 'POST', '/events', emailEvent('same'));
+    expect(again.status).toBe(200);
+    expect(again.data).toEqual({ duplicate: true });
+    const other = await connect(b.token, 'POST', '/events', emailEvent('same'));
+    expect(other.status).toBe(202);
+    const stored = (name: string) =>
+      env.DB.prepare("SELECT title FROM signals WHERE source = ? AND external_id = 'same'")
+        .bind(name)
+        .first<{ title: string }>();
+    expect((await stored('A'))!.title).toBe('mail a@example.com');
+    expect((await stored('B'))!.title).toBe('mail [email]');
   });
 
-  it('opens signals and the connect contract, but not the console, and stops working once removed', async () => {
+  it('opens the connect contract, but not the console, and stops working once removed', async () => {
     const { source, token } = (await create('Temporary')).data;
     const headers = { cookie: '', authorization: `Bearer ${token}` };
     expect((await call('/api/connect/v1/decisions', { headers })).status).toBe(200);
     for (const path of ['/api/connect', '/api/runs', '/api/settings'])
       expect((await call(path, { headers })).status).toBe(401);
     expect((await call('/api/signals/import', { headers, body: {} })).status).toBe(401);
+    expect((await connect(token, 'POST', '/events', event('x'))).status).toBe(400);
     const firstUsed = await env.DB.prepare('SELECT last_used_at FROM signal_sources WHERE id = ?')
       .bind(source.id)
       .first<{ last_used_at: string | null }>();
@@ -107,9 +172,17 @@ describe('connected tools', () => {
     expect(limited.headers.get('retry-after')).toBeTruthy();
     await env.DB.prepare('DELETE FROM request_limits WHERE scope = ?').bind(`product:${source.id}`).run();
     expect((await call(`/api/sources/${source.id}`, { method: 'DELETE' })).status).toBe(200);
-    expect((await send(token, { type: 'lead.added', title: 'x' })).status).toBe(401);
     expect((await call('/api/connect/v1/decisions', { headers })).status).toBe(401);
     expect((await call(`/api/sources/${source.id}`, { method: 'DELETE' })).status).toBe(404);
+  });
+
+  it('removes the one-way signal endpoint for both the owner and tools', async () => {
+    const { token } = (await create('No signals')).data;
+    const body = { type: 'ticket.created', title: 'Old way' };
+    expect((await call('/api/signals', { body })).status).toBe(404);
+    expect(
+      (await call('/api/signals', { body, headers: { cookie: '', authorization: `Bearer ${token}` } })).status,
+    ).toBe(401);
   });
 
   it('refuses names that are taken or reserved', async () => {
@@ -147,14 +220,12 @@ describe('importing rows', () => {
       expect((await call('/api/signals/import', { body })).status).toBe(400);
   });
 
-  it('does not use up the limit on incoming signals', async () => {
+  it('does not use up the limit on incoming events', async () => {
     const many = Array.from({ length: 70 }, (_, i) => ({ title: `Lead ${i}`, n: 0 }));
     await call('/api/signals/import', { body: { type: 'lead.added', items: many } });
-    const sent = await call<{ signal_id: string }>('/api/signals', {
-      body: { type: 'lead.added', title: 'Real', source: 'import' },
-    });
-    expect(sent.status).toBe(202);
-    expect((await signal(sent.data.signal_id))!.source).toBe('api');
+    await ingestSignal(env, { type: 'lead.added', title: 'Real', source: 'import' });
+    const stored = await env.DB.prepare("SELECT source FROM signals WHERE title = 'Real'").first<{ source: string }>();
+    expect(stored?.source).toBe('api');
   });
 });
 

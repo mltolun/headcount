@@ -1,8 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AlertCircle, Check, Info, Loader2, X } from 'lucide-react';
 import type { Approval, ApprovalStatus, RunStatus, Verdict } from '@shared/types';
-import { post } from '../api';
-import { STATUS_LABEL, deptColor, friendlyError, statusTone, verdictLabel } from '../utils';
+import { STATUS_LABEL, deptColor, statusTone, verdictLabel } from '../utils';
 
 /* ───────────────────────────── Toasts ───────────────────────────── */
 
@@ -136,39 +135,6 @@ export function ApprovalStatusBadge({
       </span>
     );
   return <Badge tone="yellow">Needs you</Badge>;
-}
-
-/** Shows what happened when an approved action was sent to the owner's webhook. */
-export function DeliveryNote({ approval, onChanged }: { approval: Approval; onChanged: () => void }) {
-  const toast = useToast();
-  const [busy, setBusy] = useState(false);
-  if (!approval.delivery_status) return null;
-
-  async function retry() {
-    setBusy(true);
-    try {
-      await post(`/api/approvals/${approval.id}/redeliver`);
-      onChanged();
-    } catch (err) {
-      toast.error(friendlyError(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-      {approval.delivery_status === 'delivered' ? <Badge tone="green">Sent to webhook</Badge> : null}
-      {approval.delivery_status === 'pending' ? <Badge tone="yellow">Webhook retrying</Badge> : null}
-      {approval.delivery_status === 'failed' ? <Badge tone="red">Webhook failed</Badge> : null}
-      {approval.delivery_error ? <span className="muted">{approval.delivery_error}</span> : null}
-      {approval.delivery_status === 'failed' ? (
-        <button type="button" className="btn btn-sm" onClick={retry} disabled={busy}>
-          Send again
-        </button>
-      ) : null}
-    </div>
-  );
 }
 
 export function DeptChip({ id, name, short }: { id: string; name?: string; short?: boolean }) {

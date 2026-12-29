@@ -530,18 +530,6 @@
                   "enabled": {
                     "type": "boolean"
                   },
-                  "event_types": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "enum": [
-                        "ticket.created",
-                        "question.received",
-                        "lead.added",
-                        "charge.created"
-                      ]
-                    }
-                  },
                   "name": {
                     "type": "string",
                     "maxLength": 60,
@@ -1218,17 +1206,6 @@
                     "status": {
                       "type": "string"
                     },
-                    "delivery": {
-                      "anyOf": [
-                        {
-                          "$ref": "#/components/schemas/DeliveryStatus"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ],
-                      "description": "Null when no action webhook applied to this approval."
-                    },
                     "approval": {
                       "$ref": "#/components/schemas/Approval"
                     }
@@ -1237,7 +1214,6 @@
                     "approvalId",
                     "runId",
                     "status",
-                    "delivery",
                     "approval"
                   ],
                   "additionalProperties": false
@@ -1261,54 +1237,6 @@
             "$ref": "#/components/responses/Error"
           },
           "413": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/api/approvals/{id}/redeliver": {
-      "post": {
-        "summary": "Retry a failed action webhook delivery",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "approval": {
-                      "$ref": "#/components/schemas/Approval"
-                    }
-                  },
-                  "required": [
-                    "approval"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
             "$ref": "#/components/responses/Error"
           },
           "503": {
@@ -1415,12 +1343,6 @@
                         "live_calls_today": {
                           "type": "number",
                           "description": "Live model calls since midnight UTC."
-                        },
-                        "action_webhook": {
-                          "type": "boolean"
-                        },
-                        "alerts": {
-                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -1431,9 +1353,7 @@
                         "app_version",
                         "demo_mode",
                         "month_spend_usd",
-                        "live_calls_today",
-                        "action_webhook",
-                        "alerts"
+                        "live_calls_today"
                       ],
                       "additionalProperties": false
                     },
@@ -1734,159 +1654,6 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
-    },
-    "/api/signals": {
-      "post": {
-        "summary": "Report an event and wake the agents that listen for it",
-        "parameters": [
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "schema": {
-              "type": "string",
-              "maxLength": 200
-            },
-            "description": "The sender's own id for this event. Repeats return the first result."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "enum": [
-                      "ticket.created",
-                      "question.received",
-                      "lead.added",
-                      "charge.created"
-                    ]
-                  },
-                  "title": {
-                    "type": "string",
-                    "description": "Cut to 240 characters"
-                  },
-                  "body": {
-                    "type": "string",
-                    "description": "Cut to 4,000 characters"
-                  },
-                  "subject": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "description": "Cut to 160 characters"
-                  },
-                  "source": {
-                    "type": "string",
-                    "description": "Cut to 40 characters"
-                  },
-                  "payload": {
-                    "type": "object",
-                    "description": "Up to 16,000 characters as JSON"
-                  }
-                },
-                "required": [
-                  "type",
-                  "title"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "This event was already received",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "signal_id": {
-                      "type": "string"
-                    },
-                    "run_ids": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "duplicate": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "signal_id",
-                    "run_ids",
-                    "duplicate"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "202": {
-            "description": "Accepted; runs were created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "signal_id": {
-                      "type": "string"
-                    },
-                    "run_ids": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "duplicate": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "signal_id",
-                    "run_ids",
-                    "duplicate"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "413": {
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "signalsToken": []
-          }
-        ],
-        "description": "With a connected tool's token, source is the tool's name. If that tool hides personal details, payload is not kept."
       }
     },
     "/api/export/runs.csv": {
@@ -2408,31 +2175,6 @@
                     "items": {
                       "type": "object"
                     }
-                  },
-                  "notifications": {
-                    "description": "Optional signed decision notice endpoint. Send null to remove it; leave it out to keep the current setting.",
-                    "oneOf": [
-                      {
-                        "type": "null"
-                      },
-                      {
-                        "type": "object",
-                        "required": [
-                          "url",
-                          "secret"
-                        ],
-                        "properties": {
-                          "url": {
-                            "type": "string",
-                            "description": "Public https:// address without credentials."
-                          },
-                          "secret": {
-                            "type": "string",
-                            "minLength": 16
-                          }
-                        }
-                      }
-                    ]
                   }
                 }
               }
@@ -3122,7 +2864,6 @@
                     "type": "string",
                     "enum": [
                       "event",
-                      "signal",
                       "schedule",
                       "manual"
                     ],
@@ -3134,7 +2875,7 @@
                   },
                   "type": {
                     "type": "string",
-                    "description": "For event or signal: its type"
+                    "description": "For event: its type"
                   },
                   "operations": {
                     "type": "array",
@@ -3205,11 +2946,6 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "hc_session"
-      },
-      "signalsToken": {
-        "type": "http",
-        "scheme": "bearer",
-        "description": "A connected tool's token (starts with hcs_) or the SIGNALS_TOKEN secret; accepted only on POST /api/signals"
       },
       "productToken": {
         "type": "http",
@@ -3572,26 +3308,6 @@
               "null"
             ]
           },
-          "delivery_status": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DeliveryStatus"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Null when no action webhook applied to this approval."
-          },
-          "delivery_attempts": {
-            "type": "number"
-          },
-          "delivery_error": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "product_outcome": {
             "type": [
               "string",
@@ -3664,10 +3380,7 @@
           "decision_note",
           "decided_by",
           "created_at",
-          "decided_at",
-          "delivery_status",
-          "delivery_attempts",
-          "delivery_error"
+          "decided_at"
         ],
         "additionalProperties": false
       },
@@ -3684,14 +3397,6 @@
           "pending",
           "approved",
           "rejected"
-        ]
-      },
-      "DeliveryStatus": {
-        "type": "string",
-        "enum": [
-          "pending",
-          "delivered",
-          "failed"
         ]
       },
       "RunStatus": {
@@ -4418,12 +4123,6 @@
           "schedule_tz": {
             "type": "string"
           },
-          "event_types": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "enabled": {
             "type": "boolean"
           },
@@ -4500,7 +4199,6 @@
                   "type": "string",
                   "enum": [
                     "event",
-                    "signal",
                     "schedule",
                     "manual"
                   ]
@@ -4533,7 +4231,6 @@
           "instructions",
           "schedule_cron",
           "schedule_tz",
-          "event_types",
           "enabled",
           "next_run_at",
           "last_run_at",
@@ -4639,12 +4336,6 @@
               "live_calls_today": {
                 "type": "number",
                 "description": "Live model calls since midnight UTC."
-              },
-              "action_webhook": {
-                "type": "boolean"
-              },
-              "alerts": {
-                "type": "boolean"
               }
             },
             "required": [
@@ -4655,9 +4346,7 @@
               "app_version",
               "demo_mode",
               "month_spend_usd",
-              "live_calls_today",
-              "action_webhook",
-              "alerts"
+              "live_calls_today"
             ],
             "additionalProperties": false
           }
@@ -4795,12 +4484,6 @@
                 "schedule_tz": {
                   "type": "string"
                 },
-                "event_types": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
                 "enabled": {
                   "type": "boolean"
                 },
@@ -4870,7 +4553,6 @@
                         "type": "string",
                         "enum": [
                           "event",
-                          "signal",
                           "schedule",
                           "manual"
                         ]
@@ -4900,170 +4582,6 @@
                 "department_id",
                 "department_name",
                 "enabled",
-                "event_types",
-                "human_schedule",
-                "id",
-                "instructions",
-                "job",
-                "last_run_at",
-                "name",
-                "next_run_at",
-                "next_run_at_effective",
-                "schedule_cron",
-                "schedule_tz",
-                "sort_order"
-              ]
-            }
-          },
-          "event_rules": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "department_name": {
-                  "type": "string"
-                },
-                "human_schedule": {
-                  "type": "string"
-                },
-                "next_run_at_effective": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "description": "Human-readable next occurrence, computed at read time."
-                },
-                "id": {
-                  "type": "string"
-                },
-                "department_id": {
-                  "type": "string"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "job": {
-                  "type": "string"
-                },
-                "instructions": {
-                  "type": "string"
-                },
-                "schedule_cron": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "schedule_tz": {
-                  "type": "string"
-                },
-                "event_types": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "enabled": {
-                  "type": "boolean"
-                },
-                "next_run_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "last_run_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "sort_order": {
-                  "type": "number"
-                },
-                "schedule_label": {
-                  "type": "string",
-                  "description": "Human-readable cron description, computed at read time."
-                },
-                "pending_approvals": {
-                  "type": "number"
-                },
-                "runs_7d": {
-                  "type": "number"
-                },
-                "added": {
-                  "type": "boolean",
-                  "description": "On the owner's team. The rest are in the catalogue and never run."
-                },
-                "custom": {
-                  "type": "boolean",
-                  "description": "Configured by the owner rather than one of the built-in roles."
-                },
-                "role": {
-                  "type": "string",
-                  "description": "Custom agents only: what it does, what it never does, approval mode, and recent signals it reads."
-                },
-                "never": {
-                  "type": "string"
-                },
-                "gate_mode": {
-                  "type": "string",
-                  "enum": [
-                    "always",
-                    "screened",
-                    "advisory"
-                  ]
-                },
-                "reads": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/SignalType"
-                  }
-                },
-                "week": {
-                  "type": "boolean"
-                },
-                "feeds": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "kind": {
-                        "type": "string",
-                        "enum": [
-                          "event",
-                          "signal",
-                          "schedule",
-                          "manual"
-                        ]
-                      },
-                      "label": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "kind",
-                      "label"
-                    ],
-                    "additionalProperties": false
-                  },
-                  "description": "Where its work comes from."
-                },
-                "feed_warning": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "description": "Why it has nothing to do, if so."
-                }
-              },
-              "required": [
-                "added",
-                "department_id",
-                "department_name",
-                "enabled",
-                "event_types",
                 "human_schedule",
                 "id",
                 "instructions",
@@ -5089,7 +4607,6 @@
           "server_time",
           "cadence_minutes",
           "schedules",
-          "event_rules",
           "upcoming"
         ],
         "additionalProperties": false
@@ -5458,7 +4975,7 @@
               ],
               "additionalProperties": false
             },
-            "description": "What a product declared or the owner configured, empty for a tool that only sends signals."
+            "description": "What a product declared or the owner configured."
           },
           "operations": {
             "type": "array",
@@ -5502,7 +5019,7 @@
           "operations"
         ],
         "additionalProperties": false,
-        "description": "A connected tool that can send signals with its own token."
+        "description": "A connected tool that uses the Connect contract with its own token."
       },
       "CaseCreationResponse": {
         "type": "object",
