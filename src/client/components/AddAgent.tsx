@@ -8,6 +8,7 @@ import { friendlyError, scheduleHint } from '../utils';
 import { AgentRole, Guidance } from './AgentRole';
 import { ArtifactCard } from './ArtifactCard';
 import { CompanyNotes } from './CompanyNotes';
+import { FailureNotice } from './FailureNotice';
 import { Badge, DeptChip, Drawer, Markdown, PageError, PageLoading, Spinner, useToast } from './ui';
 
 export interface AddAgentStart {
@@ -591,7 +592,10 @@ function TryStage({
 
         <div role="status" style={{ marginTop: 14 }}>
           {tried && run.status === 'failed' ? (
-            <div className="callout error">{run.error || 'The run failed.'}</div>
+            <FailureNotice
+              error={run.error || 'The run failed.'}
+              retryNote="Fixes do not retry this run automatically. After fixing it, press Try again."
+            />
           ) : tried && run.artifacts.length ? (
             run.artifacts.map((a) => <ArtifactCard key={a.id} artifact={a} />)
           ) : tried ? (

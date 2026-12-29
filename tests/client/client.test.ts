@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, api, post } from '../../src/client/api';
+import { FailureNotice } from '../../src/client/components/FailureNotice';
 import { Markdown } from '../../src/client/components/ui';
 import {
   decisionMessage,
@@ -71,6 +72,23 @@ describe('API client', () => {
 
     vi.stubGlobal('fetch', () => Promise.reject(new Error('offline')));
     await expect(api('/api/runs')).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe('FailureNotice', () => {
+  it('explains a provider failure, links to Settings, and says it will not retry automatically', () => {
+    const html = renderToStaticMarkup(
+      createElement(FailureNotice, {
+        error:
+          'Provider returned 400: {"type":"error","error":{"type":"MissingSessionID","message":"Request is missing x-opencode-session."}}',
+      }),
+    );
+    expect(html).toContain('OpenCode session header');
+    expect(html).toContain('Settings → Model provider');
+    expect(html).toContain('href="/settings"');
+    expect(html).toContain('do not retry this run automatically');
+    expect(html).not.toContain('MissingSessionID');
+    expect(html).not.toContain('{&quot;');
   });
 });
 

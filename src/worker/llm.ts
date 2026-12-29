@@ -1,5 +1,6 @@
 import { profileOf } from '@shared/agents';
 import { APP_VERSION } from '@shared/catalog';
+import { explainProviderFailure, formatFailure } from '@shared/failures';
 import type { Agent, Department, GatedAction, Run, SecurityMetadata, Settings } from '@shared/types';
 import { getProviderKey } from './credentials';
 import { PermanentError, errorMessage, parseJson, sha256 } from './lib';
@@ -344,8 +345,8 @@ async function callOpenAiCompatible(
     signal: AbortSignal.timeout(120_000),
   });
   if (!res.ok) {
-    const body = (await res.text()).slice(0, 400);
-    const message = `Provider returned ${res.status}: ${body}`;
+    const body = (await res.text()).slice(0, 2000);
+    const message = formatFailure(explainProviderFailure(res.status, body));
     const retryable = res.status === 408 || res.status === 429 || res.status >= 500;
     throw retryable ? new Error(message) : new PermanentError(message);
   }

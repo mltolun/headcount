@@ -12,6 +12,7 @@ import {
   kindLabel,
 } from '../utils';
 import { ArtifactCard } from './ArtifactCard';
+import { FailureNotice } from './FailureNotice';
 import { editList, Operations, type Edits } from './Operations';
 import { useDecision } from './useDecision';
 import { ApprovalStatusBadge, Badge, DeptChip, Drawer, PageLoading, Spinner, StatusBadge, useToast } from './ui';
@@ -206,9 +207,7 @@ function RunDetailView({
             <span>{detail.status === 'queued' ? 'Waiting to start…' : 'Working…'}</span>
           </div>
         ) : detail.error ? (
-          <div className="callout error">
-            <strong>This run failed.</strong> {detail.error}
-          </div>
+          <FailureNotice error={detail.error} />
         ) : detail.summary ? (
           <div className="summary-callout">{detail.summary}</div>
         ) : null}
@@ -228,7 +227,9 @@ function RunDetailView({
           </>
         ) : null}
 
-        {detail.approval ? <ApprovalBox approval={detail.approval} onChanged={onChanged} /> : null}
+        {detail.approval ? (
+          <ApprovalBox approval={detail.approval} onChanged={onChanged} hideFailureDetail={Boolean(detail.error)} />
+        ) : null}
 
         {detail.artifacts.length > 0 && (
           <>
@@ -312,7 +313,15 @@ function RunDetailView({
   );
 }
 
-function ApprovalBox({ approval, onChanged }: { approval: Approval; onChanged: () => void }) {
+function ApprovalBox({
+  approval,
+  onChanged,
+  hideFailureDetail,
+}: {
+  approval: Approval;
+  onChanged: () => void;
+  hideFailureDetail: boolean;
+}) {
   const [note, setNote] = useState('');
   const [edits, setEdits] = useState<Edits>({});
   const { busy, decide } = useDecision(() => {
@@ -331,7 +340,17 @@ function ApprovalBox({ approval, onChanged }: { approval: Approval; onChanged: (
         {!pending && <ApprovalStatusBadge status={approval.status} outcome={approval.product_outcome} />}
       </div>
       <div className="approval-box-title">{approval.title}</div>
-      <div className="approval-box-desc">{approval.description}</div>
+      {approval.product_outcome === 'failed' && !hideFailureDetail ? (
+        <FailureNotice
+          error={approval.description}
+          title="This event could not be prepared."
+          retryNote="Fixes do not retry this event automatically. After fixing it, press Run again."
+        />
+      ) : approval.product_outcome === 'failed' ? (
+        <div className="approval-box-desc">No action was proposed because the run failed.</div>
+      ) : (
+        <div className="approval-box-desc">{approval.description}</div>
+      )}
       <Operations approval={approval} edits={edits} onEdit={setEdits} />
       {approval.amount_cents !== null && approval.amount_cents !== undefined && (
         <div className="approval-amount">{formatAmount(approval.amount_cents, approval.currency)}</div>

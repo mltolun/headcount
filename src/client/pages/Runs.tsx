@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Activity, ArrowDownToLine, ChevronDown, RefreshCw, Search, SlidersHorizontal } from 'lucide-react';
+import { failureSummary } from '@shared/failures';
 import type { Agent, OrgResponse, Run, RunListResponse } from '@shared/types';
 import { api } from '../api';
 import {
@@ -295,7 +296,9 @@ export function Runs({ tick, search, onOpenRun }: RunsProps) {
                       </div>
                     </td>
                     <td className="cell-summary">
-                      {run.summary || run.error || 'Working…'}
+                      {run.status === 'failed' && run.error
+                        ? failureSummary(run.error) || run.summary || 'Run failed.'
+                        : run.summary || run.error || 'Working…'}
                       {run.approval && (
                         <div className="cell-sub" style={{ marginTop: 5 }}>
                           <Badge

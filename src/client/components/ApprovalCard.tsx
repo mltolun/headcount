@@ -3,6 +3,7 @@ import { ArrowRight, Check, Clock3, Lock, ShieldCheck, X } from 'lucide-react';
 import type { Approval } from '@shared/types';
 import { deptColor, formatAmount, formatDateTime, formatRelative, kindLabel } from '../utils';
 import { ArtifactCard } from './ArtifactCard';
+import { FailureNotice } from './FailureNotice';
 import { editList, Operations, type Edits } from './Operations';
 import { ApprovalStatusBadge, Badge, DeptChip, Spinner } from './ui';
 
@@ -47,9 +48,17 @@ export function ApprovalCard({
         </div>
 
         <h2 className="approval-card-title">{a.title}</h2>
-        <p className="approval-card-desc" style={{ marginBottom: 0 }}>
-          {a.description}
-        </p>
+        {a.product_outcome === 'failed' ? (
+          <FailureNotice
+            error={a.description}
+            title="This event could not be prepared."
+            retryNote="Fixes do not retry this event automatically. After fixing it, open the run and press Run again, or send the event again."
+          />
+        ) : (
+          <p className="approval-card-desc" style={{ marginBottom: 0 }}>
+            {a.description}
+          </p>
+        )}
         {a.amount_cents !== null && a.amount_cents !== undefined ? (
           <div className="approval-amount">{formatAmount(a.amount_cents, a.currency)}</div>
         ) : null}
@@ -137,7 +146,11 @@ export function ApprovalCard({
                     : 'You rejected this'}{' '}
               · {formatDateTime(a.decided_at)}
             </strong>
-            {a.decision_note ? `“${a.decision_note}”` : 'No note was left.'}
+            {a.product_outcome === 'failed'
+              ? 'Check the provider settings before trying again.'
+              : a.decision_note
+                ? `“${a.decision_note}”`
+                : 'No note was left.'}
           </div>
         )}
         {!isPending && (

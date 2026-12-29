@@ -10,6 +10,7 @@ import {
   Star,
   Zap,
 } from 'lucide-react';
+import { failureSummary } from '@shared/failures';
 import type { Agent, Department, OrgResponse, OverviewResponse } from '@shared/types';
 import { api } from '../api';
 import type { AddAgentStart } from '../components/AddAgent';
@@ -265,7 +266,8 @@ export function Dashboard({ tick, onOpenRun, onOpenAgent, onNavigate, onRefreshS
                         </div>
                       </td>
                       <td className="cell-summary">
-                        {run.summary ||
+                        {(run.status === 'failed' && run.error ? failureSummary(run.error) : '') ||
+                          run.summary ||
                           run.error ||
                           (run.status === 'queued' || run.status === 'running' ? 'Working…' : '—')}
                         {run.evaluation_score ? <div className="cell-sub">Rated {run.evaluation_score}/5</div> : null}

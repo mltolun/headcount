@@ -252,6 +252,34 @@ describe('provider credentials and address', () => {
     }
   });
 
+  it('stores a readable provider error instead of the provider JSON', async () => {
+    await storeProviderKey(base, apiKey);
+    await setSetting(base, 'provider', 'openai_compatible');
+    await setSetting(base, 'base_url', 'https://opencode.ai/zen/go/v1');
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          type: 'error',
+          error: { type: 'MissingSessionID', message: 'Request is missing x-opencode-session.' },
+        }),
+        { status: 400 },
+      ),
+    );
+    try {
+      const { id } = await createRun(base, { agentId: 'content-idea', trigger: 'manual' });
+      await executeRun(base, id);
+      const failed = await get<{ status: string; error: string }>('SELECT status, error FROM runs WHERE id = ?', id);
+      expect(failed!.status).toBe('failed');
+      expect(failed!.error).toContain('OpenCode session header');
+      expect(failed!.error).toContain('Settings → Model provider');
+      expect(failed!.error).not.toContain('{"');
+      expect(failed!.error).not.toContain('MissingSessionID');
+    } finally {
+      fetchMock.mockRestore();
+      await setSetting(base, 'base_url', '');
+    }
+  });
+
   it('fails clearly instead of calling a provider when the saved key cannot be decrypted', async () => {
     await storeProviderKey(base, apiKey);
     await setSetting(base, 'provider', 'openai_compatible');
