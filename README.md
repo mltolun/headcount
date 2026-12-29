@@ -104,11 +104,11 @@ New words here? See the [glossary](docs/glossary.md).
 | Screen | What you do there |
 | --- | --- |
 | **Dashboard** | See the week, what is waiting, and recent runs |
-| **Organization** | Add agents, open one to run or change it, and add your notes |
+| **Organization** | Add agents, open one to change it, manage notes, set check frequency, and review feedback |
 | **Runs** | Read and rate any piece of work |
 | **Approvals** | Approve or reject, with the whole draft in front of you |
 | **Schedule** | See when agents run next |
-| **Performance** | Set how closely each department is checked |
+| **Performance** | Review trends, trust scores, and recommendations |
 | **Connect** | Connect tools, choose which agent gets each event, and import files |
 | **Settings** | Choose a model and enter its API key, set limits, and read the activity log |
 

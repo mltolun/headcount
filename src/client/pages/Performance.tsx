@@ -1,31 +1,28 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowDownToLine, CheckCircle2, Gauge, Scale, Sparkles } from 'lucide-react';
-import type { PerformanceResponse, Recommendation } from '@shared/types';
-import { api, patch } from '../api';
-import { PageError, PageLoading, useToast } from '../components/ui';
+import type { PerformanceResponse } from '@shared/types';
+import { api } from '../api';
+import { PageError, PageLoading } from '../components/ui';
 import { formatDateTime, formatPct, formatUsd, friendlyError } from '../utils';
 import { QualityLine, RunBars } from './performance/Charts';
 import { Explainer } from './performance/Explainer';
 import { Scorecards } from './performance/Scorecards';
-import { TrustDials } from './performance/TrustDials';
+import { TrustReport } from './performance/TrustReport';
 
 interface PerformanceProps {
   tick: number;
   search: string;
   onNavigate: (path: string) => void;
-  onChanged: () => void;
 }
 
 const WINDOWS = [7, 30, 90];
 
-export function Performance({ tick, search, onNavigate, onChanged }: PerformanceProps) {
-  const toast = useToast();
+export function Performance({ tick, search, onNavigate }: PerformanceProps) {
   const [windowDays, setWindowDays] = useState(30);
   const [trendDays, setTrendDays] = useState(14);
   const [data, setData] = useState<PerformanceResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [applying, setApplying] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
   const deptParam = new URLSearchParams(search).get('dept') || '';
 
@@ -53,20 +50,6 @@ export function Performance({ tick, search, onNavigate, onChanged }: Performance
 
   const selected = useMemo(() => data?.departments.find((d) => d.id === deptParam) ?? null, [data, deptParam]);
 
-  async function applyRecommendation(deptId: string, rec: Recommendation) {
-    setApplying(deptId);
-    try {
-      await patch(`/api/departments/${deptId}`, { autonomy: rec.suggested_autonomy });
-      toast.success(`Autonomy is now ${rec.suggested_autonomy}%.`);
-      reload();
-      onChanged();
-    } catch (err) {
-      toast.error(friendlyError(err));
-    } finally {
-      setApplying(null);
-    }
-  }
-
   if (loading && !data) return <PageLoading label="Loading performance…" />;
   if (error && !data)
     return (
@@ -92,7 +75,7 @@ export function Performance({ tick, search, onNavigate, onChanged }: Performance
         <div className="page-head-main">
           <h1 className="page-title">Performance</h1>
           <p className="page-sub">
-            Your ratings and decisions give each department a trust score. Use it to decide how often to check its work.
+            Reports on quality, approvals, and trust. Change how closely a department is checked in Organization.
           </p>
         </div>
         <div className="head-actions">
@@ -201,16 +184,7 @@ export function Performance({ tick, search, onNavigate, onChanged }: Performance
         </div>
       </section>
 
-      <TrustDials
-        data={data}
-        windowLabel={windowLabel}
-        applying={applying}
-        onApply={applyRecommendation}
-        onChanged={() => {
-          reload();
-          onChanged();
-        }}
-      />
+      <TrustReport departments={data.departments} windowLabel={windowLabel} onNavigate={onNavigate} />
 
       <div className="filters-bar" style={{ marginTop: 4 }}>
         <div className="pill-group" role="group" aria-label="Chart department filter">

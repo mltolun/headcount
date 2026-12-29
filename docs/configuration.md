@@ -300,7 +300,7 @@ Sample size = numeric evaluations + decided approvals in the window. The recomme
 4. **Raise by 5** if trust score ≥ the department's bar. Clamped to 100.
 5. **Keep** otherwise.
 
-Recommendations are advice only. The Performance page shows the delta and an **Apply** button; nothing moves until you press it. Applying updates the department via `PATCH /api/departments/:id` and writes an audit entry. The API itself does not restrict manual dial changes — the owner can set any value 0–100 at any time.
+Recommendations are advice only. **Performance** reports the trust score, current setting, and suggested delta. **Organization → How closely each department is checked** holds the autonomy dial and the **Apply** button; nothing moves until you move a dial or press Apply. Applying updates the department via `PATCH /api/departments/:id` and writes an audit entry. The API itself does not restrict manual dial changes — the owner can set any value 0–100 at any time.
 
 ## Feedback coach
 

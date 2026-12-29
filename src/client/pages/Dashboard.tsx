@@ -11,11 +11,8 @@ import {
   Zap,
 } from 'lucide-react';
 import { failureSummary } from '@shared/failures';
-import type { Agent, Department, OrgResponse, OverviewResponse } from '@shared/types';
+import type { OrgResponse, OverviewResponse } from '@shared/types';
 import { api } from '../api';
-import type { AddAgentStart } from '../components/AddAgent';
-import { EmptyTeam } from '../components/EmptyTeam';
-import { OrgChart } from '../components/OrgChart';
 import { SetupCard } from '../components/SetupCard';
 import { DeptChip, EmptyState, PageError, PageLoading, StatusBadge } from '../components/ui';
 import { deptColor, formatPct, formatRelative, formatUsd, friendlyError, greeting, utcChip } from '../utils';
@@ -23,15 +20,13 @@ import { deptColor, formatPct, formatRelative, formatUsd, friendlyError, greetin
 interface DashboardProps {
   tick: number;
   onOpenRun: (runId: string) => void;
-  onOpenAgent: (agent: Agent, dept: Department) => void;
   onNavigate: (path: string) => void;
   onRefreshShell: () => void;
-  onAddAgent: (start: AddAgentStart) => void;
 }
 
 const WINDOWS = [7, 30, 90];
 
-export function Dashboard({ tick, onOpenRun, onOpenAgent, onNavigate, onRefreshShell, onAddAgent }: DashboardProps) {
+export function Dashboard({ tick, onOpenRun, onNavigate, onRefreshShell }: DashboardProps) {
   const [days, setDays] = useState(7);
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [org, setOrg] = useState<OrgResponse | null>(null);
@@ -218,18 +213,21 @@ export function Dashboard({ tick, onOpenRun, onOpenAgent, onNavigate, onRefreshS
         </div>
       </section>
 
-      {org && !org.totals.agents ? <EmptyTeam onAdd={() => onAddAgent({})} onNavigate={onNavigate} /> : null}
-      {org && org.totals.agents > 0 && (
-        <OrgChart
-          compact
-          owner={orgInfo.owner}
-          departments={org.departments}
-          onAgent={onOpenAgent}
-          onDept={(d) => onNavigate(`/performance?dept=${d.id}`)}
-          onGate={() => onNavigate('/approvals')}
-          onAdd={(d) => onAddAgent({ departmentId: d.id })}
-        />
-      )}
+      {org && !org.totals.agents ? (
+        <section className="card card-pad empty-team" aria-labelledby="empty-team-title">
+          <div>
+            <h2 className="card-title" id="empty-team-title">
+              Your team is empty
+            </h2>
+            <p className="muted">Set up your team, add agents, and manage their guidance in Organization.</p>
+          </div>
+          <div className="head-actions">
+            <button type="button" className="btn btn-primary" onClick={() => onNavigate('/organization')}>
+              Open Organization <ArrowRight size={15} />
+            </button>
+          </div>
+        </section>
+      ) : null}
 
       <div className="dash-grid">
         <section className="card table-card">

@@ -4,7 +4,7 @@ import { patch } from '../api';
 import { NotesEditor } from './NotesEditor';
 
 /** Facts the department's agents are given on every live run. */
-export function DeptNotes({ dept, onChanged }: { dept: Department; onChanged: () => void }) {
+export function DeptNotes({ dept, onChanged }: { dept: Department; onChanged: () => void | Promise<void> }) {
   return (
     <NotesEditor
       title="Reference notes"
@@ -16,7 +16,7 @@ export function DeptNotes({ dept, onChanged }: { dept: Department; onChanged: ()
       savedMessage={`${dept.name} notes saved.`}
       onSave={async (notes) => {
         await patch(`/api/departments/${dept.id}`, { notes });
-        onChanged();
+        await onChanged();
       }}
     />
   );

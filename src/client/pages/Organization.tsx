@@ -1,9 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Plus, Sparkles } from 'lucide-react';
-import type { Agent, AgentImprovement, Department, ImprovementListResponse, OrgResponse } from '@shared/types';
+import type {
+  Agent,
+  AgentImprovement,
+  Department,
+  ImprovementListResponse,
+  OrgResponse,
+  PerformanceResponse,
+} from '@shared/types';
 import { api } from '../api';
 import { CompanyNotes } from '../components/CompanyNotes';
 import type { AddAgentStart } from '../components/AddAgent';
+import { DepartmentChecks } from '../components/DepartmentChecks';
 import { DeptNotes } from '../components/DeptNotes';
 import { EmptyTeam } from '../components/EmptyTeam';
 import { ImprovementCard } from '../components/ImprovementCard';
@@ -20,35 +28,35 @@ interface OrganizationProps {
 
 export function Organization({ tick, onOpenAgent, onNavigate, onAddAgent }: OrganizationProps) {
   const [org, setOrg] = useState<OrgResponse | null>(null);
+  const [performance, setPerformance] = useState<PerformanceResponse | null>(null);
   const [improvements, setImprovements] = useState<AgentImprovement[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [reload, setReload] = useState(0);
-
-  const load = useCallback(() => setReload((r) => r + 1), []);
+  const load = useCallback(async () => {
+    try {
+      const [data, pending, report] = await Promise.all([
+        api<OrgResponse>('/api/org'),
+        api<ImprovementListResponse>('/api/improvements?status=pending&limit=50'),
+        api<PerformanceResponse>('/api/performance?window=30&days=14'),
+      ]);
+      setOrg(data);
+      setImprovements(pending.items);
+      setPerformance(report);
+      setError(null);
+    } catch (err) {
+      setError(friendlyError(err));
+    }
+  }, []);
 
   useEffect(() => {
     let alive = true;
-    Promise.all([
-      api<OrgResponse>('/api/org'),
-      api<ImprovementListResponse>('/api/improvements?status=pending&limit=50'),
-    ])
-      .then(([data, pending]) => {
-        if (!alive) return;
-        setOrg(data);
-        setImprovements(pending.items);
-        setError(null);
-      })
-      .catch((err) => {
-        if (alive) setError(friendlyError(err));
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
+    void load().finally(() => {
+      if (alive) setLoading(false);
+    });
     return () => {
       alive = false;
     };
-  }, [tick, reload]);
+  }, [tick, load]);
 
   if (loading && !org) return <PageLoading label="Loading organization…" />;
   if (error && !org) return <PageError message={error} onRetry={load} />;
@@ -59,7 +67,9 @@ export function Organization({ tick, onOpenAgent, onNavigate, onAddAgent }: Orga
       <div className="page-head">
         <div className="page-head-main">
           <h1 className="page-title">Organization</h1>
-          <p className="page-sub">Add an agent when there is a job for it. Select one to change or run it.</p>
+          <p className="page-sub">
+            Your team and shared notes. Add agents, change guidance, and review feedback suggestions here.
+          </p>
         </div>
         <div className="head-actions">
           {org.totals.agents ? (
@@ -105,15 +115,24 @@ export function Organization({ tick, onOpenAgent, onNavigate, onAddAgent }: Orga
         onAdd={(d) => onAddAgent({ departmentId: d.id })}
       />
 
+      {performance ? (
+        <DepartmentChecks
+          departments={performance.departments}
+          windowLabel="last 30 days"
+          onChanged={load}
+          onNavigate={onNavigate}
+        />
+      ) : null}
+
       <section className="card card-pad notes-card" aria-labelledby="notes-title">
         <h2 className="card-title" id="notes-title">
           Notes for your agents
         </h2>
         <p className="muted">
-          Facts a live model is given. How often you check each department is set on{' '}
-          <button type="button" className="card-link" onClick={() => onNavigate('/performance')}>
-            Performance
-          </button>
+          Facts a live model is given. How often each department is checked is set under{' '}
+          <a href="#department-checks" className="card-link">
+            Department checks
+          </a>
           .
         </p>
         <CompanyNotes />

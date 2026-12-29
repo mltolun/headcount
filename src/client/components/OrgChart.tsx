@@ -7,7 +7,6 @@ type DeptWithAgents = Department & { agents?: Agent[]; agent_count?: number; ena
 interface OrgChartProps {
   departments: DeptWithAgents[];
   owner: string;
-  compact?: boolean;
   activeAgentId?: string | null;
   onAgent: (agent: Agent, dept: Department) => void;
   onDept?: (dept: Department) => void;
@@ -16,21 +15,12 @@ interface OrgChartProps {
 }
 
 /** Each column is one department: its head, the agents the owner added, and what needs the owner's approval. */
-export function OrgChart({
-  departments,
-  owner,
-  compact = false,
-  activeAgentId,
-  onAgent,
-  onDept,
-  onGate,
-  onAdd,
-}: OrgChartProps) {
+export function OrgChart({ departments, owner, activeAgentId, onAgent, onDept, onGate, onAdd }: OrgChartProps) {
   const totalAgents = departments.reduce((sum, d) => sum + (d.agents?.length ?? d.agent_count ?? 0), 0);
   const gateCount = departments.filter((d) => Boolean(d.gate_action)).length;
 
   return (
-    <section className={`card org-board ${compact ? 'compact' : ''}`} aria-label="Organization chart">
+    <section className="card org-board" aria-label="Organization chart">
       <div className="org-head">
         <div>
           <h2 className="card-title" style={{ marginBottom: 4 }}>
@@ -42,7 +32,7 @@ export function OrgChart({
             {gateCount} departments need your approval before anything risky. Research only reads.
           </p>
         </div>
-        {!compact && totalAgents > 0 && (
+        {totalAgents > 0 && (
           <div className="tag-row" style={{ marginTop: 0, justifyContent: 'flex-end' }}>
             <span className="badge badge-yellow">Yellow: needs your approval</span>
             <span className="badge badge-neutral">White: works on its own</span>
@@ -89,7 +79,7 @@ export function OrgChart({
                   </span>
                   {pending > 0 ? (
                     <span className="pending-chip">{pending} waiting</span>
-                  ) : !compact && count ? (
+                  ) : count ? (
                     <span className="muted" style={{ fontSize: 10, fontWeight: 650 }}>
                       {enabledCount}/{count || agents.length} active
                     </span>
@@ -124,28 +114,26 @@ export function OrgChart({
                       ) : null}
                     </span>
                     <span className="agent-box-job">{agent.job}</span>
-                    {!compact && (
-                      <span className="agent-box-meta">
-                        {agent.enabled && agent.feed_warning ? (
-                          <span className="feed-warning" title={agent.feed_warning}>
-                            <TriangleAlert size={10} aria-hidden="true" /> No work yet
+                    <span className="agent-box-meta">
+                      {agent.enabled && agent.feed_warning ? (
+                        <span className="feed-warning" title={agent.feed_warning}>
+                          <TriangleAlert size={10} aria-hidden="true" /> No work yet
+                        </span>
+                      ) : agent.enabled && agent.next_run_at_effective ? (
+                        <>
+                          <span>
+                            Next: {utcChip(agent.next_run_at_effective).weekday}{' '}
+                            {utcChip(agent.next_run_at_effective).time} UTC
                           </span>
-                        ) : agent.enabled && agent.next_run_at_effective ? (
-                          <>
-                            <span>
-                              Next: {utcChip(agent.next_run_at_effective).weekday}{' '}
-                              {utcChip(agent.next_run_at_effective).time} UTC
-                            </span>
-                          </>
-                        ) : !agent.enabled ? (
-                          <span>Off</span>
-                        ) : agent.feeds?.[0]?.kind === 'event' ? (
-                          <span title={agent.feeds[0].label}>{agent.feeds[0].label}</span>
-                        ) : (
-                          <span>On demand</span>
-                        )}
-                      </span>
-                    )}
+                        </>
+                      ) : !agent.enabled ? (
+                        <span>Off</span>
+                      ) : agent.feeds?.[0]?.kind === 'event' ? (
+                        <span title={agent.feeds[0].label}>{agent.feeds[0].label}</span>
+                      ) : (
+                        <span>On demand</span>
+                      )}
+                    </span>
                   </button>
                 </div>
               ))}

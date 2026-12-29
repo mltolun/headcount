@@ -277,7 +277,7 @@ function AppInner() {
       page = <Schedule tick={tick} onOpenAgent={openAgent} onChanged={onChanged} />;
       break;
     case '/performance':
-      page = <Performance tick={tick} search={search} onNavigate={navigate} onChanged={onChanged} />;
+      page = <Performance tick={tick} search={search} onNavigate={navigate} />;
       break;
     case '/connect':
       page = <Connect tick={tick} onNavigate={navigate} onAddAgent={openAdd} />;
@@ -294,16 +294,7 @@ function AppInner() {
       );
       break;
     default:
-      page = (
-        <Dashboard
-          tick={tick}
-          onOpenRun={openRun}
-          onOpenAgent={openAgent}
-          onNavigate={navigate}
-          onRefreshShell={loadShell}
-          onAddAgent={openAdd}
-        />
-      );
+      page = <Dashboard tick={tick} onOpenRun={openRun} onNavigate={navigate} onRefreshShell={loadShell} />;
   }
 
   const owner = shell?.owner || 'You';

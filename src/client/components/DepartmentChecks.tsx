@@ -1,38 +1,61 @@
-import { TrendingDown, TrendingUp } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowRight, TrendingDown, TrendingUp } from 'lucide-react';
 import { RISK_POLICY } from '@shared/metrics';
 import type { PerformanceResponse, Recommendation } from '@shared/types';
-import { AutonomyControl } from '../../components/AutonomyControl';
-import { Badge, Spinner } from '../../components/ui';
-import { deptColor } from '../../utils';
-import { ACTION_META } from './meta';
+import { patch } from '../api';
+import { deptColor, friendlyError } from '../utils';
+import { ACTION_META } from '../pages/performance/meta';
+import { AutonomyControl } from './AutonomyControl';
+import { Badge, Spinner, useToast } from './ui';
 
-export function TrustDials({
-  data: { departments },
+/**
+ * Department check-frequency settings. Performance reports trust and
+ * recommendations; this is the only place where the setting changes.
+ */
+export function DepartmentChecks({
+  departments,
   windowLabel,
-  applying,
-  onApply,
   onChanged,
+  onNavigate,
 }: {
-  data: PerformanceResponse;
+  departments: PerformanceResponse['departments'];
   windowLabel: string;
-  applying: string | null;
-  onApply: (departmentId: string, rec: Recommendation) => void;
   onChanged: () => void;
+  onNavigate: (path: string) => void;
 }) {
-  const thoughts = departments.filter(
-    (d) => d.recommendation.action === 'loosen' || d.recommendation.action === 'tighten',
-  );
+  const toast = useToast();
+  const [applying, setApplying] = useState<string | null>(null);
+  const [optimistic, setOptimistic] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    setOptimistic({});
+  }, [departments]);
+
+  async function applyRecommendation(deptId: string, rec: Recommendation) {
+    setApplying(deptId);
+    try {
+      await patch(`/api/departments/${deptId}`, { autonomy: rec.suggested_autonomy });
+      setOptimistic((prev) => ({ ...prev, [deptId]: rec.suggested_autonomy }));
+      toast.success(`Autonomy is now ${rec.suggested_autonomy}%.`);
+      onChanged();
+    } catch (err) {
+      toast.error(friendlyError(err));
+    } finally {
+      setApplying(null);
+    }
+  }
+
   return (
-    <section className="card trust-card" aria-label="Autonomy dials">
+    <section className="card trust-card" id="department-checks" aria-label="Department checks">
       <div className="trust-card-head">
         <div>
+          <div className="card-kicker">Configuration</div>
           <h2 className="card-title" style={{ fontSize: 22 }}>
-            Autonomy by department
+            How closely each department is checked
           </h2>
         </div>
-        <span className="muted" style={{ fontSize: 12, maxWidth: 430, lineHeight: 1.4 }}>
-          Suggestions use the {windowLabel} and change nothing until you apply them.
-          {thoughts.length > 0 ? ` ${thoughts.length} suggested now.` : ' None right now.'}
+        <span className="muted" style={{ fontSize: 12, maxWidth: 470, lineHeight: 1.4 }}>
+          Suggestions use the {windowLabel}. Nothing changes until you move a dial or apply a suggestion.
         </span>
       </div>
       {departments.map((dept) => {
@@ -41,9 +64,11 @@ export function TrustDials({
         const c = deptColor(dept.id);
         const risk = RISK_POLICY[dept.id] ?? { label: 'Moderate cost of error', loosenAt: 88, minSamples: 3 };
         const meta = ACTION_META[rec.action];
-        const canApply = rec.delta !== 0 && rec.suggested_autonomy !== dept.autonomy;
+        const currentAutonomy = optimistic[dept.id] ?? dept.autonomy;
+        const canApply =
+          rec.delta !== 0 && rec.suggested_autonomy !== currentAutonomy && rec.suggested_autonomy !== dept.autonomy;
         return (
-          <div className="trust-row" key={dept.id} id={`dial-${dept.id}`}>
+          <div className="trust-row" key={dept.id} id={`dept-check-${dept.id}`}>
             <div className="trust-dept">
               <div className="trust-dept-name">
                 <span className="swatch" style={{ background: c.bg }} />
@@ -61,7 +86,19 @@ export function TrustDials({
             </div>
 
             <div>
-              <AutonomyControl showGate dept={dept} onChanged={onChanged} />
+              <AutonomyControl
+                showGate
+                dept={{ ...dept, autonomy: currentAutonomy }}
+                disabled={applying === dept.id}
+                onChanged={() => {
+                  setOptimistic((prev) => {
+                    const next = { ...prev };
+                    delete next[dept.id];
+                    return next;
+                  });
+                  onChanged();
+                }}
+              />
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
                 <Badge tone="neutral">
                   {m.runs} run{m.runs === 1 ? '' : 's'}
@@ -87,7 +124,7 @@ export function TrustDials({
                   <button
                     type="button"
                     className="btn btn-sm btn-primary"
-                    onClick={() => onApply(dept.id, rec)}
+                    onClick={() => void applyRecommendation(dept.id, rec)}
                     disabled={applying !== null}
                   >
                     {applying === dept.id ? (
@@ -102,6 +139,16 @@ export function TrustDials({
                 ) : null}
               </div>
               <div className="rec-detail">{rec.detail}</div>
+              <div className="rec-line">
+                <button
+                  type="button"
+                  className="card-link"
+                  aria-label={`See ${dept.name} trust report`}
+                  onClick={() => onNavigate('/performance')}
+                >
+                  See trust report <ArrowRight size={12} />
+                </button>
+              </div>
             </div>
           </div>
         );

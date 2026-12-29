@@ -55,6 +55,31 @@ test('every page loads without errors, overflow, or accessibility violations @mo
   expect(errors).toEqual([]);
 });
 
+test('dashboard shows operations while Organization owns team changes', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: /Recent runs/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Organization chart' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Add an agent/ })).toHaveCount(0);
+
+  await page.goto('/organization');
+  await expect(page.getByRole('region', { name: 'Organization chart' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add an agent', exact: true })).toBeVisible();
+});
+
+test('Performance reports trust and check frequency while Organization changes it', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/performance');
+  await expect(page.getByRole('heading', { name: 'Trust and autonomy by department' })).toBeVisible();
+  await expect(page.locator('input[type="range"]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Apply / })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Change in Organization/ }).first()).toBeVisible();
+
+  await page.goto('/organization');
+  await expect(page.getByRole('heading', { name: 'How closely each department is checked' })).toBeVisible();
+  await expect(page.locator('input[type="range"]').first()).toBeVisible();
+});
+
 test('a refund request is held, approved, and recorded', async ({ page }) => {
   await signIn(page);
   await page.goto('/organization');

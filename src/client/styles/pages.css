@@ -279,6 +279,26 @@
   line-height: 1.35;
 }
 
+.trust-auto {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.trust-auto strong {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+
+.trust-row .btn-sm {
+  margin-top: 9px;
+}
+
 .trust-side {
   min-width: 0;
 }
