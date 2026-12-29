@@ -1,5 +1,14 @@
 import { Check, Sparkles } from 'lucide-react';
-import { customAgentBestPracticeWarnings, validateCustomAgentDraft, type CustomAgentDraft } from '@shared/agent-config';
+import {
+  blankCustomAgentDraft,
+  customAgentBestPracticeWarnings,
+  customAgentMatchesTemplate,
+  templateGateFloor,
+  templateNeverAdditions,
+  validateCustomAgentDraft,
+  withTemplateNever,
+  type CustomAgentDraft,
+} from '@shared/agent-config';
 import { AGENT_TEMPLATES, getAgentTemplate, templateDraft, type AgentTemplate } from '@shared/agent-templates';
 import { SIGNAL_TYPES } from '@shared/catalog';
 import type { OrgResponse } from '@shared/types';
@@ -36,9 +45,12 @@ export function AgentConfigFields({
 }: AgentConfigFieldsProps) {
   const department = org.departments.find((d) => d.id === draft.departmentId);
   const activeTemplate = getAgentTemplate(draft.templateId);
-  const issues = validateCustomAgentDraft(draft, department);
+  const issues = validateCustomAgentDraft(draft, department, activeTemplate);
   const warnings = customAgentBestPracticeWarnings(draft);
   const deptName = (id: string) => org.departments.find((d) => d.id === id)?.name ?? id;
+  const matchesTemplate = customAgentMatchesTemplate(draft, activeTemplate, department);
+  const gateFloor = activeTemplate ? templateGateFloor(activeTemplate, department) : null;
+  const gateOrder = { advisory: 0, screened: 1, always: 2 } as const;
 
   function applyTemplate(template: AgentTemplate) {
     const target = org.departments.find((d) => d.id === template.departmentId);
@@ -68,6 +80,21 @@ export function AgentConfigFields({
             default, and only the signals the work needs. Change anything before continuing.
           </p>
           <div className="template-grid" role="group" aria-label="Starter templates">
+            <button
+              type="button"
+              className={`template-card ${draft.templateId ? '' : 'active'}`}
+              aria-pressed={!draft.templateId}
+              onClick={() => onChange(blankCustomAgentDraft(draft.departmentId, department))}
+            >
+              <span className="template-card-title">Start blank</span>
+              <span className="template-card-summary">
+                Set one job and its limits yourself, with the department gate still applied.
+              </span>
+              <span className="template-card-meta">
+                <DeptChip id={draft.departmentId} name={deptName(draft.departmentId)} short />
+                <span>No template contract</span>
+              </span>
+            </button>
             {templates.map((template) => {
               const selected = draft.templateId === template.id;
               return (
@@ -92,13 +119,30 @@ export function AgentConfigFields({
           </div>
           {activeTemplate ? (
             <div className="callout template-details">
-              <strong>{activeTemplate.label} template applied.</strong> {activeTemplate.summary}
+              <strong>
+                {activeTemplate.label} template {matchesTemplate ? 'applied' : 'modified'}.
+              </strong>{' '}
+              {activeTemplate.summary}
               <div className="template-details-line">
                 <strong>Best for:</strong> {activeTemplate.bestFor}
               </div>
               <div className="template-details-line">
+                <strong>Suggested work:</strong> {activeTemplate.work.note}
+              </div>
+              <div className="template-details-line">
                 <strong>Example input:</strong> {activeTemplate.exampleInput}
               </div>
+              {!matchesTemplate ? (
+                <div className="template-details-line">
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => onChange(templateDraft(activeTemplate, department))}
+                  >
+                    Reset to template
+                  </button>
+                </div>
+              ) : null}
             </div>
           ) : (
             <div className="callout template-details">
@@ -180,20 +224,42 @@ export function AgentConfigFields({
         </span>
       </div>
 
-      <div className="field">
-        <label className="field-label" htmlFor={`${idPrefix}-never`}>
-          Never
-        </label>
-        <textarea
-          id={`${idPrefix}-never`}
-          className="textarea"
-          style={{ minHeight: 70 }}
-          value={draft.never}
-          maxLength={1000}
-          onChange={(e) => onChange({ ...draft, never: e.target.value })}
-        />
-        <span className="field-hint">What it must never promise, invent, send, or claim.</span>
-      </div>
+      {activeTemplate ? (
+        <div className="field">
+          <span className="field-label">Template limits</span>
+          <div className="callout">{activeTemplate.never}</div>
+          <label className="field-label" htmlFor={`${idPrefix}-never`} style={{ marginTop: 10 }}>
+            Additional limits (optional)
+          </label>
+          <textarea
+            id={`${idPrefix}-never`}
+            className="textarea"
+            style={{ minHeight: 70 }}
+            value={templateNeverAdditions(draft.never, activeTemplate)}
+            maxLength={Math.max(3, 1000 - activeTemplate.never.length - 30)}
+            placeholder="e.g. Never mention competitor pricing."
+            onChange={(e) => onChange({ ...draft, never: withTemplateNever(activeTemplate.never, e.target.value) })}
+          />
+          <span className="field-hint">
+            The template limits always stay in place. Add anything specific to your team.
+          </span>
+        </div>
+      ) : (
+        <div className="field">
+          <label className="field-label" htmlFor={`${idPrefix}-never`}>
+            Never
+          </label>
+          <textarea
+            id={`${idPrefix}-never`}
+            className="textarea"
+            style={{ minHeight: 70 }}
+            value={draft.never}
+            maxLength={1000}
+            onChange={(e) => onChange({ ...draft, never: e.target.value })}
+          />
+          <span className="field-hint">What it must never promise, invent, send, or claim.</span>
+        </div>
+      )}
 
       <div className="field">
         <label className="field-label" htmlFor={`${idPrefix}-gate`}>
@@ -208,9 +274,15 @@ export function AgentConfigFields({
         >
           {department?.gate_action ? (
             <>
-              <option value="always">Every run waits for me</option>
-              <option value="screened">When it asks, or its text mentions the approval subject</option>
-              <option value="advisory">When it asks, or a spot check picks it</option>
+              <option value="always" disabled={Boolean(gateFloor && gateOrder.always < gateOrder[gateFloor])}>
+                Every run waits for me
+              </option>
+              <option value="screened" disabled={Boolean(gateFloor && gateOrder.screened < gateOrder[gateFloor])}>
+                When it asks, or its text mentions the approval subject
+              </option>
+              <option value="advisory" disabled={Boolean(gateFloor && gateOrder.advisory < gateOrder[gateFloor])}>
+                When it asks, or a spot check picks it
+              </option>
             </>
           ) : (
             <option value="advisory">Only prepares work for you</option>
@@ -230,12 +302,15 @@ export function AgentConfigFields({
         <div className="pill-group" role="group" aria-labelledby={`${idPrefix}-reads`}>
           {SIGNAL_TYPES.map((type) => {
             const on = draft.reads.includes(type);
+            const allowed = !activeTemplate || activeTemplate.reads.includes(type);
             return (
               <button
                 key={type}
                 type="button"
                 className={`pill yellow ${on ? 'active' : ''}`}
                 aria-pressed={on}
+                disabled={!allowed}
+                title={allowed ? undefined : 'This signal is outside the template contract.'}
                 onClick={() =>
                   onChange({
                     ...draft,
@@ -249,7 +324,12 @@ export function AgentConfigFields({
             );
           })}
         </div>
-        <span className="field-hint">Signals can hold customer details, so choose only what this job needs.</span>
+        <span className="field-hint">
+          Signals can hold customer details, so choose only what this job needs.
+          {activeTemplate
+            ? ' This template is limited to the signals it declares; you can remove any you do not want it to read.'
+            : ''}
+        </span>
         {draft.reads.length ? (
           <label className="check-label" style={{ marginTop: 8 }}>
             <input

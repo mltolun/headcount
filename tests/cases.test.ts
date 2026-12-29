@@ -1,6 +1,8 @@
 /// <reference types="@cloudflare/vitest-plugin/types" />
 import { env as testEnv } from 'cloudflare:test';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { withTemplateNever } from '../src/shared/agent-config';
+import { getAgentTemplate } from '../src/shared/agent-templates';
 import { app } from '../src/worker/app';
 import { createSessionToken } from '../src/worker/auth';
 import { createRun, executeRun } from '../src/worker/engine';
@@ -159,6 +161,51 @@ describe('agents created from configuration', () => {
       gate_mode: 'advisory',
       template_id: 'review-reader',
     });
+  });
+
+  it('enforces the template contract on create and update without weakening it', async () => {
+    const weakGate = await call('POST', '/api/agents', { template_id: 'followup-writer', gate_mode: 'advisory' });
+    expect(weakGate.status).toBe(400);
+    expect(weakGate.data.error).toContain('This template requires');
+
+    const extraReads = await call('POST', '/api/agents', {
+      template_id: 'help-doc-writer',
+      name: 'Contract check writer',
+      reads: ['lead.added'],
+    });
+    expect(extraReads.status).toBe(400);
+    expect(extraReads.data.error).toContain('only reads the signals');
+
+    const replacedNever = await call('POST', '/api/agents', {
+      template_id: 'followup-writer',
+      never: 'Be careful with customers.',
+    });
+    expect(replacedNever.status).toBe(400);
+    expect(replacedNever.data.error).toContain('Keep the template limits');
+
+    const wrongDepartment = await call('POST', '/api/agents', {
+      template_id: 'followup-writer',
+      department_id: 'support',
+    });
+    expect(wrongDepartment.status).toBe(400);
+    expect(wrongDepartment.data.error).toContain('another department');
+
+    const template = getAgentTemplate('followup-writer')!;
+    const created = await call('POST', '/api/agents', {
+      template_id: 'followup-writer',
+      never: withTemplateNever(template.never, 'Never mention a competitor.'),
+    });
+    expect(created.status).toBe(201);
+    expect(created.data.agent.never).toContain('Additional limits: Never mention a competitor.');
+    const id = created.data.agent.id as string;
+
+    expect((await call('PATCH', `/api/agents/${id}`, { gate_mode: 'advisory' })).status).toBe(400);
+    expect((await call('PATCH', `/api/agents/${id}`, { reads: ['question.received'] })).status).toBe(400);
+    expect((await call('PATCH', `/api/agents/${id}`, { never: 'Be careful.' })).status).toBe(400);
+    expect((await call('PATCH', `/api/agents/${id}`, { gate_mode: 'always' })).status).toBe(200);
+    expect(
+      (await call('PATCH', `/api/agents/${id}`, { role: 'Draft one short follow-up with no new offer.' })).status,
+    ).toBe(200);
   });
 
   it('validates configuration and keeps built-in roles fixed', async () => {

@@ -171,7 +171,7 @@ For a tool that only sends CloudEvents, or while a product integration is still 
 
 1. Create the connected tool in **Settings → Connect** and keep its token.
 2. Press **Add a case** on that tool. Describe what arrives, choose the event type (not a built-in signal type), department, and what it counts as. Optionally let the agent propose one action, which accepts one `text` field and expires after a number of hours.
-3. Choose a ready-made agent or **Create a custom agent** with its own role, never, approval mode, and recent signals it reads. Starter templates match the department and follow the same best practices as built-in agents; a new or custom agent starts switched off until you test it and switch it on in **Organization**.
+3. Choose a ready-made agent or **Create a custom agent** with its own role, never, approval mode, and recent signals it reads. Starter templates match the department and keep their approval floor, readable signals, and base limits in place; a new or custom agent starts switched off until you test it and switch it on in **Organization**.
 4. Send events with the normal `POST /api/connect/v1/events` call. If the case has an action, poll `GET /api/connect/v1/decisions` and report results with `POST /api/connect/v1/results`.
 
 An action created with a case is on because the owner created it; every proposal still waits for approval. A custom agent is still bound by its department's hard gate and the server's approval rules.

@@ -120,6 +120,23 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
     setStage('define');
   }
 
+  function startWork() {
+    const template = getAgentTemplate(customDraft?.templateId);
+    if (template && current) {
+      if (template.work.kind === 'schedule') {
+        if (template.work.cron) setCron(template.work.cron);
+        setFeed('schedule');
+      } else if (template.work.kind === 'event') {
+        const match = events.find((e) => template.work.eventTypes?.includes(e.kind as SignalType));
+        if (match) chooseEvent(match, current);
+        else setFeed('manual');
+      } else {
+        setFeed('manual');
+      }
+    }
+    setStage('work');
+  }
+
   function chooseEvent(event: ProductEvent, forAgent: Agent) {
     setFeed(event.key);
     const taken = event.agents.some((a) => a.acts && a.id !== forAgent.id);
@@ -181,7 +198,10 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
     : null;
   const current = agent ?? draftAgent;
   const customDept = org?.departments.find((d) => d.id === customDraft?.departmentId);
-  const customValid = Boolean(customDraft) && validateCustomAgentDraft(customDraft!, customDept).length === 0;
+  const customValid =
+    Boolean(customDraft) &&
+    validateCustomAgentDraft(customDraft!, customDept, getAgentTemplate(customDraft?.templateId)).length === 0;
+  const workTemplate = customDraft ? getAgentTemplate(customDraft.templateId) : undefined;
 
   async function add() {
     if (!current) return;
@@ -301,12 +321,7 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
             >
               <ArrowLeft size={13} /> Back
             </button>
-            <button
-              type="button"
-              className="btn btn-sm btn-primary"
-              onClick={() => setStage('work')}
-              disabled={!customValid}
-            >
+            <button type="button" className="btn btn-sm btn-primary" onClick={startWork} disabled={!customValid}>
               Next <ArrowRight size={13} />
             </button>
           </div>
@@ -314,6 +329,12 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
       ) : stage === 'work' ? (
         <>
           <div className="drawer-body">
+            {!existing && workTemplate ? (
+              <div className="callout template-details">
+                <strong>Suggested work for this template:</strong> {workTemplate.work.note} You can choose something
+                else.
+              </div>
+            ) : null}
             <fieldset className="choices">
               <legend className="section-label">What gives it work?</legend>
               {events.map((e) => (
@@ -673,7 +694,10 @@ function TryStage({
   const [input, setInput] = useState('');
   const [run, setRun] = useState<TestRun | null>(null);
   const [busy, setBusy] = useState(false);
+  const [checkId, setCheckId] = useState<string | null>(null);
   const working = run?.status === 'queued' || run?.status === 'running';
+  const template = getAgentTemplate(agent.template_id);
+  const selectedCheck = template?.checks.find((check) => check.label === checkId);
 
   useEffect(() => {
     if (!run || !working) return;
@@ -721,6 +745,35 @@ function TryStage({
         <p className="muted">
           {agent.name} is on your team, but still off. See what it does with one example. Nothing is sent to anyone.
         </p>
+        {template?.checks.length ? (
+          <div className="field">
+            <span className="field-label">Starter checks</span>
+            <div className="pill-group" role="group" aria-label="Starter checks">
+              {template.checks.map((check) => (
+                <button
+                  key={check.label}
+                  type="button"
+                  className={`pill yellow ${checkId === check.label ? 'active' : ''}`}
+                  aria-pressed={checkId === check.label}
+                  onClick={() => {
+                    setCheckId(check.label);
+                    setInput(check.input);
+                    setRun(null);
+                  }}
+                >
+                  {check.label}
+                </button>
+              ))}
+            </div>
+            {selectedCheck ? (
+              <span className="field-hint">
+                <strong>What to check:</strong> {selectedCheck.expect}
+              </span>
+            ) : (
+              <span className="field-hint">Pick a check, or write your own example.</span>
+            )}
+          </div>
+        ) : null}
         <div className="field">
           <label className="field-label" htmlFor="try-input">
             Example{needsInput ? '' : ' (optional)'}

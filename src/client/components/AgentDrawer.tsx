@@ -126,7 +126,9 @@ export function AgentDrawer({
     week,
     templateId: agent.template_id ?? null,
   };
-  const customIssues = custom ? validateCustomAgentDraft(customDraft, department) : [];
+  const customIssues = custom
+    ? validateCustomAgentDraft(customDraft, department, getAgentTemplate(agent.template_id))
+    : [];
   const template = getAgentTemplate(agent.template_id);
   const customDirty =
     custom &&

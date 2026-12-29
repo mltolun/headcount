@@ -130,7 +130,9 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
     !SIGNAL_TYPES.includes(type.trim() as SignalType) &&
     Boolean(dept);
   const agentValid =
-    agentMode === 'existing' ? Boolean(agentId) : validateCustomAgentDraft(customDraft, dept).length === 0;
+    agentMode === 'existing'
+      ? Boolean(agentId)
+      : validateCustomAgentDraft(customDraft, dept, getAgentTemplate(customDraft.templateId)).length === 0;
   const actionValid =
     !withAction ||
     (/^[a-z][a-z0-9_.]{0,39}$/.test(opName.trim()) &&

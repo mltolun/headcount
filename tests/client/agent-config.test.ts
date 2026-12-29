@@ -3,7 +3,10 @@ import {
   DEFAULT_CUSTOM_NEVER,
   blankCustomAgentDraft,
   customAgentBestPracticeWarnings,
+  customAgentMatchesTemplate,
+  templateNeverAdditions,
   validateCustomAgentDraft,
+  withTemplateNever,
 } from '@shared/agent-config';
 import { AGENT_TEMPLATES, getAgentTemplate, templateDraft } from '@shared/agent-templates';
 import { profileOf } from '@shared/agents';
@@ -27,6 +30,14 @@ describe('starter templates', () => {
         template.id,
       ).toBe(true);
       expect(template.version, template.id).toBeGreaterThanOrEqual(1);
+      expect(template.work.kind, template.id).toMatch(/event|schedule|manual/);
+      expect(template.work.note.length, template.id).toBeGreaterThan(10);
+      expect(template.checks.length, template.id).toBeGreaterThan(1);
+      for (const check of template.checks) {
+        expect(check.label, template.id).toBeTruthy();
+        expect(check.input.length, template.id).toBeGreaterThan(5);
+        expect(check.expect.length, template.id).toBeGreaterThan(10);
+      }
     }
   });
 
@@ -109,6 +120,35 @@ describe('custom agent drafts', () => {
     ).toEqual([]);
     for (const template of AGENT_TEMPLATES)
       expect(customAgentBestPracticeWarnings(templateDraft(template)), template.id).toEqual([]);
+  });
+
+  it('keeps a template contract when the owner changes the job, and lets limits be added but not weakened', () => {
+    const template = getAgentTemplate('followup-writer')!;
+    const dept = { id: 'sales', name: 'Sales', gate_action: 'offer' };
+    const draft = templateDraft(template, dept);
+    expect(validateCustomAgentDraft(draft, dept, template)).toEqual([]);
+    expect(customAgentMatchesTemplate(draft, template, dept)).toBe(true);
+
+    expect(validateCustomAgentDraft({ ...draft, gateMode: 'advisory' }, dept, template)).toEqual(
+      expect.arrayContaining([expect.stringContaining('This template requires risky text')]),
+    );
+    expect(validateCustomAgentDraft({ ...draft, gateMode: 'always' }, dept, template)).toEqual([]);
+    expect(validateCustomAgentDraft({ ...draft, reads: ['lead.added', 'question.received'] }, dept, template)).toEqual(
+      expect.arrayContaining([expect.stringContaining('only reads the signals')]),
+    );
+    expect(validateCustomAgentDraft({ ...draft, reads: [] }, dept, template)).toEqual([]);
+    expect(validateCustomAgentDraft({ ...draft, never: 'Be careful.' }, dept, template)).toEqual(
+      expect.arrayContaining([expect.stringContaining('Keep the template limits')]),
+    );
+
+    const withExtra = { ...draft, never: withTemplateNever(template.never, 'Never mention competitors.') };
+    expect(validateCustomAgentDraft(withExtra, dept, template)).toEqual([]);
+    expect(templateNeverAdditions(withExtra.never, template)).toBe('Never mention competitors.');
+    expect(customAgentMatchesTemplate(withExtra, template, dept)).toBe(false);
+    expect(customAgentMatchesTemplate({ ...draft, role: 'Write a different draft.' }, template, dept)).toBe(false);
+    expect(
+      validateCustomAgentDraft({ ...draft, templateId: template.id, departmentId: 'support' }, dept, template),
+    ).toEqual(expect.arrayContaining([expect.stringContaining('another department')]));
   });
 
   it('uses a template example as the custom agent input hint and guidance prompt', () => {

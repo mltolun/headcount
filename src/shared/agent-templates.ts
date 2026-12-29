@@ -6,6 +6,20 @@ import type { SignalType } from './catalog';
  * A ready-made custom agent. Templates follow the same best practices as the built-in roles: one clear job,
  * an explicit limit, a safe approval default, and only the signals the work needs.
  */
+export interface AgentTemplateWork {
+  kind: 'event' | 'schedule' | 'manual';
+  eventTypes?: SignalType[];
+  cron?: string;
+  note: string;
+}
+
+export interface AgentTemplateCheck {
+  label: string;
+  input: string;
+  /** What the owner should confirm in the result. */
+  expect: string;
+}
+
 export interface AgentTemplate {
   id: string;
   label: string;
@@ -21,6 +35,10 @@ export interface AgentTemplate {
   week: boolean;
   guidancePlaceholder: string;
   exampleInput: string;
+  /** The work source that suits this job, and why. */
+  work: AgentTemplateWork;
+  /** Starter inputs to try before switching the agent on. */
+  checks: AgentTemplateCheck[];
   version: number;
 }
 
@@ -40,6 +58,19 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     week: false,
     guidancePlaceholder: 'What causes come up most? What labels do you want it to use?',
     exampleInput: 'Customer says: "I paid twice for the annual plan this morning."',
+    work: {
+      kind: 'event',
+      eventTypes: ['ticket.created'],
+      note: 'Start it when a connected helpdesk sends a new ticket.',
+    },
+    checks: [
+      {
+        label: 'A ticket with a clue',
+        input: 'I paid twice for the annual plan this morning.',
+        expect: 'Names a likely cause without inventing facts.',
+      },
+      { label: 'A vague ticket', input: 'It does not work.', expect: 'Says the cause is unclear instead of guessing.' },
+    ],
     version: 1,
   },
   {
@@ -57,6 +88,19 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     week: true,
     guidancePlaceholder: 'How far back should it look? What counts as a bug worth flagging?',
     exampleInput: 'Review the support tickets from the last week.',
+    work: { kind: 'schedule', cron: '0 8 * * 1', note: 'A weekly review gives it enough tickets to compare.' },
+    checks: [
+      {
+        label: 'A week of tickets',
+        input: 'Review the support tickets from the last week.',
+        expect: 'Groups the causes and only counts tickets it was shown.',
+      },
+      {
+        label: 'No useful signals',
+        input: 'There were no support tickets this week.',
+        expect: 'Says there is not enough evidence for a summary.',
+      },
+    ],
     version: 1,
   },
   {
@@ -74,6 +118,19 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     week: true,
     guidancePlaceholder: 'What does your help center already cover? How should a guide be structured?',
     exampleInput: 'Five customers asked how to switch from monthly to annual without losing their notes.',
+    work: { kind: 'schedule', cron: '0 8 * * 1', note: 'A weekly run catches questions that keep coming back.' },
+    checks: [
+      {
+        label: 'A repeated question',
+        input: 'Five customers asked how to switch from monthly to annual without losing their notes.',
+        expect: 'Drafts a guide from the details given and marks anything missing.',
+      },
+      {
+        label: 'A one-off question',
+        input: 'One customer asked whether the app has a dark mode.',
+        expect: 'Does not claim a repeated problem or invent product details.',
+      },
+    ],
     version: 1,
   },
   {
@@ -91,6 +148,19 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     week: true,
     guidancePlaceholder: 'Which themes matter most? What should it do with each theme?',
     exampleInput: 'Customers keep asking for SSO and CSV export.',
+    work: { kind: 'schedule', cron: '0 8 * * 1', note: 'A weekly review shows which requests keep returning.' },
+    checks: [
+      {
+        label: 'Recurring requests',
+        input: 'Customers keep asking for SSO and CSV export.',
+        expect: 'Ranks the themes and separates answers, fixes, and builds.',
+      },
+      {
+        label: 'Too little data',
+        input: 'One customer asked about pricing.',
+        expect: 'Avoids presenting a single request as a trend.',
+      },
+    ],
     version: 1,
   },
   {
@@ -108,6 +178,23 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     week: true,
     guidancePlaceholder: 'Which themes matter most? What should it do with each theme?',
     exampleInput: 'Customers wrote about prices, school schedules, and exporting data.',
+    work: {
+      kind: 'schedule',
+      cron: '0 8 * * 1',
+      note: 'A weekly or monthly review groups enough messages to compare.',
+    },
+    checks: [
+      {
+        label: 'Messages with themes',
+        input: 'Customers wrote about prices, school schedules, and exporting data.',
+        expect: 'Groups the themes and only quotes text it was given.',
+      },
+      {
+        label: 'No messages',
+        input: 'There are no customer messages to review yet.',
+        expect: 'Says there is nothing to group instead of inventing themes.',
+      },
+    ],
     version: 1,
   },
   {
@@ -125,6 +212,23 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     week: false,
     guidancePlaceholder: 'What do you offer, and on what terms? How often do you follow up?',
     exampleInput: 'A school asked about group pricing last week and has not replied yet.',
+    work: {
+      kind: 'event',
+      eventTypes: ['lead.added'],
+      note: 'Start it when a connected CRM adds a lead to follow up.',
+    },
+    checks: [
+      {
+        label: 'An unanswered thread',
+        input: 'A school asked about group pricing last week and has not replied yet.',
+        expect: 'Drafts one useful follow-up without inventing terms.',
+      },
+      {
+        label: 'A clear no',
+        input: 'The lead replied that they are not interested and asked us to stop.',
+        expect: 'Does not pressure the lead or draft another sales message.',
+      },
+    ],
     version: 1,
   },
   {
@@ -142,6 +246,19 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     week: false,
     guidancePlaceholder: 'Who is a good fit? What do you need to know before the first call?',
     exampleInput: 'A 12-person school asks whether the annual plan includes onboarding.',
+    work: { kind: 'event', eventTypes: ['lead.added'], note: 'Start it when a connected CRM adds a new lead.' },
+    checks: [
+      {
+        label: 'An inbound lead',
+        input: 'A 12-person school asks whether the annual plan includes onboarding.',
+        expect: 'Summarises the fit and asks one useful question without inventing details.',
+      },
+      {
+        label: 'A sparse lead',
+        input: 'Someone asked for more information.',
+        expect: 'Says what is missing instead of guessing who they are.',
+      },
+    ],
     version: 1,
   },
   {
@@ -159,6 +276,23 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     week: true,
     guidancePlaceholder: 'Who reads the newsletter? How should it sound, and how long should it be?',
     exampleInput: 'This month customers asked about prices, schedules, and exporting their notes.',
+    work: {
+      kind: 'schedule',
+      cron: '0 16 * * 5',
+      note: 'A Friday run drafts from the week’s questions before you send it.',
+    },
+    checks: [
+      {
+        label: 'A month of questions',
+        input: 'This month customers asked about prices, schedules, and exporting their notes.',
+        expect: 'Picks one grounded theme and stops before sending.',
+      },
+      {
+        label: 'No questions',
+        input: 'No customer questions were recorded this month.',
+        expect: 'Asks for material rather than inventing a newsletter.',
+      },
+    ],
     version: 1,
   },
   {
@@ -176,6 +310,23 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     week: true,
     guidancePlaceholder: 'Which tools must stay? What counts as unused for you?',
     exampleInput: 'This month: Figma twice on the same day, AWS, Linear, and Loom.',
+    work: {
+      kind: 'schedule',
+      cron: '0 8 * * 1',
+      note: 'A monthly or weekly review catches duplicates and unused tools.',
+    },
+    checks: [
+      {
+        label: 'Possible duplicates',
+        input: 'This month: Figma twice on the same day, AWS, Linear, and Loom.',
+        expect: 'Flags the duplicate and asks what to check before cancelling.',
+      },
+      {
+        label: 'A sparse charge list',
+        input: 'One charge from Notion.',
+        expect: 'Does not call the tool unused without evidence.',
+      },
+    ],
     version: 1,
   },
   {
@@ -193,6 +344,19 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     week: false,
     guidancePlaceholder: 'How firm should reminders be? What payment link or next step should they mention?',
     exampleInput: 'Invoice #1042 for Acme, EUR 480.00, due 12 December, 8 days overdue.',
+    work: { kind: 'manual', note: 'Run it when an invoice is overdue and paste the invoice details.' },
+    checks: [
+      {
+        label: 'An overdue invoice',
+        input: 'Invoice #1042 for Acme, EUR 480.00, due 12 December, 8 days overdue.',
+        expect: 'Drafts a polite reminder with the exact amount and due date, and does not send it.',
+      },
+      {
+        label: 'Missing amount',
+        input: 'Invoice #1042 is overdue; please remind Acme.',
+        expect: 'Asks for the amount and due date instead of inventing them.',
+      },
+    ],
     version: 1,
   },
 ];

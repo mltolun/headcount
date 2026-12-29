@@ -1,4 +1,5 @@
 import { AGENT_PROFILES, DEFAULT_CUSTOM_NEVER, profileOf, type GateMode } from '@shared/agents';
+import { validateCustomAgentDraft, type CustomAgentDraft } from '@shared/agent-config';
 import { getAgentTemplate } from '@shared/agent-templates';
 import { MAX_NOTES_CHARS, SIGNAL_TYPES, type SignalType } from '@shared/catalog';
 import type { Agent, Department, OrgResponse } from '@shared/types';
@@ -254,6 +255,20 @@ organizationRoutes.post('/api/agents', async (c) => {
       ? await guardConfig(c.env, 'agent_instructions', data.instructions.trim().slice(0, 6000))
       : '';
 
+  const draft: CustomAgentDraft = {
+    departmentId: dept.id,
+    name,
+    job,
+    role,
+    never,
+    gateMode,
+    reads,
+    week,
+    templateId: template?.id ?? null,
+  };
+  const configErrors = validateCustomAgentDraft(draft, dept, template);
+  if (configErrors.length) throw new ApiError(400, configErrors.join(' '));
+
   const sort = await c.env.DB.prepare(
     'SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM agents WHERE department_id = ?',
   )
@@ -363,6 +378,23 @@ organizationRoutes.patch('/api/agents/:id', async (c) => {
       week = boolean(data.week, 'week');
       changed.push('reads the week');
     }
+  }
+
+  if (agent.custom && configKeys.some((key) => key in data)) {
+    const template = getAgentTemplate(agent.template_id);
+    const draft: CustomAgentDraft = {
+      departmentId: String(agent.department_id),
+      name,
+      job,
+      role,
+      never,
+      gateMode,
+      reads,
+      week,
+      templateId: agent.template_id ?? null,
+    };
+    const configErrors = validateCustomAgentDraft(draft, dept, template);
+    if (configErrors.length) throw new ApiError(400, configErrors.join(' '));
   }
 
   if (data.instructions !== undefined) {

@@ -40,6 +40,15 @@
   color: #fff;
 }
 
+.pill:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.pill:disabled:hover {
+  background: transparent;
+}
+
 .pill.yellow.active {
   background: var(--yellow);
   color: var(--ink);
