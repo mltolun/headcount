@@ -8,13 +8,25 @@ export type Edits = Record<string, Record<string, unknown>>;
 export const editList = (edits: Edits) => Object.entries(edits).map(([id, params]) => ({ id, params }));
 
 function Outcome({ operation: o }: { operation: Proposal }) {
-  if (!o.status) return <Badge tone="yellow">Waiting for the product</Badge>;
-  if (o.status === 'done') return <Badge tone="green">Done</Badge>;
-  return (
+  const badge = !o.status ? (
+    <Badge tone="yellow">Waiting for the product</Badge>
+  ) : o.status === 'done' ? (
+    <Badge tone="green">Done</Badge>
+  ) : (
     <Badge tone="red">
       {o.status === 'failed' && o.retryable ? 'Failed, will retry' : `Not done: ${o.status}`}
       {o.detail ? ` — ${o.detail}` : ''}
     </Badge>
+  );
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+      {badge}
+      {o.url ? (
+        <a className="card-link" href={o.url} target="_blank" rel="noreferrer">
+          Open result
+        </a>
+      ) : null}
+    </span>
   );
 }
 
@@ -37,8 +49,16 @@ export function Operations({
         const params = edits[o.id] ?? o.params;
         return (
           <div key={o.id} className="approval-card-context">
-            <strong>
-              <Send size={12} /> {o.name === 'none' ? `Tell the product about ${o.record}` : `${o.name} · ${o.record}`}
+            <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span>
+                <Send size={12} />{' '}
+                {o.name === 'none' ? `Tell the product about ${o.record}` : `${o.name} · ${o.record}`}
+              </span>
+              {o.record_url ? (
+                <a className="card-link" href={o.record_url} target="_blank" rel="noreferrer">
+                  Open record
+                </a>
+              ) : null}
             </strong>
             {Object.entries(params).map(([key, value]) =>
               pending && typeof value === 'string' ? (

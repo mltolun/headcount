@@ -114,7 +114,15 @@ export function VerdictBadge({ verdict }: { verdict: Verdict | null | undefined 
   return <Badge tone={tone}>{verdictLabel(verdict)}</Badge>;
 }
 
-export function ApprovalStatusBadge({ status }: { status: ApprovalStatus }) {
+export function ApprovalStatusBadge({
+  status,
+  outcome,
+}: {
+  status: ApprovalStatus;
+  outcome?: Approval['product_outcome'];
+}) {
+  if (outcome === 'failed') return <Badge tone="red">Run failed</Badge>;
+  if (outcome === 'cancelled') return <Badge tone="red">Cancelled</Badge>;
   if (status === 'approved')
     return (
       <span className="stamp approved">

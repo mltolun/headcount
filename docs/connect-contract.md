@@ -1,6 +1,6 @@
 # Connect contract, version 1 (draft)
 
-How any product and Headcount talk to each other. The calls below are built. There is no connector library yet: a product makes the calls itself. Request and response schemas are in [openapi.json](openapi.json).
+How any product and Headcount talk to each other. The calls below are built, with a small dependency-free client and an end-to-end app example in [Connect an app](connect-app.md). Request and response schemas are in [openapi.json](openapi.json).
 
 ## Principles
 
@@ -17,6 +17,7 @@ product                                                   Headcount
    │                                                           │  owner edits and decides
    │ GET  /decisions  what was decided?               ──►      │
    │ POST /results    done, or why not                ──►      │
+   │ ◄── optional signed decision.available notice     ──      │
 ```
 
 All paths start with `/api/connect/v1`, over HTTPS, with JSON bodies.
@@ -48,11 +49,16 @@ The product declares its events and operations with `PUT /manifest`.
         "properties": { "text": { "type": "string", "maxLength": 4000 } }
       }
     }
-  ]
+  ],
+  "notifications": {
+    "url": "https://shop.example/hooks/headcount",
+    "secret": "a-long-shared-secret-of-at-least-16-characters"
+  }
 }
 ```
 
 - **A new or changed operation is off until the owner switches it on.** A key cannot widen what agents may propose.
+- `notifications` is optional. Send `null` to remove it; leave it out to keep the current setting. Its URL must be a public `https://` address without credentials, and its secret must be at least 16 characters. The notice is only a hint; polling still returns every undecided decision.
 - The owner can also configure an event, an optional action, and its agent on **Connect** without sending a manifest. Owner-configured events and operations are marked `origin: "owner"` and are kept when a manifest arrives; they are not removed or overwritten by the product.
 - `department` is a suggestion. On **Connect**, the owner chooses which agents each event starts, and which one of them may propose operations.
 - `kind` is optional and says what an event counts as: `ticket.created`, `question.received`, `lead.added`, or `charge.created`. Agents that sum up recent signals read it as that. Without it, Headcount goes by the department: tickets for support, leads for sales, charges for finance, and questions for the rest.
@@ -89,7 +95,7 @@ The product declares its events and operations with `PUT /manifest`.
 | `title`, `text` | What the agents read. Treated as untrusted text |
 | `facts` | Figures and states the draft may rely on, so the model does not have to guess |
 | `version` | Changes when the record changes. It comes back with the decision |
-| `url` | Where the owner can open the record. Never fetched |
+| `url` | An `https://` address where the owner can open the record. Stored and shown next to the decision. Never fetched |
 
 An event is at most 16 KB.
 
@@ -126,10 +132,20 @@ An event is at most 16 KB.
 
 - `params` hold the text **as approved, including the owner's edits**.
 - A rejection has `"decision": "rejected"` and one entry with the name `none`, so the product can reopen the item.
+- Every accepted event gets a terminal decision. If the acting run fails or is cancelled before it can propose an action, the decision is `"failed"` or `"cancelled"` with a `reason`, and one `none` operation to acknowledge. The console shows these as a failed or cancelled run, not as an owner rejection.
 - `subject` and `version` are copied from the event by Headcount. A model never writes them.
 - In version 1, only work that an event started can propose an operation.
 
-The product chooses how often to ask. That sets the delay. Headcount may later send a signed notice, following [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks), that only says there is something to fetch.
+The product chooses how often to ask. That sets the delay. When the manifest registers `notifications`, Headcount also sends a signed `decision.available` request after each terminal decision:
+
+```http
+POST <notifications.url>
+webhook-id: <approval id>
+webhook-timestamp: <unix seconds>
+webhook-signature: v1,<base64(HMAC-SHA256(secret, "<webhook-id>.<webhook-timestamp>.<raw body>"))>
+```
+
+The body is only `{ "event": "decision.available", "approval_id": "...", "decided_at": "..." }`. It carries no draft text or record details, so the product fetches `GET /decisions` with its token. A missed or duplicated notice is harmless: decisions stay on the polling list until the product reports a final result. Notices retry with growing delays and then stop; polling keeps working.
 
 ## Results
 
@@ -193,9 +209,8 @@ A product that is only a website and a hosted database can follow the contract f
 
 - One agent for each event may propose operations, once each. Others can only write for the owner.
 - A key is replaced by making a new one, so decisions not yet fetched with the old key are lost.
-- A run that fails or is cancelled sends the product nothing. Running it again from **Runs** still works.
-- There is no signed notice yet. The product asks.
-- `url` is not yet stored or shown.
+- Running a failed or cancelled event again from **Runs** creates a new approval; the product may receive another decision for the same event.
+- Notices are best effort. A product must still poll; a failed notice does not mark a decision as delivered or remove it from the list.
 
 `POST /api/signals` and the action webhook keep working. An approval that a product fetches is never also sent to the action webhook.
 
@@ -203,4 +218,4 @@ A product that is only a website and a hosted database can follow the contract f
 
 - Should a low-risk operation, such as adding a tag, ever run without approval? Version 1 says no.
 - Should periodic figures, such as weekly statistics, be events or notes? An event that starts a research agent is the simplest first try.
-- Should a connector library come with the first version, or after a second product has used the contract by hand?
+- Should the client helper be published as a package, or is copying one file enough?

@@ -215,6 +215,7 @@ function mapApproval(row: ApprovalRow): Approval {
     delivery_status: row.delivery_status ?? null,
     delivery_attempts: Number(row.delivery_attempts || 0),
     delivery_error: row.delivery_error ?? null,
+    product_outcome: row.product_outcome ?? null,
     run_summary: row.run_summary,
     run_created_at: row.run_created_at,
     run_status: row.run_status,

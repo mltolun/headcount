@@ -262,6 +262,17 @@ Notes:
 - To choose which signals wake an agent, open it on the Organization page and use the signal switches.
 - Signal text can contain prompt-injection attempts if your sources are untrusted. The model only produces text/artifacts/a gate request; Headcount carries out no actions itself, and the action webhook sends only what you approve. Still, treat artifacts from untrusted inputs as untrusted.
 
+### Connected product notices
+
+A product that follows the [connect contract](connect-contract.md) normally polls `GET /api/connect/v1/decisions`. It may also include `notifications: { url, secret }` in its manifest to receive a signed `decision.available` request when a terminal decision is ready. Leave `notifications` out to keep the current setting, or send `null` to remove it.
+
+- `url` must be a public `https://` address without credentials. Loopback, private, link-local, and `.internal` addresses are refused.
+- `secret` must be at least 16 characters. It is stored with the tool and signs each notice.
+- The request has `webhook-id: <approval id>`, `webhook-timestamp: <unix seconds>`, and `webhook-signature: v1,<base64>`, where `<base64>` is HMAC-SHA-256 of `<webhook-id>.<webhook-timestamp>.<raw body>` with the secret.
+- The body is `{ "event": "decision.available", "approval_id": "…", "decided_at": "…" }`. It contains no draft text or record details; the product still fetches the decision with its token.
+- Any `2xx` answer within 10 seconds counts as delivered; redirects do not. Failures retry with growing delays, up to eight attempts. A failed notice is recorded in the activity log, and pending notices are not deleted by retention.
+- Notices are a latency improvement, not a delivery guarantee. The decision stays on the polling list until the product reports a final result, so a missed or repeated notice is safe.
+
 ## Autonomy and trust
 
 ### Hard gates

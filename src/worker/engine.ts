@@ -4,7 +4,13 @@ import type { ImportItem } from '@shared/csv';
 import type { DeliveryStatus, Evaluation, Run, RunTrigger, SecurityMetadata, Settings, Verdict } from '@shared/types';
 import { sendAlerts } from './alerts';
 import { nextCronRun } from './cron';
-import { deliverAction, deliverDueActions, deliveryConfigured } from './delivery';
+import {
+  deliverAction,
+  deliverDueActions,
+  deliverDueProductNotices,
+  deliverProductNotice,
+  deliveryConfigured,
+} from './delivery';
 import { resolveGate } from './gates';
 import {
   ApiError,
@@ -21,7 +27,14 @@ import {
   settingStatement,
 } from './lib';
 import { MAX_TOKENS, callLlm } from './llm';
-import { checkProposals, decisionStatements, productContext, proposalStatements } from './products';
+import {
+  checkProposals,
+  closeProductRun,
+  decisionStatements,
+  enqueueProductNotice,
+  productContext,
+  proposalStatements,
+} from './products';
 import { getAgent, getApproval, getDepartment, getEvaluation, getRun, type AgentRow } from './repo';
 import { evaluateGateway, isBlockedDecision, SecurityBlockedError } from './security/gateway';
 import { redactSecrets } from './security/redact';
@@ -112,6 +125,13 @@ export const MAX_ATTEMPTS = 4;
 const STALE_AFTER_MS = 10 * 60 * 1000;
 const RECOVERY_BATCH = 50;
 
+async function notifyProduct(env: Env, approvalId: string | null): Promise<void> {
+  if (!approvalId) return;
+  await deliverProductNotice(env, approvalId).catch((err) =>
+    console.error('product notice failed', approvalId, safeError(err)),
+  );
+}
+
 async function markFailed(env: Env, runId: string, attempt: number, startedAt: number, message: string): Promise<void> {
   const updated = await env.DB.prepare(
     `UPDATE runs SET status = 'failed', summary = ?, error = ?, finished_at = ?, latency_ms = ? WHERE id = ? AND status = 'running' AND attempts = ?`,
@@ -125,7 +145,9 @@ async function markFailed(env: Env, runId: string, attempt: number, startedAt: n
       attempt,
     )
     .run();
-  if (updated.meta.changes) await audit(env, 'system', 'run.failed', 'run', runId, message.slice(0, 300));
+  if (!updated.meta.changes) return;
+  await notifyProduct(env, await closeProductRun(env, runId, 'failed', message));
+  await audit(env, 'system', 'run.failed', 'run', runId, message.slice(0, 300));
 }
 
 /**
@@ -499,6 +521,10 @@ export async function cancelRun(env: Env, runId: string): Promise<void> {
       ? new ApiError(409, 'Only queued or running runs can be cancelled.')
       : new ApiError(404, 'Run not found.');
   }
+  await notifyProduct(
+    env,
+    await closeProductRun(env, runId, 'cancelled', 'Cancelled before an action could be proposed.'),
+  );
   await audit(env, 'owner', 'run.cancelled', 'run', runId, 'Cancelled before finishing');
 }
 
@@ -512,8 +538,13 @@ export async function recoverStaleRuns(env: Env, now: Date = new Date()): Promis
   )
     .bind(now.toISOString(), cutoff, MAX_ATTEMPTS)
     .all<{ id: string }>();
-  for (const { id } of exhausted)
+  for (const { id } of exhausted) {
+    await notifyProduct(
+      env,
+      await closeProductRun(env, id, 'failed', 'The run was interrupted repeatedly and has no attempts left.'),
+    );
     await audit(env, 'system', 'run.failed', 'run', id, 'Interrupted repeatedly; no attempts left');
+  }
 
   const { results } = await env.DB.prepare(
     `UPDATE runs SET status = 'queued', dispatched_at = ? WHERE id IN (
@@ -594,6 +625,7 @@ export async function decideApproval(
     await deliverAction(env, approvalId).catch((err) =>
       console.error('action delivery failed', approvalId, safeError(err)),
     );
+  if (await enqueueProductNotice(env, approvalId, now)) await notifyProduct(env, approvalId);
   return { approvalId, runId: approval.run_id, status: runStatus, delivery };
 }
 
@@ -662,6 +694,7 @@ export async function purgeOldData(env: Env, retentionDays: number, now: Date): 
       `DELETE FROM runs WHERE id IN (
          SELECT id FROM runs WHERE created_at < ? AND status IN ('completed', 'rejected', 'failed')
            AND NOT EXISTS (SELECT 1 FROM approvals WHERE run_id = runs.id AND delivery_status IN ('pending', 'failed'))
+           AND NOT EXISTS (SELECT 1 FROM approvals WHERE run_id = runs.id AND product_notify_status = 'pending')
            AND NOT EXISTS (SELECT 1 FROM approvals ap JOIN proposals p ON p.approval_id = ap.id
              WHERE ap.run_id = runs.id AND (p.status IS NULL OR p.retryable = 1))
          ORDER BY created_at LIMIT ?)`,
@@ -701,6 +734,7 @@ export async function runScheduler(env: Env, now: Date = new Date()): Promise<Sc
   const settings = await getSettings(env);
   for (const upkeep of [
     () => deliverDueActions(env, now),
+    () => deliverDueProductNotices(env, now),
     () => sendAlerts(env, now),
     () => purgeOldData(env, settings.retention_days, now),
   ]) {
@@ -784,6 +818,7 @@ export interface SignalInput {
     record: string;
     version: string | null;
     language: string | null;
+    recordUrl?: string | null;
   };
 }
 
@@ -867,8 +902,8 @@ export async function ingestSignal(env: Env, input: SignalInput): Promise<Signal
     env.DB.prepare(
       `INSERT INTO signals (id, type, source, subject, title, body, payload, idempotency_key, created_at,
          security_classification, security_decision, security_risk_score, correlation_id, source_id, external_id,
-         record, record_version, language, kind)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+         record, record_version, language, kind, record_url)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
          WHERE (SELECT COUNT(*) FROM signals WHERE created_at > ? AND source != '${IMPORT_SOURCE}') < ?
          ON CONFLICT DO NOTHING`,
     ).bind(
@@ -893,6 +928,7 @@ export async function ingestSignal(env: Env, input: SignalInput): Promise<Signal
       product?.version ?? null,
       product?.language ?? null,
       product?.kind ?? null,
+      product?.recordUrl ?? null,
       new Date(Date.now() - 60_000).toISOString(),
       SIGNALS_PER_MINUTE,
     ),

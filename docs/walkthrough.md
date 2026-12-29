@@ -64,6 +64,10 @@ If your tool can set the headers and body itself, point it straight at `/api/sig
 
 Before real customer data, read [Before turning it on](data-integration.md#before-turning-it-on).
 
+## Part 5: connect your own app or website
+
+If you control the product, use the [connect contract](connect-contract.md) instead of a one-way relay. Your app sends an event with a record id, the owner edits and approves the draft, the app fetches the decision, carries it out with its own credentials, and reports the result. See [Connect an app](connect-app.md) for the full example and [`examples/connect-client.mjs`](../examples/connect-client.mjs) for the client helper.
+
 ## If something fails
 
 | What you see | What to do |

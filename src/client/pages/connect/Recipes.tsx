@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { CopyBlock } from './CopyBlock';
 
-const TOOLS = ['Zendesk', 'Zapier, Make, or n8n', 'Anything else'] as const;
+const TOOLS = ['Your app or website', 'Zendesk', 'Zapier, Make, or n8n', 'Anything else'] as const;
 
 export function Recipes() {
-  const [tool, setTool] = useState<(typeof TOOLS)[number]>('Zendesk');
+  const [tool, setTool] = useState<(typeof TOOLS)[number]>('Your app or website');
   const address = window.location.origin;
   const url = `${address}/api/signals`;
   const body = `{
@@ -13,6 +13,33 @@ export function Recipes() {
   "body": "<ticket message>",
   "subject": "<first name>"
 }`;
+  const loop = `import { HeadcountConnectClient } from './examples/connect-client.mjs';
+
+const client = new HeadcountConnectClient({
+  url: '${address}',
+  token: '<your token>',
+});
+
+// 1. Your app sends a record event.
+await client.sendEvent({
+  id: 'message-812-received',
+  source: 'urn:product:my-app',
+  type: 'org.example.message.received',
+  subject: 'message/812',
+  data: {
+    title: 'Where is my order?',
+    text: 'I ordered last week and have heard nothing.',
+    url: 'https://my-app.example/messages/812',
+  },
+});
+
+// 2. After the owner approves or edits, fetch the decision and report what happened.
+await client.processDecisions({
+  onOperation: async (decision, operation) => {
+    // Carry out operation.name with operation.params in your app, idempotently.
+    return { status: 'done', url: 'https://my-app.example/messages/812' };
+  },
+});`;
 
   return (
     <section className="card setting-card">
@@ -35,6 +62,31 @@ export function Recipes() {
           </button>
         ))}
       </div>
+
+      {tool === 'Your app or website' ? (
+        <ol className="recipe">
+          <li>
+            For the complete loop, use the <strong>Connect contract</strong>: send an event with a record id, wait for
+            the owner’s decision, carry out the approved operation in your app, and report the result back.
+          </li>
+          <li>
+            Declare your events and operations once with <strong>PUT /api/connect/v1/manifest</strong>, and switch the
+            operation on here after it appears.
+          </li>
+          <li>
+            Copy <code>examples/connect-client.mjs</code> into your app, or make the four calls it wraps: manifest,
+            events, decisions, and results. The helper signs nothing on your side and retries safe calls.
+          </li>
+          <li>
+            The snippet below sends one event and processes decisions. Replace the URL and token with yours.
+            <CopyBlock label="Two-way loop" text={loop} />
+          </li>
+          <li>
+            Optional: add <code>notifications: {'{ url, secret }'}</code> to your manifest so Headcount sends a signed
+            “decision ready” notice. Keep polling <strong>GET /decisions</strong> as the source of truth.
+          </li>
+        </ol>
+      ) : null}
 
       {tool === 'Zendesk' ? (
         <ol className="recipe">

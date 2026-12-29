@@ -2408,6 +2408,31 @@
                     "items": {
                       "type": "object"
                     }
+                  },
+                  "notifications": {
+                    "description": "Optional signed decision notice endpoint. Send null to remove it; leave it out to keep the current setting.",
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "url",
+                          "secret"
+                        ],
+                        "properties": {
+                          "url": {
+                            "type": "string",
+                            "description": "Public https:// address without credentials."
+                          },
+                          "secret": {
+                            "type": "string",
+                            "minLength": 16
+                          }
+                        }
+                      }
+                    ]
                   }
                 }
               }
@@ -2599,7 +2624,9 @@
                             "type": "string",
                             "enum": [
                               "approved",
-                              "rejected"
+                              "rejected",
+                              "failed",
+                              "cancelled"
                             ]
                           },
                           "decided_at": {
@@ -2619,6 +2646,9 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "reason": {
+                            "type": "string"
                           },
                           "operations": {
                             "type": "array",
@@ -3562,6 +3592,18 @@
               "null"
             ]
           },
+          "product_outcome": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "failed",
+              "cancelled",
+              null
+            ],
+            "description": "Set when a product run ended before the owner could decide: the product hears `failed` or `cancelled`."
+          },
           "run_summary": {
             "type": [
               "string",
@@ -3727,6 +3769,13 @@
             "type": "string",
             "description": "The product's id of what this is about, as `type/id`."
           },
+          "record_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the owner can open the record in the product, from the event."
+          },
           "status": {
             "anyOf": [
               {
@@ -3745,6 +3794,13 @@
               "string",
               "null"
             ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the owner can see what the product did with this operation."
           }
         },
         "required": [
@@ -3754,7 +3810,8 @@
           "record",
           "status",
           "retryable",
-          "detail"
+          "detail",
+          "url"
         ],
         "additionalProperties": false,
         "description": "Something an agent proposes that a connected product does, and what the product said about it."

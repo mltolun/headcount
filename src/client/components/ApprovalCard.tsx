@@ -43,7 +43,7 @@ export function ApprovalCard({
                 <Clock3 size={11} /> {formatRelative(a.created_at)}
               </Badge>
             ) : (
-              <ApprovalStatusBadge status={a.status} />
+              <ApprovalStatusBadge status={a.status} outcome={a.product_outcome} />
             )}
           </div>
         </div>
@@ -130,7 +130,14 @@ export function ApprovalCard({
         ) : (
           <div className="approval-card-context" style={{ marginTop: 12 }}>
             <strong>
-              {a.status === 'approved' ? 'You approved this' : 'You rejected this'} · {formatDateTime(a.decided_at)}
+              {a.product_outcome === 'failed'
+                ? 'Headcount could not finish this event'
+                : a.product_outcome === 'cancelled'
+                  ? 'This run was cancelled'
+                  : a.status === 'approved'
+                    ? 'You approved this'
+                    : 'You rejected this'}{' '}
+              · {formatDateTime(a.decided_at)}
             </strong>
             {a.decision_note ? `“${a.decision_note}”` : 'No note was left.'}
             <DeliveryNote approval={a} onChanged={onChanged} />

@@ -94,12 +94,13 @@ export interface ApiResponses {
   'GET /api/connect/v1/decisions': {
     decisions: {
       id: string;
-      decision: 'approved' | 'rejected';
+      decision: 'approved' | 'rejected' | 'failed' | 'cancelled';
       decided_at: string;
       expires_at: string;
       event_id: string;
       subject: string;
       version: string | null;
+      reason?: string;
       operations: { id: string; name: string; params: { [key: string]: unknown } }[];
     }[];
   };

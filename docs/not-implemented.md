@@ -4,7 +4,7 @@ Headcount is an alpha for one owner. This page lists what it does not do, and wh
 
 ## Integrations
 
-- **Headcount does not carry out actions itself.** By default, approving a refund, post, offer, or invoice only records your decision. If you set up the [action webhook](configuration.md#action-webhook), approved actions are sent to a system you build. There are no ready-made email, payment, CRM, or publishing integrations. Incoming data has a [Zendesk relay](connect-zendesk.md), not yet tried against a real Zendesk account, and [no-code routes](connect-no-code.md), of which only n8n is tested.
+- **Headcount does not carry out actions itself.** By default, approving a refund, post, offer, or invoice only records your decision. A product that follows the [connect contract](connect-contract.md) fetches the decision and carries it out with its own credentials and reports the result; the [action webhook](configuration.md#action-webhook) sends approved actions to a system you build. There are no ready-made email, payment, CRM, or publishing integrations. Incoming data has a [Zendesk relay](connect-zendesk.md), not yet tried against a real Zendesk account, and [no-code routes](connect-no-code.md), of which only n8n is tested.
 - **No lookups.** Headcount cannot fetch a customer's or order's history, and most agents read only the 8 newest signals, so an imported file is not a searchable history.
 - **Hiding personal details is by pattern.** Names and street addresses are not detected. See [what it covers](data-integration.md#hiding-personal-details).
 - **Agents have no tools.** Live models cannot browse, read your accounts, or fetch competitor pages. Agents know only what is listed in [company data](data-integration.md).

@@ -4,6 +4,7 @@ Notable changes to Headcount. Versions follow [semantic versioning](https://semv
 
 ## Unreleased
 
+- Improved the **Connect contract** loop: every accepted product event now ends in a terminal decision, with `failed` or `cancelled` when its run ends before proposing an action; product events can include an `https://` record `url` shown to the owner; results and their links are shown in approvals; and products can register a signed `decision.available` notice while polling remains the source of truth. Added a dependency-free [client helper](examples/connect-client.mjs) and a full [app integration example](docs/connect-app.md). Run the database migrations when upgrading.
 - Added **Add a case** on Connect: configure an event and optional action on a connected tool and assign an agent without a product manifest. Owner-configured events and actions are kept across later manifest updates. Run the database migrations when upgrading.
 - Added **custom agents** created from configuration (`POST /api/agents`, or while adding a case): name, job, role, never, approval mode, recent signals, and guidance. They use the normal queue, gates, budget, ratings, and retention; built-in roles stay fixed. See the [Example event map](docs/example-event-map.md) for a worked example.
 - Added the [connect contract](docs/connect-contract.md): a product sends events with a record id, you edit and approve what agents propose, and the product fetches the decision and reports the result. Run the database migrations when upgrading.

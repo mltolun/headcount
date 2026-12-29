@@ -338,7 +338,7 @@ function ApprovalBox({ approval, onChanged }: { approval: Approval; onChanged: (
           {approval.kind === 'gate' ? <ShieldAlert size={12} /> : <ShieldCheck size={12} />}
           {kindLabel(approval.kind)}
         </Badge>
-        {!pending && <ApprovalStatusBadge status={approval.status} />}
+        {!pending && <ApprovalStatusBadge status={approval.status} outcome={approval.product_outcome} />}
       </div>
       <div className="approval-box-title">{approval.title}</div>
       <div className="approval-box-desc">{approval.description}</div>
@@ -379,7 +379,15 @@ function ApprovalBox({ approval, onChanged }: { approval: Approval; onChanged: (
         </>
       ) : (
         <div className="callout" style={{ marginTop: 10 }}>
-          <strong>{approval.status === 'approved' ? 'Approved' : 'Rejected'}</strong>
+          <strong>
+            {approval.product_outcome === 'failed'
+              ? 'Run failed before an action was proposed'
+              : approval.product_outcome === 'cancelled'
+                ? 'Run cancelled before an action was proposed'
+                : approval.status === 'approved'
+                  ? 'Approved'
+                  : 'Rejected'}
+          </strong>
           {' · '}
           {formatFullDateTime(approval.decided_at)}
           {approval.decision_note ? <div style={{ marginTop: 4 }}>“{approval.decision_note}”</div> : null}

@@ -44,6 +44,35 @@ function list(value: unknown, label: string): Record<string, unknown>[] {
   return value.map((item) => object(item, label));
 }
 
+/** A notice address must be public HTTPS: Headcount never posts decisions to a private or local address. */
+function publicHttpsUrl(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:' || url.username || url.password) return false;
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const ipv6 = host.includes(':');
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.internal') ||
+    host === '0.0.0.0' ||
+    (ipv6 &&
+      (host === '::' ||
+        host === '::1' ||
+        host.startsWith('fc') ||
+        host.startsWith('fd') ||
+        host.startsWith('fe80:') ||
+        host.startsWith('::ffff:'))) ||
+    /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)
+  )
+    return false;
+  return true;
+}
+
 productRoutes.put(`${BASE}/manifest`, async (c) => {
   const source = c.get('source')!;
   const data = await body(c);
@@ -80,6 +109,25 @@ productRoutes.put(`${BASE}/manifest`, async (c) => {
   if (new Set(operations.map((o) => o.name)).size !== operations.length)
     throw new ApiError(400, 'An operation is listed twice.');
 
+  let notification: D1PreparedStatement | null = null;
+  if (data.notifications === null) {
+    notification = c.env.DB.prepare(
+      'UPDATE signal_sources SET notify_url = NULL, notify_secret = NULL WHERE id = ?',
+    ).bind(source.id);
+  } else if (data.notifications !== undefined) {
+    const note = object(data.notifications, 'notifications');
+    const url = string(note.url, 'notifications.url', 500);
+    if (!publicHttpsUrl(url))
+      throw new ApiError(400, 'notifications.url must be a public https address without credentials.');
+    const secret = string(note.secret, 'notifications.secret', 200);
+    if (secret.length < 16) throw new ApiError(400, 'notifications.secret must be at least 16 characters.');
+    notification = c.env.DB.prepare('UPDATE signal_sources SET notify_url = ?, notify_secret = ? WHERE id = ?').bind(
+      url,
+      secret,
+      source.id,
+    );
+  }
+
   await c.env.DB.batch([
     c.env.DB.prepare(
       "DELETE FROM product_events WHERE source_id = ? AND origin = 'manifest' AND type NOT IN (SELECT value FROM json_each(?))",
@@ -107,6 +155,7 @@ productRoutes.put(`${BASE}/manifest`, async (c) => {
          WHERE product_operations.origin != 'owner'`,
       ).bind(source.id, o.name, o.description, o.params, o.expires_after_hours),
     ),
+    ...(notification ? [notification] : []),
   ]);
   await audit(c.env, 'signal', 'product.declared', 'source', source.id, `${source.name} sent its manifest`);
   const { results } = await c.env.DB.prepare(
@@ -134,6 +183,8 @@ productRoutes.post(`${BASE}/events`, async (c) => {
   const facts = data.facts === undefined ? {} : object(data.facts, 'data.facts');
   const optional = (value: unknown, label: string, max: number) =>
     value === undefined || value === null ? null : string(value, label, max);
+  const recordUrl = optional(data.url, 'data.url', 500);
+  const safeRecordUrl = recordUrl?.startsWith('https://') ? redactSecrets(recordUrl) : null;
   const clean = (text: string) => (source.mask ? mask(text) : text);
   const lines = Object.entries(facts).map(([key, value]) => `${key}: ${String(value).slice(0, 200)}`);
   const text = [data.text ?? '', lines.length ? `Facts — ${lines.join('; ')}` : ''].filter(Boolean).join('\n');
@@ -170,6 +221,7 @@ productRoutes.post(`${BASE}/events`, async (c) => {
       agentIds: agents.map((a) => a.id),
       eventId: id,
       record,
+      recordUrl: safeRecordUrl,
       version: optional(data.version, 'data.version', 100),
       language: optional(data.language, 'data.language', 20),
     },

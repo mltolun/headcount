@@ -115,3 +115,78 @@ export async function retryDelivery(env: Env, approvalId: string): Promise<boole
   await deliverAction(env, approvalId);
   return true;
 }
+
+async function sendProductNotice(env: Env, approvalId: string): Promise<void> {
+  const row = await env.DB.prepare(
+    `SELECT ap.id, ap.decided_at, s.notify_url, s.notify_secret FROM approvals ap
+     JOIN proposals p ON p.approval_id = ap.id
+     JOIN signal_sources s ON s.id = p.source_id
+     WHERE ap.id = ? AND s.notify_url IS NOT NULL AND s.notify_secret IS NOT NULL LIMIT 1`,
+  )
+    .bind(approvalId)
+    .first<{ id: string; decided_at: string; notify_url: string; notify_secret: string }>();
+  if (!row) throw new Error('The product no longer has a notice endpoint.');
+  const body = JSON.stringify({
+    event: 'decision.available',
+    approval_id: row.id,
+    decided_at: row.decided_at,
+  });
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const signature = await hmacSha256(row.notify_secret, `${row.id}.${timestamp}.${body}`);
+  const res = await fetch(row.notify_url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'webhook-id': row.id,
+      'webhook-timestamp': timestamp,
+      'webhook-signature': `v1,${btoa(String.fromCharCode(...signature))}`,
+    },
+    body,
+    redirect: 'manual',
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`The decision notice endpoint returned ${res.status}.`);
+}
+
+/**
+ * Try one product notice. The notice only says a decision is ready; the product still fetches `/decisions`, so a
+ * missed notice never loses a decision and a duplicate notice only asks it to poll again.
+ */
+export async function deliverProductNotice(env: Env, approvalId: string, now = Date.now()): Promise<void> {
+  const claim = await env.DB.prepare(
+    `UPDATE approvals SET product_notify_attempts = product_notify_attempts + 1,
+       product_notify_next_at = strftime('%Y-%m-%dT%H:%M:%fZ', ?1, '+' || (1 << product_notify_attempts) || ' minutes')
+     WHERE id = ?2 AND product_notify_status = 'pending' AND product_notify_next_at <= ?1
+     RETURNING product_notify_attempts AS attempts`,
+  )
+    .bind(new Date(now).toISOString(), approvalId)
+    .first<{ attempts: number }>();
+  if (!claim) return;
+  try {
+    await sendProductNotice(env, approvalId);
+    await env.DB.prepare(
+      "UPDATE approvals SET product_notify_status = 'delivered', product_notify_error = NULL WHERE id = ?",
+    )
+      .bind(approvalId)
+      .run();
+    await audit(env, 'system', 'decision.notice.delivered', 'approval', approvalId, 'Sent a decision notice');
+  } catch (err) {
+    const failed = claim.attempts >= MAX_DELIVERY_ATTEMPTS;
+    console.error('product notice failed', approvalId, `attempt ${claim.attempts}`, safeError(err));
+    await env.DB.prepare('UPDATE approvals SET product_notify_status = ?, product_notify_error = ? WHERE id = ?')
+      .bind(failed ? 'failed' : 'pending', errorMessage(err).slice(0, 300), approvalId)
+      .run();
+    if (failed)
+      await audit(env, 'system', 'decision.notice.failed', 'approval', approvalId, errorMessage(err).slice(0, 300));
+  }
+}
+
+export async function deliverDueProductNotices(env: Env, now = new Date()): Promise<void> {
+  const { results } = await env.DB.prepare(
+    `SELECT id FROM approvals WHERE product_notify_status = 'pending' AND product_notify_next_at <= ?
+     ORDER BY product_notify_next_at LIMIT 20`,
+  )
+    .bind(now.toISOString())
+    .all<{ id: string }>();
+  await Promise.all(results.map(({ id }) => deliverProductNotice(env, id, now.getTime())));
+}

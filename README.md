@@ -164,6 +164,9 @@ It is safe to run `npm run setup` again. The [configuration guide](docs/configur
 
 A tool can start agents by reporting a new ticket, question, lead, or charge. The **Connect** page makes a token for each tool, imports CSV files, and shows what is left to set up.
 
+For an app or website you control, the [connect contract](docs/connect-contract.md) closes the loop: the app sends a record event, you edit and approve the draft, the app fetches the decision, carries it out with its own credentials, and reports the result back. Headcount shows the record link, result status, and result link next to the approval. A small [client helper](examples/connect-client.mjs) and a [complete app example](docs/connect-app.md) are included.
+
+- [Connect an app or website](docs/connect-app.md): the full two-way loop
 - [Connect your first tool](docs/walkthrough.md): from a test on your computer to your helpdesk
 - [Zendesk](docs/connect-zendesk.md): a ready-to-deploy relay
 - [Zapier, Make, or n8n](docs/connect-no-code.md): without code
@@ -173,6 +176,7 @@ A tool can start agents by reporting a new ticket, question, lead, or charge. Th
 Start with the [documentation index](docs/README.md).
 
 - [Connect your first tool](docs/walkthrough.md): step by step
+- [Connect an app or website](docs/connect-app.md) and the [connect contract](docs/connect-contract.md): the two-way loop
 - [Configuration guide](docs/configuration.md): setup, schedules, signals, webhooks, trust scores, and troubleshooting
 - [Company data](docs/data-integration.md): what agents know, and how to connect your tools
 - [Glossary](docs/glossary.md): what the words mean

@@ -148,9 +148,13 @@ export interface Proposal {
   params: Record<string, unknown>;
   /** The product's id of what this is about, as `type/id`. */
   record: string;
+  /** Where the owner can open the record in the product, from the event. */
+  record_url?: string | null;
   status: ProposalStatus | null;
   retryable: boolean;
   detail: string | null;
+  /** Where the owner can see what the product did with this operation. */
+  url: string | null;
 }
 
 export interface Approval {
@@ -173,6 +177,8 @@ export interface Approval {
   delivery_status: DeliveryStatus | null;
   delivery_attempts: number;
   delivery_error: string | null;
+  /** Set when a product run ended before the owner could decide: the product hears `failed` or `cancelled`. */
+  product_outcome?: 'failed' | 'cancelled' | null;
   // Joined for convenience.
   run_summary?: string | null;
   run_created_at?: string;
