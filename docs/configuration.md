@@ -191,7 +191,7 @@ The `audit_log` table records sign-ins, run requests, approvals, evaluations, au
 
 ### Agents
 
-Each agent has an id, department, name, one-line job, a built-in role (in `src/shared/agents.ts`), your guidance (stored as `instructions`), optional cron schedule with its own IANA timezone, zero or more event types it listens for. Agents can be paused from the agent drawer; paused agents cannot be run manually, scheduled, or triggered by signals.
+Each agent has an id, department, name, one-line job, a role, your guidance (stored as `instructions`), optional cron schedule with its own IANA timezone, zero or more event types it listens for. The seven ready-made agents have fixed roles in `src/shared/agents.ts`. A **custom agent** is created and edited from **Connect → Add a case** or `POST /api/agents`; it stores its own role, never, approval mode, and which built-in signals it reads. Agents can be paused from the agent drawer; paused agents cannot be run manually, scheduled, or triggered by signals.
 
 What an agent is given is described in [What agents know](data-integration.md#what-a-live-agent-is-given).
 
@@ -270,10 +270,12 @@ A hard gate is what the console shows as **Needs approval**. The Worker, in `src
 
 | Mode | Agents | When the run is held |
 | --- | --- | --- |
-| Always | Writer, Invoice clerk | Every run |
-| Screened | First responder, Sales writer | When the agent asks, when a live model's answer is unclear, or when a live run's input or output mentions the gated subject (keywords in English, Spanish, Portuguese, French, Italian, and German) or uses a non-Latin script. By default, every live run, unless you turn off **Approve every message to customers** in Settings |
-| Advisory | Idea miner, Expense sorter | When the agent asks, or when a live model's answer is unclear |
-| None | Research | Never gated; an unreadable live answer gets a spot check |
+| Always | Writer, Invoice clerk; custom agents set to always | Every run |
+| Screened | First responder, Sales writer; custom agents set to screened | When the agent asks, when a live model's answer is unclear, or when a live run's input or output mentions the gated subject (keywords in English, Spanish, Portuguese, French, Italian, and German) or uses a non-Latin script. By default, every live run, unless you turn off **Approve every message to customers** in Settings |
+| Advisory | Idea miner, Expense sorter; custom agents set to advisory | When the agent asks, or when a live model's answer is unclear |
+| None | Research; custom agents in Research are read-only | Never gated; an unreadable live answer gets a spot check |
+
+Custom agents inherit their department's hard gate and cannot disable it. A custom agent in a department with a gate action can choose `always`, `screened`, or `advisory`; Research custom agents use `advisory` and never have a gate action.
 
 Requested amounts must be positive and no larger than **Settings → Largest amount an agent may request** (default 10,000). Any other is left off the request, which says so. The currency is the one the agent names, checked against the input; if they disagree, or neither names one, it is shown as not known. A bare `$` is read as USD.
 
@@ -436,7 +438,8 @@ All `/api/*` routes except `/api/health`, `/api/auth/*`, and token-authenticated
 | `GET /api/overview?window=7\|30\|90` | KPIs, departments with metrics, pending approvals, recent runs, upcoming runs, activity, meta flags |
 | `GET /api/org` | Departments with their agents and totals |
 | `PATCH /api/departments/:id` | Body `{ autonomy: 0–100, notes }`, either or both |
-| `PATCH /api/agents/:id` | Body subset of `{ instructions, schedule_cron, schedule_tz, enabled, event_types }` |
+| `POST /api/agents` | Body `{ department_id, name, job, role, never?, gate_mode?, reads?, week?, instructions? }`; creates a custom agent, switched off |
+| `PATCH /api/agents/:id` | Body subset of `{ instructions, schedule_cron, schedule_tz, enabled, event_types }`; custom agents also accept `{ name, job, role, never, gate_mode, reads, week }` |
 | `POST /api/agents/:id/add` | Body `{ feed, … }`; adds an agent to the team, switched off, or gives it more work |
 | `DELETE /api/agents/:id` | Takes an agent off the team; its work is kept |
 | `POST /api/agents/:id/run` | Body `{ input?, test? }`; creates and dispatches a manual run (`202`) |
@@ -462,6 +465,7 @@ All `/api/*` routes except `/api/health`, `/api/auth/*`, and token-authenticated
 | `POST /api/signals/import` | Body `{ type, items: [{ title, body?, subject?, n? }], mask? }`, up to 100 items; starts no runs. `n` tells identical rows apart |
 | `GET /api/connect` | Setup checklist, connected tools, and the newest signals |
 | `POST /api/sources` | Body `{ name, mask? }`; returns the tool's token once (`201`) |
+| `POST /api/sources/:id/cases` | Body `{ type, description, department, kind?, operation? }`; configures an event and optional action on a tool (`201`) |
 | `DELETE /api/sources/:id` | Removes a tool and its token |
 | `GET /api/export/runs.csv?window=` | CSV of runs (optional window in days, up to 5,000 rows) |
 | `GET /api/export/evaluations.csv` | CSV of evaluations (up to 5,000 rows) |
@@ -493,7 +497,7 @@ To roll back the code, run `npx wrangler rollback`. Migrations are written so th
 
 **Can I use it for a team?** No. There is one passcode and one owner.
 
-**Can I add an agent without code?** No. See [Adding or changing an agent](../CONTRIBUTING.md#adding-or-changing-an-agent).
+**Can I add an agent without code?** A custom agent can be configured from **Connect → Add a case** or `POST /api/agents`, with its own role, approval mode, and recent signals. Built-in roles and new hard-gate types still need code; see [Adding or changing an agent](../CONTRIBUTING.md#adding-or-changing-an-agent).
 
 **Why does my refund say the currency is not known?** Neither the input nor the model named one clearly. Write it in the input, such as `€49` or `49 EUR`.
 

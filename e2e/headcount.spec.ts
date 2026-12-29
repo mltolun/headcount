@@ -216,6 +216,48 @@ test('demo data can be removed from Settings', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Remove demo data' })).toHaveCount(0);
 });
 
+test('a new user configures a case and a custom agent on Connect', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/connect');
+  await page.getByLabel('Tool name').fill('Example');
+  await page.getByRole('button', { name: 'Create token' }).click();
+  await expect(page.getByText('Copy it now, it is not shown again.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Add a case to Example' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: 'Add a case' })).toBeVisible();
+  await dialog.getByLabel('What arrives?').fill('School correction');
+  await dialog.getByLabel('Event type').fill('org.example.school.correction.received');
+  await expectAccessible(page);
+  await dialog.getByRole('button', { name: 'Next' }).click();
+
+  await dialog.getByRole('radio', { name: /Create a custom agent/ }).check();
+  await dialog.getByLabel('Name').fill('Corrections clerk');
+  await dialog.getByLabel('One-line job').fill('drafts replies to school corrections');
+  await dialog
+    .getByLabel('Role', { exact: true })
+    .fill(
+      'Draft a reply confirming the corrections were received and will be reviewed. Never claim they were applied.',
+    );
+  await expectAccessible(page);
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await dialog.getByLabel(/Let this agent ask the tool/).check();
+  await expectAccessible(page);
+  await dialog.getByRole('button', { name: 'Create case' }).click();
+
+  await expect(page.getByText(/Case created for Corrections clerk/)).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('School correction')).toBeVisible();
+  await expect(page.getByText('configured here')).toBeVisible();
+  await expect(page.getByText('Its agent is off, so Example keeps these')).toBeVisible();
+  await expectAccessible(page);
+
+  await page.goto('/organization');
+  await page.locator('.agent-box', { hasText: 'Corrections clerk' }).click();
+  await expect(dialog.getByLabel('Role', { exact: true })).toHaveValue(/Draft a reply confirming/);
+  await page.keyboard.press('Escape');
+});
+
 // Last, because it removes the data the other tests read.
 test('the workspace can be started for real from Settings', async ({ page }) => {
   await signIn(page);

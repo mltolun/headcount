@@ -10,6 +10,7 @@
 | See how my tools send events in and get decisions back | [Integration definition](integrations.md) |
 | Send in new tickets from Zendesk | [Zendesk](connect-zendesk.md) |
 | Connect another tool without code | [Zapier, Make, or n8n](connect-no-code.md) |
+| Configure events, actions, and custom agents as cases | [Connect contract](connect-contract.md) and the [Example example](example-event-map.md) |
 | Know what it cannot do | [What is not implemented](not-implemented.md) |
 | Look up a setting, limit, or API route | [Configuration guide](configuration.md) and [openapi.json](openapi.json) |
 | Check how access and approvals are protected | [Security](../SECURITY.md) |

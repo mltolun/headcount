@@ -147,6 +147,27 @@ it('answers every JSON endpoint as described', async () => {
   await call('POST /api/start', '', { org_name: 'Acme', owner_name: 'Sam', timezone: 'UTC' });
   await call('POST /api/agents/{id}/add', 'content-idea', { feed: 'manual' });
   await call('DELETE /api/agents/{id}', 'content-idea');
+  const custom = await call('POST /api/agents', '', {
+    department_id: 'support',
+    name: 'Case clerk',
+    job: 'drafts replies to configured cases',
+    role: 'Draft a reply from the notes and the event text.',
+    gate_mode: 'always',
+  });
+  const caseSource = await call('POST /api/sources', '', { name: 'Case product' });
+  await call('POST /api/sources/{id}/cases', caseSource.source.id, {
+    type: 'org.example.case.received',
+    description: 'Configured case',
+    department: 'support',
+    kind: 'ticket.created',
+    operation: { name: 'email.reply', description: 'Reply to the sender' },
+  });
+  await call('POST /api/agents/{id}/add', custom.agent.id, {
+    feed: 'event',
+    source_id: caseSource.source.id,
+    type: 'org.example.case.received',
+    operations: ['email.reply'],
+  });
   await call('GET /api/security/events');
   await env.DB.prepare(
     "INSERT INTO security_quarantine (id, correlation_id, source, content_kind, classification, risk_score, content) VALUES ('quar-schema', 'corr-schema', 'test', 'signal', 'SUSPICIOUS', 0.5, 'redacted')",

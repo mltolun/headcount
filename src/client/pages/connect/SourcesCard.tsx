@@ -13,10 +13,12 @@ export function SourcesCard({
   sources,
   onChanged,
   onAddAgent,
+  onAddCase,
 }: {
   sources: SignalSource[];
   onChanged: () => void;
   onAddAgent: (start: AddAgentStart) => void;
+  onAddCase: (source: SignalSource) => void;
 }) {
   const toast = useToast();
   const [name, setName] = useState('');
@@ -146,6 +148,14 @@ export function SourcesCard({
               {source.events.length || source.operations.length ? (
                 <ProductSettings source={source} onChanged={onChanged} onAddAgent={onAddAgent} />
               ) : null}
+              <button
+                type="button"
+                className="btn btn-sm"
+                aria-label={`Add a case to ${source.name}`}
+                onClick={() => onAddCase(source)}
+              >
+                <Plus size={13} /> Add a case
+              </button>
             </li>
           ))}
         </ul>

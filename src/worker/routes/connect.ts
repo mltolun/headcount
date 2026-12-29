@@ -1,31 +1,44 @@
+import type { Schema } from '@cfworker/json-schema';
 import { SIGNAL_TYPES, type SignalType } from '@shared/catalog';
 import { IMPORT_BATCH, type ImportItem } from '@shared/csv';
 import { mask } from '@shared/mask';
-import type { ConnectResponse, SignalSource } from '@shared/types';
+import type { CaseCreationResponse, ConnectResponse, SignalSource } from '@shared/types';
 import { newSourceToken } from '../auth';
 import { importSignals } from '../engine';
 import { body, boolean, router } from '../http';
 import { ApiError, audit, getSettings, newId, nowIso } from '../lib';
+import { paramsError } from '../products';
 import type { Env } from '../types';
 
 export const connectRoutes = router();
 
 const MAX_SOURCES = 20;
+const DEFAULT_CASE_KIND: Record<string, SignalType> = {
+  support: 'ticket.created',
+  sales: 'lead.added',
+  finance: 'charge.created',
+};
+const DEFAULT_REPLY_PARAMS = {
+  type: 'object',
+  required: ['text'],
+  additionalProperties: false,
+  properties: { text: { type: 'string', maxLength: 4000 } },
+};
 
 async function listSources(env: Env): Promise<SignalSource[]> {
   const { results } = await env.DB.prepare(
     'SELECT id, name, mask, created_at, last_used_at FROM signal_sources ORDER BY created_at',
   ).all<Omit<SignalSource, 'mask' | 'events' | 'operations'> & { mask: number }>();
   const events = await env.DB.prepare(
-    'SELECT source_id, type, department, description, kind FROM product_events ORDER BY type',
+    'SELECT source_id, type, department, description, kind, origin FROM product_events ORDER BY type',
   ).all<Omit<SignalSource['events'][number], 'agents'> & { source_id: string }>();
   const { results: agents } = await env.DB.prepare(
     `SELECT ea.source_id, ea.type, ea.acts, a.id, a.name, a.enabled FROM product_event_agents ea
      JOIN agents a ON a.id = ea.agent_id ORDER BY ea.acts DESC, a.name`,
   ).all<{ source_id: string; type: string; acts: number; id: string; name: string; enabled: number }>();
   const operations = await env.DB.prepare(
-    'SELECT source_id, name, description, enabled FROM product_operations ORDER BY name',
-  ).all<{ source_id: string; name: string; description: string; enabled: number }>();
+    'SELECT source_id, name, description, enabled, origin FROM product_operations ORDER BY name',
+  ).all<{ source_id: string; name: string; description: string; enabled: number; origin: 'manifest' | 'owner' }>();
   return results.map((s) => ({
     ...s,
     mask: s.mask === 1,
@@ -42,6 +55,104 @@ async function listSources(env: Env): Promise<SignalSource[]> {
       .map(({ source_id: _, enabled, ...o }) => ({ ...o, enabled: enabled === 1 })),
   }));
 }
+
+/** A case created here works even when the tool does not send a manifest: the owner configures its event. */
+connectRoutes.post('/api/sources/:id/cases', async (c) => {
+  const id = c.req.param('id');
+  const source = await c.env.DB.prepare('SELECT id, name FROM signal_sources WHERE id = ?')
+    .bind(id)
+    .first<{ id: string; name: string }>();
+  if (!source) throw new ApiError(404, 'Connected tool not found.');
+
+  const data = await body<{
+    type?: unknown;
+    description?: unknown;
+    department?: unknown;
+    kind?: unknown;
+    operation?: unknown;
+  }>(c);
+  const type = typeof data.type === 'string' ? data.type.trim() : '';
+  if (!/^[A-Za-z0-9._-]{3,100}$/.test(type))
+    throw new ApiError(400, 'Event type must be 3–100 letters, digits, dots, dashes, or underscores.');
+  if (SIGNAL_TYPES.includes(type as SignalType))
+    throw new ApiError(
+      400,
+      `${type} is a built-in signal type. Use your own event name, such as org.example.message.received.`,
+    );
+  const description = typeof data.description === 'string' ? data.description.trim() : '';
+  if (!description || description.length > 200) throw new ApiError(400, 'Description must be 1–200 characters.');
+  const department = typeof data.department === 'string' ? data.department : '';
+  const dept = await c.env.DB.prepare('SELECT id FROM departments WHERE id = ?').bind(department).first();
+  if (!dept) throw new ApiError(400, 'Choose a department.');
+  const kind =
+    data.kind === undefined ? (DEFAULT_CASE_KIND[department] ?? 'question.received') : (data.kind as SignalType);
+  if (!SIGNAL_TYPES.includes(kind)) throw new ApiError(400, `kind must be one of: ${SIGNAL_TYPES.join(', ')}.`);
+
+  const duplicate = await c.env.DB.prepare('SELECT 1 FROM product_events WHERE source_id = ? AND type = ?')
+    .bind(id, type)
+    .first();
+  if (duplicate) throw new ApiError(409, 'This tool already has an event with that type.');
+
+  let operation: { name: string; description: string; params: unknown; expires: number } | null = null;
+  if (data.operation !== undefined && data.operation !== null) {
+    if (typeof data.operation !== 'object' || Array.isArray(data.operation))
+      throw new ApiError(400, 'operation must be an object.');
+    const raw = data.operation as Record<string, unknown>;
+    const name = typeof raw.name === 'string' ? raw.name.trim() : '';
+    if (!/^[a-z][a-z0-9_.]{0,39}$/.test(name) || name === 'none')
+      throw new ApiError(
+        400,
+        'Operation name must start with a lowercase letter and use lowercase letters, digits, dots, or underscores.',
+      );
+    const opDescription = typeof raw.description === 'string' ? raw.description.trim() : '';
+    if (!opDescription || opDescription.length > 300)
+      throw new ApiError(400, 'Operation description must be 1–300 characters.');
+    const expires = raw.expires_after_hours === undefined ? 72 : Number(raw.expires_after_hours);
+    if (!Number.isInteger(expires) || expires < 1 || expires > 720)
+      throw new ApiError(400, 'expires_after_hours must be a whole number from 1 to 720.');
+    const params = raw.params === undefined ? DEFAULT_REPLY_PARAMS : raw.params;
+    if (!params || typeof params !== 'object' || Array.isArray(params))
+      throw new ApiError(400, 'Operation params must be a JSON Schema object.');
+    const schema = JSON.stringify(params);
+    if (schema.length > 4000) throw new ApiError(400, 'Operation params are too large.');
+    if ((params as Record<string, unknown>).type !== 'object' || paramsError(params as Schema, null) === null)
+      throw new ApiError(400, 'Operation params must be a JSON Schema for an object.');
+    const known = await c.env.DB.prepare('SELECT 1 FROM product_operations WHERE source_id = ? AND name = ?')
+      .bind(id, name)
+      .first();
+    if (known) throw new ApiError(409, 'This tool already has an action with that name.');
+    operation = { name, description: opDescription, params, expires };
+  }
+
+  const statements = [
+    ...(operation
+      ? [
+          c.env.DB.prepare(
+            `INSERT INTO product_operations (source_id, name, description, params, expires_after_hours, enabled, origin)
+             VALUES (?, ?, ?, ?, ?, 1, 'owner')`,
+          ).bind(id, operation.name, operation.description, JSON.stringify(operation.params), operation.expires),
+        ]
+      : []),
+    c.env.DB.prepare(
+      `INSERT INTO product_events (source_id, type, department, description, kind, origin)
+       VALUES (?, ?, ?, ?, ?, 'owner')`,
+    ).bind(id, type, department, description, kind),
+  ];
+  await c.env.DB.batch(statements);
+  await audit(c.env, 'owner', 'case.created', 'source', id, `${source.name}: ${description} (${type})`);
+  const response: CaseCreationResponse = {
+    event: { type, department, description, kind, origin: 'owner', agents: [] },
+    operation: operation
+      ? {
+          name: operation.name,
+          description: operation.description,
+          enabled: true,
+          origin: 'owner',
+        }
+      : null,
+  };
+  return c.json(response, 201);
+});
 
 connectRoutes.get('/api/connect', async (c) => {
   const settings = await getSettings(c.env);

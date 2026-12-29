@@ -1,4 +1,5 @@
 import type { SignalType } from './catalog';
+import type { Agent } from './types';
 
 /**
  * What the code knows about each seeded agent. The agents themselves live in the database.
@@ -11,7 +12,7 @@ import type { SignalType } from './catalog';
  * reads:    the recent signals a live run is shown, beyond the input. Keep it to what the job needs: signals hold
  *           customer details, and an agent that writes to someone else could repeat them.
  */
-type GateMode = 'always' | 'screened' | 'advisory';
+export type GateMode = 'always' | 'screened' | 'advisory';
 
 export interface AgentProfile {
   gate: GateMode;
@@ -99,6 +100,26 @@ const PROFILES: Record<string, AgentProfile> = {
 
 /** Agents without a profile were removed from the product. They stay in the database for their past work only. */
 export const AGENT_PROFILES: Record<string, AgentProfile | undefined> = PROFILES;
+
+/** The profile for any agent: a built-in one or one configured by the owner. */
+export function profileOf(
+  agent: Pick<Agent, 'id' | 'custom' | 'role' | 'never' | 'gate_mode' | 'reads' | 'week'>,
+): AgentProfile | undefined {
+  if (!agent.custom) return AGENT_PROFILES[agent.id];
+  const reads = (agent.reads ?? []).filter((type): type is SignalType =>
+    ['ticket.created', 'question.received', 'lead.added', 'charge.created'].includes(type),
+  );
+  return {
+    gate: agent.gate_mode ?? 'always',
+    hint: `e.g. ${agent.role || 'paste one real example for this agent'}`,
+    reads,
+    ...(agent.week ? { week: true as const } : {}),
+    role: agent.role || 'Do the job described by your name and guidance.',
+    never: agent.never || 'Invent facts or promise anything your notes do not say.',
+    ask: 'How should it do its job? What should it never do?',
+    needs: 'A case or schedule that gives it work',
+  };
+}
 
 /** The agents whose job starts with each type of event. The first is the one that answers. */
 export const STARTED_BY: Record<SignalType, string[]> = {

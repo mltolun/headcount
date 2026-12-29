@@ -390,6 +390,108 @@
         }
       }
     },
+    "/api/agents": {
+      "post": {
+        "summary": "Create a custom agent from configuration, switched off",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "department_id",
+                  "name",
+                  "job",
+                  "role"
+                ],
+                "properties": {
+                  "department_id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 60
+                  },
+                  "job": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "role": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "never": {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  "gate_mode": {
+                    "type": "string",
+                    "enum": [
+                      "always",
+                      "screened",
+                      "advisory"
+                    ]
+                  },
+                  "reads": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "week": {
+                    "type": "boolean"
+                  },
+                  "instructions": {
+                    "type": "string",
+                    "maxLength": 6000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "agent": {
+                      "$ref": "#/components/schemas/Agent"
+                    }
+                  },
+                  "required": [
+                    "agent"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/agents/{id}": {
       "patch": {
         "summary": "Update an agent",
@@ -439,6 +541,52 @@
                         "charge.created"
                       ]
                     }
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 60,
+                    "description": "Custom agents only"
+                  },
+                  "job": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "description": "Custom agents only"
+                  },
+                  "role": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "description": "Custom agents only"
+                  },
+                  "never": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "description": "Custom agents only"
+                  },
+                  "gate_mode": {
+                    "type": "string",
+                    "enum": [
+                      "always",
+                      "screened",
+                      "advisory"
+                    ],
+                    "description": "Custom agents only"
+                  },
+                  "reads": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "ticket.created",
+                        "question.received",
+                        "lead.added",
+                        "charge.created"
+                      ]
+                    },
+                    "description": "Custom agents only"
+                  },
+                  "week": {
+                    "type": "boolean",
+                    "description": "Custom agents only: read the last 7 days instead of the 8 newest signals"
                   }
                 }
               }
@@ -1985,6 +2133,116 @@
           },
           "409": {
             "description": "Name taken or limit reached"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/sources/{id}/cases": {
+      "post": {
+        "summary": "Configure an event case (and optional action) on a connected tool",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "type",
+                  "description",
+                  "department"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "department": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "ticket.created",
+                      "question.received",
+                      "lead.added",
+                      "charge.created"
+                    ]
+                  },
+                  "operation": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "description": {
+                        "type": "string",
+                        "maxLength": 300
+                      },
+                      "params": {
+                        "type": "object"
+                      },
+                      "expires_after_hours": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 720
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "description"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseCreationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
           },
           "413": {
             "$ref": "#/components/responses/Error"
@@ -4148,6 +4406,34 @@
             "type": "boolean",
             "description": "On the owner's team. The rest are in the catalogue and never run."
           },
+          "custom": {
+            "type": "boolean",
+            "description": "Configured by the owner rather than one of the built-in roles."
+          },
+          "role": {
+            "type": "string",
+            "description": "Custom agents only: what it does, what it never does, approval mode, and recent signals it reads."
+          },
+          "never": {
+            "type": "string"
+          },
+          "gate_mode": {
+            "type": "string",
+            "enum": [
+              "always",
+              "screened",
+              "advisory"
+            ]
+          },
+          "reads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignalType"
+            }
+          },
+          "week": {
+            "type": "boolean"
+          },
           "feeds": {
             "type": "array",
             "items": {
@@ -4198,6 +4484,15 @@
           "added"
         ],
         "additionalProperties": false
+      },
+      "SignalType": {
+        "type": "string",
+        "enum": [
+          "ticket.created",
+          "question.received",
+          "lead.added",
+          "charge.created"
+        ]
       },
       "RunListResponse": {
         "type": "object",
@@ -4481,6 +4776,34 @@
                   "type": "boolean",
                   "description": "On the owner's team. The rest are in the catalogue and never run."
                 },
+                "custom": {
+                  "type": "boolean",
+                  "description": "Configured by the owner rather than one of the built-in roles."
+                },
+                "role": {
+                  "type": "string",
+                  "description": "Custom agents only: what it does, what it never does, approval mode, and recent signals it reads."
+                },
+                "never": {
+                  "type": "string"
+                },
+                "gate_mode": {
+                  "type": "string",
+                  "enum": [
+                    "always",
+                    "screened",
+                    "advisory"
+                  ]
+                },
+                "reads": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SignalType"
+                  }
+                },
+                "week": {
+                  "type": "boolean"
+                },
                 "feeds": {
                   "type": "array",
                   "items": {
@@ -4615,6 +4938,34 @@
                 "added": {
                   "type": "boolean",
                   "description": "On the owner's team. The rest are in the catalogue and never run."
+                },
+                "custom": {
+                  "type": "boolean",
+                  "description": "Configured by the owner rather than one of the built-in roles."
+                },
+                "role": {
+                  "type": "string",
+                  "description": "Custom agents only: what it does, what it never does, approval mode, and recent signals it reads."
+                },
+                "never": {
+                  "type": "string"
+                },
+                "gate_mode": {
+                  "type": "string",
+                  "enum": [
+                    "always",
+                    "screened",
+                    "advisory"
+                  ]
+                },
+                "reads": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SignalType"
+                  }
+                },
+                "week": {
+                  "type": "boolean"
                 },
                 "feeds": {
                   "type": "array",
@@ -5004,6 +5355,14 @@
                 "kind": {
                   "type": "string"
                 },
+                "origin": {
+                  "type": "string",
+                  "enum": [
+                    "manifest",
+                    "owner"
+                  ],
+                  "description": "`owner` when created as a case here; `manifest` when the product declared it."
+                },
                 "agents": {
                   "type": "array",
                   "items": {
@@ -5037,11 +5396,12 @@
                 "department",
                 "description",
                 "kind",
+                "origin",
                 "agents"
               ],
               "additionalProperties": false
             },
-            "description": "What a product declared, empty for a tool that only sends signals."
+            "description": "What a product declared or the owner configured, empty for a tool that only sends signals."
           },
           "operations": {
             "type": "array",
@@ -5056,12 +5416,20 @@
                 },
                 "enabled": {
                   "type": "boolean"
+                },
+                "origin": {
+                  "type": "string",
+                  "enum": [
+                    "manifest",
+                    "owner"
+                  ]
                 }
               },
               "required": [
                 "name",
                 "description",
-                "enabled"
+                "enabled",
+                "origin"
               ],
               "additionalProperties": false
             }
@@ -5078,6 +5446,112 @@
         ],
         "additionalProperties": false,
         "description": "A connected tool that can send signals with its own token."
+      },
+      "CaseCreationResponse": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string"
+              },
+              "department": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "origin": {
+                "type": "string",
+                "enum": [
+                  "manifest",
+                  "owner"
+                ],
+                "description": "`owner` when created as a case here; `manifest` when the product declared it."
+              },
+              "agents": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "acts": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "enabled",
+                    "acts"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "type",
+              "department",
+              "description",
+              "kind",
+              "origin",
+              "agents"
+            ],
+            "additionalProperties": false
+          },
+          "operation": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "origin": {
+                    "type": "string",
+                    "enum": [
+                      "manifest",
+                      "owner"
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "description",
+                  "enabled",
+                  "origin"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "event",
+          "operation"
+        ],
+        "additionalProperties": false
       },
       "SecurityEventListResponse": {
         "type": "object",

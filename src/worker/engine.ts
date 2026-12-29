@@ -1,4 +1,4 @@
-import { AGENT_PROFILES } from '@shared/agents';
+import { profileOf } from '@shared/agents';
 import { SIGNAL_TYPES, type SignalType } from '@shared/catalog';
 import type { ImportItem } from '@shared/csv';
 import type { DeliveryStatus, Evaluation, Run, RunTrigger, SecurityMetadata, Settings, Verdict } from '@shared/types';
@@ -46,7 +46,7 @@ export async function createRun(
 ): Promise<{ id: string; agent_id: string; department_id: string; status: 'queued' }> {
   const agent = await getAgent(env, params.agentId);
   if (!agent) throw new ApiError(404, 'Agent not found.');
-  if (!AGENT_PROFILES[agent.id]) throw new ApiError(409, `${agent.name} is no longer part of Headcount.`);
+  if (!profileOf(agent)) throw new ApiError(409, `${agent.name} is no longer part of Headcount.`);
   if (!agent.added) throw new ApiError(409, `Add ${agent.name} to your team before running it.`);
   if (!agent.enabled && params.triggerRef !== TEST_RUN)
     throw new ApiError(409, `${agent.name} is paused. Enable it before running.`);
@@ -256,7 +256,7 @@ async function performRun(env: Env, run: Run, attempt: number, startedAt: number
     // A sample reply, so the owner can try the whole loop without a model.
     proposed = (product?.operations ?? []).map((o) => ({ name: o.name, params: { text: sample.artifacts[0]?.body } }));
   } else {
-    const profile = AGENT_PROFILES[agent.id];
+    const profile = profileOf(agent);
     const { results: sigRows } = await env.DB.prepare(
       `SELECT type, subject, title, body, COUNT(*) OVER () AS total FROM signals
        WHERE COALESCE(kind, type) IN (SELECT value FROM json_each(?)) AND created_at >= ?

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Play, Plug, Power, X } from 'lucide-react';
-import { AGENT_PROFILES, STARTED_BY } from '@shared/agents';
+import { profileOf, STARTED_BY } from '@shared/agents';
 import { CRON_PRESETS, SIGNAL_TYPES, TIMEZONES, type SignalType } from '@shared/catalog';
 import type { Agent, Artifact, ConnectResponse, OrgResponse, Run, SignalSource } from '@shared/types';
 import { api, patch, post } from '../api';
@@ -46,7 +46,7 @@ function productEvents(sources: SignalSource[]): ProductEvent[] {
 function readyBecause(agent: Agent, events: ProductEvent[], readable: OrgResponse['readable']): string | null {
   const event = events.find((e) => STARTED_BY[e.kind as SignalType]?.includes(agent.id));
   if (event) return `${event.source.name} sends: ${event.description || event.type}`;
-  const past = (AGENT_PROFILES[agent.id]?.reads ?? []).reduce((sum, type) => sum + (readable[type] ?? 0), 0);
+  const past = (profileOf(agent)?.reads ?? []).reduce((sum, type) => sum + (readable[type] ?? 0), 0);
   return past ? `Can read ${past} past ${past === 1 ? 'signal' : 'signals'}` : null;
 }
 
@@ -308,9 +308,14 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
         <>
           <div className="drawer-body">
             <h3 className="section-label">Its role</h3>
-            <AgentRole agentId={agent.id} />
+            <AgentRole agent={agent} />
             <h3 className="section-label">Your guidance</h3>
-            <Guidance id="add-guidance" agentId={agent.id} value={instructions} onChange={setInstructions} />
+            <Guidance
+              id="add-guidance"
+              placeholder={profileOf(agent)?.ask}
+              value={instructions}
+              onChange={setInstructions}
+            />
             <CompanyNotes />
           </div>
           <div className="drawer-footer">
@@ -338,11 +343,12 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
 }
 
 function scheduleDetail(agent: Agent, readable: OrgResponse['readable']): string {
-  const reads = AGENT_PROFILES[agent.id]?.reads ?? [];
+  const profile = profileOf(agent);
+  const reads = profile?.reads ?? [];
   if (!reads.length) return 'It works only from your guidance and notes.';
   const past = reads.reduce((sum, type) => sum + (readable[type] ?? 0), 0);
   return past
-    ? AGENT_PROFILES[agent.id]?.week
+    ? profile?.week
       ? 'It reads the last 7 days, up to 100 signals.'
       : 'It reads the 8 newest signals of its kind.'
     : 'It reads recent signals of its kind, and there are none yet.';
@@ -464,7 +470,7 @@ function PickStage({
             </span>
             <span>{agent.job}</span>
             <span className={ready ? 'has' : 'needs'}>
-              {ready ?? `Needs: ${AGENT_PROFILES[agent.id]?.needs ?? 'your input'}`}
+              {ready ?? `Needs: ${profileOf(agent)?.needs ?? 'your input'}`}
             </span>
           </button>
         </li>
@@ -594,7 +600,7 @@ function TryStage({
             className="textarea"
             value={input}
             maxLength={4000}
-            placeholder={scheduleHint(agent.id)}
+            placeholder={scheduleHint(agent.id, agent)}
             onChange={(e) => setInput(e.target.value)}
           />
           <span className="field-hint">Use a real message if you can, without names or addresses.</span>

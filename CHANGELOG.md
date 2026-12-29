@@ -4,6 +4,8 @@ Notable changes to Headcount. Versions follow [semantic versioning](https://semv
 
 ## Unreleased
 
+- Added **Add a case** on Connect: configure an event and optional action on a connected tool and assign an agent without a product manifest. Owner-configured events and actions are kept across later manifest updates. Run the database migrations when upgrading.
+- Added **custom agents** created from configuration (`POST /api/agents`, or while adding a case): name, job, role, never, approval mode, recent signals, and guidance. They use the normal queue, gates, budget, ratings, and retention; built-in roles stay fixed. See the [Example event map](docs/example-event-map.md) for a worked example.
 - Added the [connect contract](docs/connect-contract.md): a product sends events with a record id, you edit and approve what agents propose, and the product fetches the decision and reports the result. Run the database migrations when upgrading.
 - New workspaces start with no agents. You add them from a catalogue as you need them: choose what gives the agent work, brief it, and try it before switching it on. Workspaces already in use keep their agents.
 - Seven agents instead of twenty. Those that repeated another, or needed the web or files they cannot open, are gone; past work keeps its name. First-touch writer is now Sales writer, Voice writer is Writer, and Monday brief is Weekly review, which reads the whole last week. **Schedules of removed agents stop.**

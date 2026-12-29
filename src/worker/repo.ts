@@ -1,4 +1,4 @@
-import { AGENT_PROFILES } from '@shared/agents';
+import { profileOf } from '@shared/agents';
 import type {
   Agent,
   Approval,
@@ -42,6 +42,12 @@ export interface AgentRow {
   sort_order: number;
   added: number;
   by_hand: number;
+  custom: number;
+  role: string;
+  never: string;
+  gate_mode: string | null;
+  reads: string;
+  week: number;
   pending_approvals?: number;
   runs_7d?: number;
   department_name?: string;
@@ -107,6 +113,7 @@ export function mapAgent(row: AgentRow): Agent {
   const schedule_tz: string = row.schedule_tz || 'UTC';
   const event_types: string[] = parseJson<string[]>(row.event_types, []);
   const enabled = Boolean(row.enabled);
+  const custom = row.custom === 1;
   let nextEffective: string | null = null;
   if (enabled && schedule_cron) {
     nextEffective = row.next_run_at || nextCronRun(schedule_cron, schedule_tz);
@@ -122,6 +129,16 @@ export function mapAgent(row: AgentRow): Agent {
     event_types,
     enabled,
     added: row.added === 1,
+    custom,
+    ...(custom
+      ? {
+          role: row.role || '',
+          never: row.never || '',
+          gate_mode: (row.gate_mode || 'always') as 'always' | 'screened' | 'advisory',
+          reads: parseJson<NonNullable<Agent['reads']>>(row.reads, []),
+          week: row.week === 1,
+        }
+      : {}),
     next_run_at: row.next_run_at ?? null,
     last_run_at: row.last_run_at ?? null,
     sort_order: Number(row.sort_order),
@@ -338,7 +355,7 @@ export async function withFeeds(
     const manual = byHand.some((a) => a.id === agent.id);
     if (!feeds.length && manual) feeds.push({ kind: 'manual', label: 'You start it' });
 
-    const reads = AGENT_PROFILES[agent.id]?.reads ?? [];
+    const reads = profileOf(agent)?.reads ?? [];
     let warning: string | null = null;
     if (!feeds.length) warning = 'Nothing feeds this agent.';
     else if (fromProduct || feeds[0]!.kind === 'manual') warning = null;

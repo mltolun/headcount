@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import type { ConnectResponse } from '@shared/types';
+import type { ConnectResponse, SignalSource } from '@shared/types';
 import { api } from '../api';
 import type { AddAgentStart } from '../components/AddAgent';
 import { SetupSteps } from '../components/SetupSteps';
 import { PageError, PageLoading } from '../components/ui';
 import { formatRelative, friendlyError } from '../utils';
+import { CaseDrawer } from './connect/CaseDrawer';
 import { ImportCard } from './connect/ImportCard';
 import { Recipes } from './connect/Recipes';
 import { SourcesCard } from './connect/SourcesCard';
@@ -22,6 +23,7 @@ export function Connect({
   const [data, setData] = useState<ConnectResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
+  const [caseSource, setCaseSource] = useState<SignalSource | null>(null);
   const reload = useCallback(() => setNonce((n) => n + 1), []);
 
   useEffect(() => {
@@ -56,7 +58,7 @@ export function Connect({
 
       <div className="settings-grid">
         <div className="settings-col">
-          <SourcesCard sources={data.sources} onChanged={reload} onAddAgent={onAddAgent} />
+          <SourcesCard sources={data.sources} onChanged={reload} onAddAgent={onAddAgent} onAddCase={setCaseSource} />
           <Recipes />
         </div>
         <div className="settings-col">
@@ -93,6 +95,9 @@ export function Connect({
           </section>
         </div>
       </div>
+      {caseSource ? (
+        <CaseDrawer key={caseSource.id} source={caseSource} onClose={() => setCaseSource(null)} onChanged={reload} />
+      ) : null}
     </div>
   );
 }

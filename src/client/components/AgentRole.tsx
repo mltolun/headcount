@@ -1,8 +1,9 @@
-import { AGENT_PROFILES } from '@shared/agents';
+import { profileOf } from '@shared/agents';
+import type { Agent } from '@shared/types';
 
-/** What an agent does and never does. The owner cannot change it here. */
-export function AgentRole({ agentId }: { agentId: string }) {
-  const profile = AGENT_PROFILES[agentId];
+/** What an agent does and never does. Built-in roles are fixed; custom roles are configured by the owner. */
+export function AgentRole({ agent }: { agent: Agent }) {
+  const profile = profileOf(agent);
   if (!profile) return null;
   return (
     <div className="callout agent-role">
@@ -10,20 +11,24 @@ export function AgentRole({ agentId }: { agentId: string }) {
       <p>
         <strong>Never:</strong> {profile.never}
       </p>
-      <span className="field-hint">Built in, because its approval rule is written for this job.</span>
+      <span className="field-hint">
+        {agent.custom
+          ? 'Configured for this agent, with the approval rule below.'
+          : 'Built in, because its approval rule is written for this job.'}
+      </span>
     </div>
   );
 }
 
 interface GuidanceProps {
   id: string;
-  agentId: string;
+  placeholder?: string;
   value: string;
   onChange: (value: string) => void;
 }
 
 /** The owner's own words, on top of the role. */
-export function Guidance({ id, agentId, value, onChange }: GuidanceProps) {
+export function Guidance({ id, placeholder, value, onChange }: GuidanceProps) {
   return (
     <div className="field">
       <textarea
@@ -32,7 +37,7 @@ export function Guidance({ id, agentId, value, onChange }: GuidanceProps) {
         style={{ minHeight: 124 }}
         value={value}
         maxLength={6000}
-        placeholder={AGENT_PROFILES[agentId]?.ask}
+        placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
         aria-label="Your guidance"
       />

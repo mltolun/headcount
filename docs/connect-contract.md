@@ -53,6 +53,7 @@ The product declares its events and operations with `PUT /manifest`.
 ```
 
 - **A new or changed operation is off until the owner switches it on.** A key cannot widen what agents may propose.
+- The owner can also configure an event, an optional action, and its agent on **Connect** without sending a manifest. Owner-configured events and operations are marked `origin: "owner"` and are kept when a manifest arrives; they are not removed or overwritten by the product.
 - `department` is a suggestion. On **Connect**, the owner chooses which agents each event starts, and which one of them may propose operations.
 - `kind` is optional and says what an event counts as: `ticket.created`, `question.received`, `lead.added`, or `charge.created`. Agents that sum up recent signals read it as that. Without it, Headcount goes by the department: tickets for support, leads for sales, charges for finance, and questions for the rest.
 - `params` uses JSON Schema. Headcount checks a proposal against it before showing it, and the product checks again.
@@ -161,6 +162,17 @@ For each operation, in this order:
 6. Store the `id`, then report.
 
 A crash between steps 5 and 6 is why step 5 matters.
+
+## Configured cases
+
+For a tool that only sends CloudEvents, or while a product integration is still being built:
+
+1. Create the connected tool on **Connect** and keep its token.
+2. Press **Add a case** on that tool. Choose the event name, its event type (not a built-in signal type), department, and the kind of signal it counts as. Optionally let the agent propose one action, which accepts one `text` field and expires after a number of hours.
+3. Choose a ready-made agent or **Create a custom agent** with its own role, never, approval mode, and recent signals it reads. A new or custom agent starts switched off until you test it and switch it on in **Organization**.
+4. Send events with the normal `POST /api/connect/v1/events` call. If the case has an action, poll `GET /api/connect/v1/decisions` and report results with `POST /api/connect/v1/results`.
+
+An action created with a case is on because the owner created it; every proposal still waits for approval. A custom agent is still bound by its department's hard gate and the server's approval rules.
 
 ## Personal data
 

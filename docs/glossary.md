@@ -2,7 +2,9 @@
 
 | Word | Meaning |
 | --- | --- |
-| **Agent** | One job with a built-in role and your guidance, such as First responder. It drafts work; it cannot send, pay, post, or browse |
+| **Agent** | One job with a role and your guidance, such as First responder. Built-in roles are fixed; custom agents are configured for a case. It drafts work; it cannot send, pay, post, or browse |
+| **Custom agent** | An agent configured from Connect or the API with its own role, never, approval mode, and recent signals, still bound by its department's hard gate |
+| **Case** | A configured event (and optional action) on a connected tool, plus the agent that handles it. Created on Connect without a product manifest |
 | **Role** | What an agent does and never does. Built in, because its approval rule depends on it |
 | **Guidance** | Your own words for one agent: how to sound, what people ask, what never to promise |
 | **Notes** | Facts you give to all agents (company notes) or to one department (reference notes) |

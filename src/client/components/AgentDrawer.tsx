@@ -16,8 +16,8 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { AGENT_PROFILES } from '@shared/agents';
-import { CRON_PRESETS, SIGNAL_TYPES, TIMEZONES } from '@shared/catalog';
+import { profileOf, type GateMode } from '@shared/agents';
+import { CRON_PRESETS, SIGNAL_TYPES, TIMEZONES, type SignalType } from '@shared/catalog';
 import type { Agent, Department } from '@shared/types';
 import { api, patch, post } from '../api';
 import { eventTypeLabel } from '../labels';
@@ -50,11 +50,21 @@ export function AgentDrawer({
   onMoreWork,
 }: AgentDrawerProps) {
   const toast = useToast();
+  const custom = Boolean(agent.custom);
   const [instructions, setInstructions] = useState(agent.instructions);
   const [cron, setCron] = useState<string | null>(agent.schedule_cron);
   const [tz, setTz] = useState(agent.schedule_tz || 'UTC');
   const [enabled, setEnabled] = useState(agent.enabled);
   const [events, setEvents] = useState(agent.event_types);
+  const [name, setName] = useState(agent.name);
+  const [job, setJob] = useState(agent.job);
+  const [role, setRole] = useState(agent.role ?? '');
+  const [never, setNever] = useState(agent.never ?? '');
+  const [gateMode, setGateMode] = useState<GateMode>(agent.gate_mode ?? 'always');
+  const [reads, setReads] = useState<SignalType[]>(
+    (agent.reads ?? []).filter((t): t is SignalType => SIGNAL_TYPES.includes(t as SignalType)),
+  );
+  const [week, setWeek] = useState(Boolean(agent.week));
   const [saving, setSaving] = useState(false);
   const [running, setRunning] = useState(false);
   const [runInput, setRunInput] = useState('');
@@ -62,25 +72,48 @@ export function AgentDrawer({
 
   const presetMatch = CRON_PRESETS.find((p) => p.cron === cron);
   const scheduleChoice = cron === null ? NO_SCHEDULE : presetMatch ? presetMatch.cron : CUSTOM;
-  const reads = AGENT_PROFILES[agent.id]?.reads ?? [];
+  const profile = profileOf(agent);
+  const readList = custom ? reads : (profile?.reads ?? []);
   const zones = TIMEZONES.includes(tz) ? TIMEZONES : [tz, ...TIMEZONES];
 
+  const customDirty =
+    custom &&
+    (name.trim() !== agent.name ||
+      job.trim() !== agent.job ||
+      role.trim() !== (agent.role ?? '') ||
+      never.trim() !== (agent.never ?? '') ||
+      gateMode !== (agent.gate_mode ?? 'always') ||
+      week !== Boolean(agent.week) ||
+      [...reads].sort().join() !== [...(agent.reads ?? [])].sort().join());
   const dirty =
     instructions.trim() !== agent.instructions ||
     cron !== agent.schedule_cron ||
     tz !== (agent.schedule_tz || 'UTC') ||
     enabled !== agent.enabled ||
-    [...events].sort().join() !== [...agent.event_types].sort().join();
+    [...events].sort().join() !== [...agent.event_types].sort().join() ||
+    customDirty;
 
   async function save() {
     setSaving(true);
     try {
+      const config = custom
+        ? {
+            name: name.trim(),
+            job: job.trim(),
+            role: role.trim(),
+            never: never.trim(),
+            gate_mode: gateMode,
+            reads,
+            week,
+          }
+        : {};
       const res = await patch<{ agent: Agent }>(`/api/agents/${agent.id}`, {
         instructions: instructions.trim(),
         schedule_cron: cron,
         schedule_tz: tz,
         enabled,
         event_types: events,
+        ...config,
       });
       onSaved(res.agent);
       toast.success(`${agent.name} updated.`);
@@ -182,7 +215,113 @@ export function AgentDrawer({
         <div className="section-label">
           <UserRound size={13} aria-hidden="true" /> Its role
         </div>
-        <AgentRole agentId={agent.id} />
+        {custom ? (
+          <div className="custom-agent-fields">
+            <div className="form-row">
+              <div className="field">
+                <label className="field-label" htmlFor="custom-agent-name">
+                  Name
+                </label>
+                <input
+                  id="custom-agent-name"
+                  className="input"
+                  value={name}
+                  maxLength={60}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="custom-agent-job">
+                  One-line job
+                </label>
+                <input
+                  id="custom-agent-job"
+                  className="input"
+                  value={job}
+                  maxLength={120}
+                  onChange={(e) => setJob(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="field">
+              <label className="field-label" htmlFor="custom-agent-role">
+                Role
+              </label>
+              <textarea
+                id="custom-agent-role"
+                className="textarea"
+                value={role}
+                maxLength={2000}
+                onChange={(e) => setRole(e.target.value)}
+              />
+              <span className="field-hint">What it does, in one or two sentences. Keep it to one job.</span>
+            </div>
+            <div className="field">
+              <label className="field-label" htmlFor="custom-agent-never">
+                Never
+              </label>
+              <textarea
+                id="custom-agent-never"
+                className="textarea"
+                style={{ minHeight: 70 }}
+                value={never}
+                maxLength={1000}
+                onChange={(e) => setNever(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label className="field-label" htmlFor="custom-agent-gate">
+                When it needs your approval
+              </label>
+              <select
+                id="custom-agent-gate"
+                className="select full"
+                value={gateMode}
+                onChange={(e) => setGateMode(e.target.value as GateMode)}
+              >
+                <option value="always">Every run waits for me</option>
+                {department.gate_action ? (
+                  <option value="screened">When it asks, or its text mentions the approval subject</option>
+                ) : null}
+                <option value="advisory">When it asks, or a spot check picks it</option>
+              </select>
+              <span className="field-hint">
+                {department.gate_action
+                  ? `Hard gates still apply: ${department.gate_description}`
+                  : `${department.name} is read-only, so nothing it writes can be posted or sent.`}
+              </span>
+            </div>
+            <div className="field">
+              <span className="field-label" id="custom-agent-reads">
+                Recent signals it reads
+              </span>
+              <div className="pill-group" role="group" aria-labelledby="custom-agent-reads">
+                {SIGNAL_TYPES.map((type) => {
+                  const on = reads.includes(type);
+                  return (
+                    <button
+                      key={type}
+                      type="button"
+                      className={`pill yellow ${on ? 'active' : ''}`}
+                      aria-pressed={on}
+                      onClick={() => setReads(on ? reads.filter((t) => t !== type) : [...reads, type])}
+                    >
+                      {on ? <Check size={11} /> : <Activity size={11} />} {eventTypeLabel(type)}
+                    </button>
+                  );
+                })}
+              </div>
+              {reads.length ? (
+                <label className="check-label" style={{ marginTop: 8 }}>
+                  <input type="checkbox" checked={week} onChange={(e) => setWeek(e.target.checked)} />
+                  Read the last 7 days (up to 100 signals) instead of the 8 newest
+                </label>
+              ) : null}
+            </div>
+          </div>
+        ) : (
+          <AgentRole agent={agent} />
+        )}
 
         <div className="section-label">
           <Activity size={13} aria-hidden="true" /> What gives it work
@@ -204,7 +343,7 @@ export function AgentDrawer({
         <div className="section-label">
           <FileText size={13} aria-hidden="true" /> Your guidance
         </div>
-        <Guidance id="agent-guidance" agentId={agent.id} value={instructions} onChange={setInstructions} />
+        <Guidance id="agent-guidance" placeholder={profile?.ask} value={instructions} onChange={setInstructions} />
 
         <div className="section-label">
           <ShieldAlert size={13} aria-hidden="true" /> What needs your approval
@@ -220,7 +359,7 @@ export function AgentDrawer({
         <div className="run-form">
           <textarea
             className="textarea"
-            placeholder={scheduleHint(agent.id)}
+            placeholder={scheduleHint(agent.id, agent)}
             value={runInput}
             maxLength={4000}
             onChange={(e) => setRunInput(e.target.value)}
@@ -351,8 +490,8 @@ export function AgentDrawer({
             <ul style={{ margin: 0, paddingLeft: 18 }}>
               <li>Its role, your guidance, and what you type or the signal that starts it.</li>
               <li>
-                {reads.length
-                  ? `${AGENT_PROFILES[agent.id]?.week ? 'The signals of the last 7 days, up to 100,' : 'The 8 newest signals'} of these types: ${reads.map(eventTypeLabel).join(', ')}.`
+                {readList.length
+                  ? `${(custom ? week : profile?.week) ? 'The signals of the last 7 days, up to 100,' : 'The 8 newest signals'} of these types: ${readList.map(eventTypeLabel).join(', ')}.`
                   : 'No other signals.'}
               </li>
               <li>

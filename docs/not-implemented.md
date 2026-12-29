@@ -24,7 +24,7 @@ Headcount is an alpha for one owner. This page lists what it does not do, and wh
 ## Deliberate limits
 
 - **One owner.** There are no user accounts, roles, or teams.
-- **Seven agents in five departments.** You add ready-made agents from a catalogue and give them guidance. Making a new kind of agent, or renaming one, needs code, because the approval policy is written per agent. See [CONTRIBUTING.md](../CONTRIBUTING.md#adding-or-changing-an-agent).
+- **Seven built-in agents in five departments.** You add them from a catalogue and give them guidance, or configure **custom agents** from Connect with their own role, never, approval mode, and recent signals. New built-in roles, new hard-gate types, and simulators still need code. See [CONTRIBUTING.md](../CONTRIBUTING.md#adding-or-changing-an-agent).
 - **English interface only.**
 
 ## Operations

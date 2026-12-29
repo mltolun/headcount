@@ -78,7 +78,7 @@ Wrangler warns that `ai` and `secrets` are missing from `env.local`. Both are ex
 | Research | Weekly review | Nothing, because it only reads |
 | Finance | Invoice clerk, Expense sorter | Anything that moves money |
 
-**The role is fixed, and the guidance is yours.** The role says what the agent does and never does, because its approval rule is written for that job. In the guidance, say how to sound, what people usually ask, and what never to promise. A new kind of agent takes [a small code change](CONTRIBUTING.md#adding-or-changing-an-agent).
+**Ready-made roles are fixed, and the guidance is yours.** Each built-in role says what the agent does and never does, because its approval rule is written for that job. On **Connect**, **Add a case** can also configure a **custom agent** with its own role, never, approval mode, and recent signals, still bound by its department's hard gate. In the guidance, say how to sound, what people usually ask, and what never to promise. A new built-in role takes [a small code change](CONTRIBUTING.md#adding-or-changing-an-agent); see the [Example event map](docs/example-event-map.md) for a configured example.
 
 ## How it works
 

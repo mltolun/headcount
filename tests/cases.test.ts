@@ -1,0 +1,244 @@
+/// <reference types="@cloudflare/vitest-plugin/types" />
+import { env as testEnv } from 'cloudflare:test';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { app } from '../src/worker/app';
+import { createSessionToken } from '../src/worker/auth';
+import { createRun, executeRun } from '../src/worker/engine';
+import { setSetting } from '../src/worker/lib';
+import type { Env } from '../src/worker/types';
+
+const base: Env = {
+  ...(testEnv as unknown as Env),
+  RUN_QUEUE: { send: async () => undefined } as unknown as Env['RUN_QUEUE'],
+};
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+async function call(method: string, path: string, body?: unknown, token?: string, env = base) {
+  const session = token ? null : await createSessionToken(base);
+  const auth: Record<string, string> = token
+    ? { authorization: `Bearer ${token}` }
+    : { cookie: `hc_session=${session!.token}` };
+  const res = await app.request(
+    path,
+    {
+      method,
+      headers: { 'content-type': 'application/json', ...auth },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    },
+    env,
+  );
+  return { status: res.status, data: (await res.json()) as any };
+}
+
+const customAgent = (name: string, extra: Record<string, unknown> = {}) =>
+  call('POST', '/api/agents', {
+    department_id: 'support',
+    name,
+    job: 'drafts replies to configured cases',
+    role: 'Draft a reply from the notes and the event text. Say plainly what you do not know.',
+    never: 'Promise a refund or anything the notes do not say.',
+    gate_mode: 'always',
+    ...extra,
+  });
+
+beforeEach(async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  await setSetting(base, 'provider', 'simulation');
+});
+
+describe('agents created from configuration', () => {
+  it('creates a custom agent switched off, edits its profile, and shows it on the org chart', async () => {
+    const made = await customAgent('Case clerk', { reads: ['ticket.created'], instructions: 'Be brief.' });
+    expect(made.status).toBe(201);
+    expect(made.data.agent).toMatchObject({
+      custom: true,
+      added: true,
+      enabled: false,
+      name: 'Case clerk',
+      gate_mode: 'always',
+      reads: ['ticket.created'],
+      instructions: 'Be brief.',
+    });
+    const id = made.data.agent.id as string;
+    const org = await call('GET', '/api/org');
+    const support = org.data.departments.find((d: any) => d.id === 'support');
+    expect(support.agents.some((a: any) => a.id === id)).toBe(true);
+    expect(support.agents.find((a: any) => a.id === id).feed_warning).toBe('Nothing feeds this agent.');
+
+    const updated = await call('PATCH', `/api/agents/${id}`, {
+      name: 'Corrections clerk',
+      job: 'drafts replies to school corrections',
+      role: 'Draft a reply to the school that sent corrections. Never claim the changes were applied.',
+      never: 'Invent a verification date.',
+      gate_mode: 'advisory',
+      reads: ['question.received'],
+      week: true,
+    });
+    expect(updated.status).toBe(200);
+    expect(updated.data.agent).toMatchObject({
+      name: 'Corrections clerk',
+      job: 'drafts replies to school corrections',
+      gate_mode: 'advisory',
+      reads: ['question.received'],
+      week: true,
+    });
+
+    const removed = await call('DELETE', `/api/agents/${id}`);
+    expect(removed.status).toBe(200);
+    const after = await call('GET', '/api/org');
+    expect(after.data.catalogue.some((a: any) => a.id === id)).toBe(true);
+  });
+
+  it('validates configuration and keeps built-in roles fixed', async () => {
+    expect((await customAgent('X')).status).toBe(400);
+    expect((await customAgent('Bad reads', { reads: ['nope'] })).status).toBe(400);
+    expect(
+      (
+        await customAgent('Bad mode', {
+          department_id: 'research',
+          gate_mode: 'always',
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await call('PATCH', '/api/agents/support-reply', {
+          role: 'A different role',
+        })
+      ).status,
+    ).toBe(400);
+    expect((await customAgent('Good clerk')).status).toBe(201);
+  });
+
+  it('holds every run of a custom agent configured to always ask, and uses its role in a live prompt', async () => {
+    const made = await customAgent('Always held clerk');
+    const id = made.data.agent.id as string;
+    await call('PATCH', `/api/agents/${id}`, { enabled: true });
+    const run = await createRun(base, { agentId: id, trigger: 'manual' });
+    await executeRun(base, run.id);
+    const detail = await call('GET', `/api/runs/${run.id}`);
+    expect(detail.data.run.status).toBe('waiting_approval');
+    expect(detail.data.run.approval.title).toContain('Always held clerk');
+
+    await setSetting(base, 'provider', 'workers_ai');
+    let sent = '';
+    const live: Env = {
+      ...base,
+      AI: {
+        run: async (_model: string, params: { messages: { content: string }[] }) => {
+          sent = params.messages.map((m) => m.content).join('\n');
+          return { response: '{"summary":"Drafted","output":"Drafted","artifacts":[],"gate":null}' };
+        },
+      } as any,
+    };
+    const second = await createRun(live, { agentId: id, trigger: 'manual', input: 'A school sent a correction.' });
+    await executeRun(live, second.id);
+    expect(sent).toContain('Always held clerk');
+    expect(sent).toContain('Draft a reply from the notes and the event text.');
+    expect(sent).toContain('Promise a refund or anything the notes do not say.');
+  });
+});
+
+describe('cases configured on a connected tool', () => {
+  const manifest = (type: string) => ({
+    product: 'example',
+    events: [{ type, department: 'support', description: 'From the manifest' }],
+    operations: [],
+  });
+
+  it('creates an event and action from configuration, starts its agent, and keeps the reply operation', async () => {
+    const source = await call('POST', '/api/sources', { name: 'Website' });
+    const { token, source: made } = source.data as { token: string; source: { id: string } };
+    const created = await call('POST', `/api/sources/${made.id}/cases`, {
+      type: 'org.example.contact.received',
+      description: 'Contact form message',
+      department: 'support',
+      kind: 'ticket.created',
+      operation: {
+        name: 'email.reply',
+        description: 'Email the approved answer to the person who wrote',
+      },
+    });
+    expect(created.status).toBe(201);
+    expect(created.data).toMatchObject({
+      event: {
+        type: 'org.example.contact.received',
+        department: 'support',
+        kind: 'ticket.created',
+        origin: 'owner',
+      },
+      operation: { name: 'email.reply', enabled: true, origin: 'owner' },
+    });
+
+    const clerk = await customAgent('Contact clerk');
+    const agentId = clerk.data.agent.id as string;
+    const assigned = await call('POST', `/api/agents/${agentId}/add`, {
+      feed: 'event',
+      source_id: made.id,
+      type: 'org.example.contact.received',
+      operations: ['email.reply'],
+    });
+    expect(assigned.status).toBe(200);
+    await call('PATCH', `/api/agents/${agentId}`, { enabled: true });
+
+    const event = {
+      specversion: '1.0',
+      id: 'contact-1',
+      source: 'urn:product:website',
+      type: 'org.example.contact.received',
+      subject: 'contact_message/1',
+      data: { title: 'Corrección de datos', text: 'El horario no es correcto.', language: 'es', version: '1' },
+    };
+    const sent = await call('POST', '/api/connect/v1/events', event, token);
+    expect(sent.status).toBe(202);
+    const row = await base.DB.prepare(
+      "SELECT r.id FROM runs r JOIN signals s ON r.trigger_ref = 'signal:' || s.id WHERE s.record = ?",
+    )
+      .bind('contact_message/1')
+      .first<{ id: string }>();
+    await executeRun(base, row!.id);
+    const run = await call('GET', `/api/runs/${row!.id}`);
+    expect(run.data.run.status).toBe('waiting_approval');
+    expect(run.data.run.approval.operations).toMatchObject([{ name: 'email.reply', record: 'contact_message/1' }]);
+
+    // A later manifest from the tool does not remove or overwrite the configured case and action.
+    expect((await call('PUT', '/api/connect/v1/manifest', manifest('org.example.other'), token)).status).toBe(200);
+    const connect = await call('GET', '/api/connect');
+    const listed = connect.data.sources.find((s: any) => s.id === made.id);
+    expect(listed.events.map((e: any) => e.type)).toContain('org.example.contact.received');
+    expect(listed.events.find((e: any) => e.type === 'org.example.contact.received').origin).toBe('owner');
+    expect(listed.operations.find((o: any) => o.name === 'email.reply').origin).toBe('owner');
+    expect(listed.events.some((e: any) => e.type === 'org.example.other')).toBe(true);
+  });
+
+  it('checks case configuration and leaves manifest-declared cases removable', async () => {
+    const source = await call('POST', '/api/sources', { name: 'Another site' });
+    const { token, source: made } = source.data as { token: string; source: { id: string } };
+    const baseCase = {
+      type: 'org.example.message',
+      description: 'Message',
+      department: 'support',
+    };
+    expect((await call('POST', `/api/sources/${made.id}/cases`, baseCase)).status).toBe(201);
+    expect((await call('POST', `/api/sources/${made.id}/cases`, baseCase)).status).toBe(409);
+    expect((await call('POST', `/api/sources/${made.id}/cases`, { ...baseCase, type: 'ticket.created' })).status).toBe(
+      400,
+    );
+    expect(
+      (await call('POST', `/api/sources/${made.id}/cases`, { ...baseCase, type: 'org.example.x', department: 'nope' }))
+        .status,
+    ).toBe(400);
+
+    await call('PUT', '/api/connect/v1/manifest', manifest('org.example.message'), token);
+    const connect = await call('GET', '/api/connect');
+    const listed = connect.data.sources.find((s: any) => s.id === made.id);
+    expect(listed.events.find((e: any) => e.type === 'org.example.message').origin).toBe('owner');
+
+    // A manifest-only event disappears when the manifest drops it.
+    expect((await call('PUT', '/api/connect/v1/manifest', manifest('org.example.temp'), token)).status).toBe(200);
+    await call('PUT', '/api/connect/v1/manifest', manifest('org.example.other'), token);
+    const after = await call('GET', '/api/connect');
+    const events = after.data.sources.find((s: any) => s.id === made.id).events;
+    expect(events.some((e: any) => e.type === 'org.example.temp')).toBe(false);
+  });
+});

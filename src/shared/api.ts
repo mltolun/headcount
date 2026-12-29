@@ -2,6 +2,7 @@ import type {
   Agent,
   Approval,
   ApprovalListResponse,
+  CaseCreationResponse,
   ConnectResponse,
   Department,
   Evaluation,
@@ -51,6 +52,7 @@ export interface ApiResponses {
   'GET /api/overview': OverviewResponse;
   'GET /api/org': OrgResponse;
   'PATCH /api/departments/{id}': { department: Department };
+  'POST /api/agents': { agent: Agent };
   'PATCH /api/agents/{id}': { agent: Agent };
   'POST /api/agents/{id}/add': { agent: Agent };
   'DELETE /api/agents/{id}': { ok: boolean };
@@ -106,6 +108,7 @@ export interface ApiResponses {
   'POST /api/signals/import': { imported: number; duplicates: number };
   'GET /api/connect': ConnectResponse;
   'POST /api/sources': { source: SignalSource; token: string };
+  'POST /api/sources/{id}/cases': CaseCreationResponse;
   'DELETE /api/sources/{id}': { ok: boolean };
   'GET /api/security/events': SecurityEventListResponse;
   'GET /api/security/quarantine': QuarantineListResponse;

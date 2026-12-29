@@ -1,4 +1,4 @@
-import { AGENT_PROFILES } from '@shared/agents';
+import { profileOf } from '@shared/agents';
 import type { Agent, Department, GatedAction, Run, SecurityMetadata, Settings } from '@shared/types';
 import { PermanentError, errorMessage, parseJson } from './lib';
 import { MAX_PROPOSALS, type ProductContext } from './products';
@@ -73,7 +73,7 @@ function buildMessages(
   product: ProductContext | null,
 ): ChatMessage[] {
   const gate = dept.gate_action;
-  const profile = AGENT_PROFILES[agent.id];
+  const profile = profileOf(agent);
   const system = [
     `You are "${agent.name}", a single-job AI agent in the ${dept.name} department of ${orgName}, a small company run by one person.`,
     `Your one job: ${agent.job}.`,

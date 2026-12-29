@@ -1,10 +1,10 @@
-import { AGENT_PROFILES } from '@shared/agents';
+import { profileOf, type GateMode } from '@shared/agents';
 import { MAX_NOTES_CHARS, SIGNAL_TYPES, type SignalType } from '@shared/catalog';
-import type { Agent, OrgResponse } from '@shared/types';
+import type { Agent, Department, OrgResponse } from '@shared/types';
 import { nextCronRun, validateCron } from '../cron';
 import { createRun, dispatchRuns, TEST_RUN } from '../engine';
 import { body, boolean, numberIn, router } from '../http';
-import { ApiError, audit, getSettings, nowIso, validTimezone, windowStartIso } from '../lib';
+import { ApiError, audit, getSettings, newId, nowIso, validTimezone, windowStartIso } from '../lib';
 import { guardConfig } from '../security/gateway';
 import {
   getAgent,
@@ -20,9 +20,36 @@ import type { Env } from '../types';
 
 export const organizationRoutes = router();
 
+const GATE_MODES: readonly GateMode[] = ['always', 'screened', 'advisory'];
+const MAX_CUSTOM_AGENTS = 20;
+const DEFAULT_NEVER = 'Invent facts, promise anything your notes do not say, or claim something was sent or done.';
+
 async function agentWithFeeds(env: Env, id: string): Promise<Agent> {
   const { schedule_enabled } = await getSettings(env);
   return (await withFeeds(env, [(await getAgent(env, id))!], await readableSignals(env), schedule_enabled))[0]!;
+}
+
+function textField(value: unknown, label: string, min: number, max: number): string {
+  if (typeof value !== 'string') throw new ApiError(400, `${label} must be text.`);
+  const text = value.trim();
+  if (text.length < min || text.length > max)
+    throw new ApiError(400, `${label} must be between ${min} and ${max} characters.`);
+  return text;
+}
+
+function readsField(value: unknown, fallback: SignalType[]): SignalType[] {
+  if (value === undefined) return fallback;
+  if (!Array.isArray(value) || !value.every((t) => SIGNAL_TYPES.includes(t as SignalType)))
+    throw new ApiError(400, `reads must be a list of: ${SIGNAL_TYPES.join(', ')}.`);
+  return SIGNAL_TYPES.filter((t) => (value as string[]).includes(t));
+}
+
+function gateModeField(value: unknown, dept: Department, fallback: GateMode): GateMode {
+  const mode = (value === undefined ? fallback : value) as GateMode;
+  if (!GATE_MODES.includes(mode)) throw new ApiError(400, 'gate_mode must be always, screened, or advisory.');
+  if (!dept.gate_action && mode !== 'advisory')
+    throw new ApiError(400, `${dept.name} is read-only, so a custom agent there uses the advisory mode.`);
+  return mode;
 }
 
 organizationRoutes.get('/api/org', async (c) => {
@@ -47,7 +74,7 @@ organizationRoutes.get('/api/org', async (c) => {
   });
   const response: OrgResponse = {
     departments,
-    catalogue: all.filter((a) => !a.added && AGENT_PROFILES[a.id]).sort((a, b) => a.sort_order - b.sort_order),
+    catalogue: all.filter((a) => !a.added && profileOf(a)).sort((a, b) => a.sort_order - b.sort_order),
     readable,
     totals: {
       agents: agents.length,
@@ -88,6 +115,77 @@ organizationRoutes.patch('/api/departments/:id', async (c) => {
   return c.json({ department: await getDepartment(c.env, id) });
 });
 
+organizationRoutes.post('/api/agents', async (c) => {
+  const data = await body<{
+    department_id?: unknown;
+    name?: unknown;
+    job?: unknown;
+    role?: unknown;
+    never?: unknown;
+    gate_mode?: unknown;
+    reads?: unknown;
+    week?: unknown;
+    instructions?: unknown;
+  }>(c);
+  if (typeof data.department_id !== 'string') throw new ApiError(400, 'Choose a department.');
+  const dept = await getDepartment(c.env, data.department_id);
+  if (!dept) throw new ApiError(400, 'Choose a department.');
+  const count = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM agents WHERE custom = 1').first<{ n: number }>();
+  if (Number(count?.n ?? 0) >= MAX_CUSTOM_AGENTS)
+    throw new ApiError(409, `You already have ${MAX_CUSTOM_AGENTS} custom agents. Remove one before adding another.`);
+
+  const name = textField(data.name, 'Name', 2, 60);
+  const job = textField(data.job, 'Job', 3, 120);
+  const role = await guardConfig(c.env, 'agent_role', textField(data.role, 'Role', 10, 2000));
+  const never = await guardConfig(
+    c.env,
+    'agent_never',
+    data.never === undefined || data.never === '' ? DEFAULT_NEVER : textField(data.never, 'Never', 3, 1000),
+  );
+  const gateMode = gateModeField(data.gate_mode, dept, dept.gate_action ? 'always' : 'advisory');
+  const reads = readsField(data.reads, []);
+  const week = data.week === undefined ? false : boolean(data.week, 'week');
+  if (data.instructions !== undefined && typeof data.instructions !== 'string')
+    throw new ApiError(400, 'Instructions must be text.');
+  const instructions =
+    typeof data.instructions === 'string'
+      ? await guardConfig(c.env, 'agent_instructions', data.instructions.trim().slice(0, 6000))
+      : '';
+
+  const sort = await c.env.DB.prepare(
+    'SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM agents WHERE department_id = ?',
+  )
+    .bind(dept.id)
+    .first<{ n: number }>();
+  const settings = await getSettings(c.env);
+  const id = newId('agent');
+  const now = nowIso();
+  await c.env.DB.prepare(
+    `INSERT INTO agents (id, department_id, name, job, instructions, schedule_tz, event_types, tools, enabled, sort_order,
+       created_at, updated_at, added, by_hand, custom, role, never, gate_mode, reads, week)
+     VALUES (?, ?, ?, ?, ?, ?, '[]', '[]', 0, ?, ?, ?, 1, 0, 1, ?, ?, ?, ?, ?)`,
+  )
+    .bind(
+      id,
+      dept.id,
+      name,
+      job,
+      instructions,
+      settings.timezone,
+      Number(sort?.n ?? 1),
+      now,
+      now,
+      role,
+      never,
+      gateMode,
+      JSON.stringify(reads),
+      week ? 1 : 0,
+    )
+    .run();
+  await audit(c.env, 'owner', 'agent.created', 'agent', id, `${dept.name} / ${name}: custom agent`);
+  return c.json({ agent: await agentWithFeeds(c.env, id) }, 201);
+});
+
 organizationRoutes.patch('/api/agents/:id', async (c) => {
   const id = c.req.param('id');
   const agent = await getAgent(c.env, id);
@@ -98,14 +196,65 @@ organizationRoutes.patch('/api/agents/:id', async (c) => {
     schedule_tz?: unknown;
     enabled?: unknown;
     event_types?: unknown;
+    name?: unknown;
+    job?: unknown;
+    role?: unknown;
+    never?: unknown;
+    gate_mode?: unknown;
+    reads?: unknown;
+    week?: unknown;
   }>(c);
+
+  const configKeys = ['name', 'job', 'role', 'never', 'gate_mode', 'reads', 'week'] as const;
+  if (!agent.custom && configKeys.some((key) => key in data))
+    throw new ApiError(400, 'Built-in roles are fixed. Change its guidance instead, or create a custom agent.');
+  const dept = await getDepartment(c.env, String(agent.department_id));
 
   let instructions = agent.instructions;
   let scheduleCron = agent.schedule_cron;
   let scheduleTz = agent.schedule_tz;
   let enabled = agent.enabled;
   let eventTypes = agent.event_types;
+  let name = agent.name;
+  let job = agent.job;
+  let role = agent.role ?? '';
+  let never = agent.never ?? DEFAULT_NEVER;
+  let gateMode: GateMode = agent.gate_mode ?? 'always';
+  let reads: SignalType[] = agent.reads ?? [];
+  let week = Boolean(agent.week);
   const changed: string[] = [];
+
+  if (agent.custom) {
+    if (data.name !== undefined) {
+      name = textField(data.name, 'Name', 2, 60);
+      changed.push('name');
+    }
+    if (data.job !== undefined) {
+      job = textField(data.job, 'Job', 3, 120);
+      changed.push('job');
+    }
+    if (data.role !== undefined) {
+      role = await guardConfig(c.env, 'agent_role', textField(data.role, 'Role', 10, 2000));
+      changed.push('role');
+    }
+    if (data.never !== undefined) {
+      never = await guardConfig(c.env, 'agent_never', textField(data.never, 'Never', 3, 1000));
+      changed.push('never');
+    }
+    if (data.gate_mode !== undefined) {
+      if (!dept) throw new ApiError(400, 'Department not found.');
+      gateMode = gateModeField(data.gate_mode, dept, gateMode);
+      changed.push('approval');
+    }
+    if (data.reads !== undefined) {
+      reads = readsField(data.reads, reads);
+      changed.push('signals it reads');
+    }
+    if (data.week !== undefined) {
+      week = boolean(data.week, 'week');
+      changed.push('reads the week');
+    }
+  }
 
   if (data.instructions !== undefined) {
     if (typeof data.instructions !== 'string' || data.instructions.length > 6000)
@@ -136,7 +285,7 @@ organizationRoutes.patch('/api/agents/:id', async (c) => {
   }
   if (data.enabled !== undefined) {
     enabled = boolean(data.enabled, 'Enabled');
-    if (enabled && !AGENT_PROFILES[id]) throw new ApiError(409, `${agent.name} is no longer part of Headcount.`);
+    if (enabled && !profileOf(agent)) throw new ApiError(409, `${agent.name} is no longer part of Headcount.`);
     if (enabled && !agent.added) throw new ApiError(409, `Add ${agent.name} to your team first.`);
     if (enabled !== agent.enabled) changed.push(enabled ? 'resumed' : 'paused');
   }
@@ -148,14 +297,31 @@ organizationRoutes.patch('/api/agents/:id', async (c) => {
     eventTypes = SIGNAL_TYPES.filter((t) => types.includes(t));
     changed.push('signals');
   }
-  if (!['instructions', 'schedule_cron', 'schedule_tz', 'enabled', 'event_types'].some((k) => k in data))
+  if (!['instructions', 'schedule_cron', 'schedule_tz', 'enabled', 'event_types', ...configKeys].some((k) => k in data))
     throw new ApiError(400, 'Nothing to update.');
 
   const nextRun = enabled && scheduleCron ? nextCronRun(scheduleCron, scheduleTz, new Date()) : null;
   await c.env.DB.prepare(
-    'UPDATE agents SET instructions = ?, schedule_cron = ?, schedule_tz = ?, enabled = ?, event_types = ?, next_run_at = ?, updated_at = ? WHERE id = ?',
+    `UPDATE agents SET instructions = ?, schedule_cron = ?, schedule_tz = ?, enabled = ?, event_types = ?, next_run_at = ?,
+       updated_at = ?, name = ?, job = ?, role = ?, never = ?, gate_mode = ?, reads = ?, week = ? WHERE id = ?`,
   )
-    .bind(instructions, scheduleCron, scheduleTz, enabled ? 1 : 0, JSON.stringify(eventTypes), nextRun, nowIso(), id)
+    .bind(
+      instructions,
+      scheduleCron,
+      scheduleTz,
+      enabled ? 1 : 0,
+      JSON.stringify(eventTypes),
+      nextRun,
+      nowIso(),
+      name,
+      job,
+      role,
+      never,
+      agent.custom ? gateMode : (agent.gate_mode ?? null),
+      agent.custom ? JSON.stringify(reads) : JSON.stringify(agent.reads ?? []),
+      agent.custom ? (week ? 1 : 0) : agent.week ? 1 : 0,
+      id,
+    )
     .run();
   await audit(c.env, 'owner', 'agent.updated', 'agent', id, `${agent.name}: ${changed.join(', ') || 'no changes'}`);
   return c.json({ agent: await agentWithFeeds(c.env, id) });
@@ -168,7 +334,7 @@ organizationRoutes.patch('/api/agents/:id', async (c) => {
 organizationRoutes.post('/api/agents/:id/add', async (c) => {
   const id = c.req.param('id');
   const agent = await getAgent(c.env, id);
-  if (!agent || !AGENT_PROFILES[id]) throw new ApiError(404, 'Agent not found.');
+  if (!agent || !profileOf(agent)) throw new ApiError(404, 'Agent not found.');
   const data = await body<{
     feed?: unknown;
     source_id?: unknown;

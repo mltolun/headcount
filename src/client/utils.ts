@@ -1,7 +1,7 @@
-import { AGENT_PROFILES } from '@shared/agents';
+import { AGENT_PROFILES, profileOf } from '@shared/agents';
 import { DEPT_COLORS } from '@shared/catalog';
 import { formatMoney } from '@shared/money';
-import type { Approval, ApprovalKind, RunStatus, Verdict } from '@shared/types';
+import type { Agent, Approval, ApprovalKind, RunStatus, Verdict } from '@shared/types';
 
 export const STATUS_LABEL: Record<RunStatus, string> = {
   queued: 'Queued',
@@ -146,8 +146,9 @@ export function friendlyError(err: unknown): string {
   return err instanceof Error ? err.message : 'Something went wrong.';
 }
 
-export function scheduleHint(agentId: string): string {
-  return AGENT_PROFILES[agentId]?.hint ?? 'Optional context for this run.';
+export function scheduleHint(agentId: string, agent?: Agent): string {
+  const hint = agent ? profileOf(agent)?.hint : AGENT_PROFILES[agentId]?.hint;
+  return hint ?? 'Optional context for this run.';
 }
 
 export interface DecisionResponse {

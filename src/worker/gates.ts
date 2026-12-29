@@ -1,4 +1,4 @@
-import { AGENT_PROFILES } from '@shared/agents';
+import { profileOf } from '@shared/agents';
 import { formatMoney, resolveCurrency } from '@shared/money';
 import type { Agent, Department, GatedAction } from '@shared/types';
 import type { SimulationResult } from './simulation';
@@ -108,7 +108,7 @@ export function resolveGate(
     };
   }
 
-  const mode = AGENT_PROFILES[agent.id]?.gate ?? 'always';
+  const mode = profileOf(agent)?.gate ?? 'always';
   let reason: string | null = null;
   if (result.malformed) {
     reason = result.malformed;

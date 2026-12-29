@@ -32,6 +32,10 @@ export function ProductSettings({
       {source.events.map((event) => (
         <div key={event.type} className="product-event">
           <strong>{event.description || event.type}</strong>
+          <span className="field-hint">
+            <code>{event.type}</code>
+            {event.origin === 'owner' ? ' · configured here' : ''}
+          </span>
           {event.agents.some((a) => a.enabled) ? null : (
             <span className="field-hint">
               {event.agents.length ? 'Its agent is off' : 'No agent yet'}, so {source.name} keeps these until there is

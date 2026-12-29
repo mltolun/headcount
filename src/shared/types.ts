@@ -1,3 +1,5 @@
+import type { SignalType } from './catalog';
+
 type DepartmentId = 'support' | 'content' | 'sales' | 'research' | 'finance';
 
 export type RunStatus = 'queued' | 'running' | 'waiting_approval' | 'completed' | 'rejected' | 'failed' | 'cancelled';
@@ -110,6 +112,14 @@ export interface Agent {
   runs_7d?: number;
   /** On the owner's team. The rest are in the catalogue and never run. */
   added: boolean;
+  /** Configured by the owner rather than one of the built-in roles. */
+  custom?: boolean;
+  /** Custom agents only: what it does, what it never does, approval mode, and recent signals it reads. */
+  role?: string;
+  never?: string;
+  gate_mode?: 'always' | 'screened' | 'advisory';
+  reads?: SignalType[];
+  week?: boolean;
   /** Where its work comes from. */
   feeds?: { kind: 'event' | 'signal' | 'schedule' | 'manual'; label: string }[];
   /** Why it has nothing to do, if so. */
@@ -407,15 +417,22 @@ export interface SignalSource {
   mask: boolean;
   created_at: string;
   last_used_at: string | null;
-  /** What a product declared, empty for a tool that only sends signals. */
+  /** What a product declared or the owner configured, empty for a tool that only sends signals. */
   events: {
     type: string;
     department: string;
     description: string;
     kind: string;
+    /** `owner` when created as a case here; `manifest` when the product declared it. */
+    origin: 'manifest' | 'owner';
     agents: { id: string; name: string; enabled: boolean; acts: boolean }[];
   }[];
-  operations: { name: string; description: string; enabled: boolean }[];
+  operations: { name: string; description: string; enabled: boolean; origin: 'manifest' | 'owner' }[];
+}
+
+export interface CaseCreationResponse {
+  event: SignalSource['events'][number];
+  operation: SignalSource['operations'][number] | null;
 }
 
 export interface ConnectResponse {

@@ -82,26 +82,29 @@ productRoutes.put(`${BASE}/manifest`, async (c) => {
 
   await c.env.DB.batch([
     c.env.DB.prepare(
-      'DELETE FROM product_events WHERE source_id = ? AND type NOT IN (SELECT value FROM json_each(?))',
+      "DELETE FROM product_events WHERE source_id = ? AND origin = 'manifest' AND type NOT IN (SELECT value FROM json_each(?))",
     ).bind(source.id, JSON.stringify(events.map((e) => e.type))),
     c.env.DB.prepare(
-      'DELETE FROM product_operations WHERE source_id = ? AND name NOT IN (SELECT value FROM json_each(?))',
+      "DELETE FROM product_operations WHERE source_id = ? AND origin = 'manifest' AND name NOT IN (SELECT value FROM json_each(?))",
     ).bind(source.id, JSON.stringify(operations.map((o) => o.name))),
     ...events.map((e) =>
       c.env.DB.prepare(
-        `INSERT INTO product_events (source_id, type, department, description, kind) VALUES (?, ?, ?, ?, ?)
+        `INSERT INTO product_events (source_id, type, department, description, kind, origin) VALUES (?, ?, ?, ?, ?, 'manifest')
          ON CONFLICT(source_id, type) DO UPDATE SET department = excluded.department,
-           description = excluded.description, kind = excluded.kind`,
+           description = excluded.description, kind = excluded.kind
+         WHERE product_events.origin != 'owner'`,
       ).bind(source.id, e.type, e.department, e.description, e.kind),
     ),
     // Anything that changed is switched off again, so a token cannot widen what agents may propose.
     ...operations.map((o) =>
       c.env.DB.prepare(
-        `INSERT INTO product_operations (source_id, name, description, params, expires_after_hours) VALUES (?, ?, ?, ?, ?)
+        `INSERT INTO product_operations (source_id, name, description, params, expires_after_hours, origin) VALUES (?, ?, ?, ?, ?, 'manifest')
          ON CONFLICT(source_id, name) DO UPDATE SET description = excluded.description, params = excluded.params,
            expires_after_hours = excluded.expires_after_hours,
-           enabled = CASE WHEN description = excluded.description AND params = excluded.params
-             AND expires_after_hours = excluded.expires_after_hours THEN enabled ELSE 0 END`,
+           enabled = CASE WHEN product_operations.description = excluded.description
+             AND product_operations.params = excluded.params
+             AND product_operations.expires_after_hours = excluded.expires_after_hours THEN enabled ELSE 0 END
+         WHERE product_operations.origin != 'owner'`,
       ).bind(source.id, o.name, o.description, o.params, o.expires_after_hours),
     ),
   ]);
