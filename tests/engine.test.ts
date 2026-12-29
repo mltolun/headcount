@@ -10,6 +10,7 @@ import {
   recoverStaleRuns,
   runScheduler,
 } from '../src/worker/engine';
+import { storeProviderKey } from '../src/worker/credentials';
 import { csvCell, setSetting } from '../src/worker/lib';
 import type { Env, RunQueueMessage } from '../src/worker/types';
 
@@ -80,6 +81,7 @@ beforeEach(async () => {
   // At 100% nothing is sampled, so any approval must come from the gate policy.
   await base.DB.prepare('UPDATE departments SET autonomy = 100').run();
   await base.DB.prepare('UPDATE agents SET next_run_at = NULL').run();
+  await base.DB.prepare('DELETE FROM provider_credentials').run();
 });
 
 describe('hard gates with a live model', () => {
@@ -180,7 +182,8 @@ describe('run recovery', () => {
 
   it('retries provider 5xx and 429 responses but not rejected requests', async () => {
     await setProvider('openai_compatible');
-    const env = { ...base, LLM_API_KEY: 'test' };
+    await setSetting(base, 'base_url', 'https://api.openai.com/v1');
+    await storeProviderKey(base, 'sk-test-key');
     const fetchMock = vi.spyOn(globalThis, 'fetch');
     try {
       for (const [status, expected] of [
@@ -190,11 +193,12 @@ describe('run recovery', () => {
       ] as const) {
         fetchMock.mockResolvedValueOnce(new Response('nope', { status }));
         const { id } = await createRun(base, { agentId: 'content-idea', trigger: 'manual' });
-        await executeRun(env, id).catch(() => undefined);
+        await executeRun(base, id).catch(() => undefined);
         expect((await runRow(id))!.status, String(status)).toBe(expected);
       }
     } finally {
       fetchMock.mockRestore();
+      await setSetting(base, 'base_url', '');
     }
   });
 

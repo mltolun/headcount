@@ -14,9 +14,6 @@ export interface Env {
   /** One-time code that allows creating the passcode. */
   SETUP_CODE?: string;
   SESSION_SECRET?: string;
-  LLM_API_KEY?: string;
-  /** Optional: comma-separated hosts the API key may be sent to. Defaults to api.openai.com. */
-  LLM_ALLOWED_HOSTS?: string;
 }
 
 export interface RunQueueMessage {

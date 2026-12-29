@@ -1,5 +1,6 @@
 import { APP_VERSION, MAX_COMPANY_NOTES_CHARS } from '@shared/catalog';
 import type { Provider, SettingsResponse } from '@shared/types';
+import { getProviderKeyStatus, providerKeyWrite } from '../credentials';
 import { nextCronRun } from '../cron';
 import { clearDemoData, liveUsage, startForReal } from '../engine';
 import { body, boolean, numberIn, router } from '../http';
@@ -13,10 +14,12 @@ export const settingsRoutes = router();
 async function settingsPayload(env: Env): Promise<SettingsResponse> {
   const settings = await getSettings(env);
   const usage = await liveUsage(env);
+  const keyStatus = await getProviderKeyStatus(env);
   return {
     settings,
     meta: {
-      api_key_configured: Boolean(env.LLM_API_KEY),
+      api_key_configured: keyStatus.configured,
+      api_key_hint: keyStatus.hint,
       ai_binding: Boolean(env.AI),
       queue_binding: Boolean(env.RUN_QUEUE),
       schedule_cron: '* * * * *',
@@ -73,6 +76,8 @@ settingsRoutes.get('/api/settings', async (c) => c.json(await settingsPayload(c.
 settingsRoutes.patch('/api/settings', async (c) => {
   const data = await body<Record<string, unknown>>(c);
   const updates: [string, string][] = [];
+  const keyStatements: D1PreparedStatement[] = [];
+  const auditKeys: string[] = [];
   const text = (value: unknown, min: number, max: number, label: string): string => {
     if (typeof value !== 'string') throw new ApiError(400, `${label} must be text.`);
     const v = value.trim();
@@ -105,11 +110,26 @@ settingsRoutes.patch('/api/settings', async (c) => {
       } catch {
         throw new ApiError(400, 'Base URL is not a valid URL.');
       }
-      const refused = providerUrlError(c.env, url);
+      const refused = providerUrlError(url);
       if (refused) throw new ApiError(400, refused);
       if (raw.length > 300) throw new ApiError(400, 'Base URL is too long.');
     }
     updates.push(['base_url', raw]);
+  }
+  let nextKey: string | null = null;
+  let clearKey = false;
+  if (data.api_key !== undefined) {
+    if (typeof data.api_key !== 'string') throw new ApiError(400, 'API key must be text.');
+    const key = data.api_key.trim();
+    if (!key) throw new ApiError(400, 'API key cannot be empty.');
+    if (key.length > 512 || /[\r\n\0]/.test(key)) throw new ApiError(400, 'API key is not valid.');
+    nextKey = key;
+    auditKeys.push('api_key');
+  }
+  if (data.clear_api_key !== undefined) {
+    clearKey = boolean(data.clear_api_key, 'clear_api_key');
+    if (clearKey && nextKey) throw new ApiError(400, 'Send either api_key or clear_api_key, not both.');
+    if (clearKey) auditKeys.push('clear_api_key');
   }
   if (data.timezone !== undefined) {
     if (typeof data.timezone !== 'string' || !validTimezone(data.timezone))
@@ -141,35 +161,53 @@ settingsRoutes.patch('/api/settings', async (c) => {
     if (days !== 0 && days < 35) throw new ApiError(400, 'Retention must be 0 (keep everything) or at least 35 days.');
     updates.push(['retention_days', String(days)]);
   }
-  if (!updates.length) throw new ApiError(400, 'Nothing to update.');
+  if (!updates.length && !nextKey && !clearKey) throw new ApiError(400, 'Nothing to update.');
 
+  const current = await getSettings(c.env);
+  const keyChanged = Boolean(nextKey) || clearKey;
   // Never let the workspace switch to a provider this deployment cannot actually call.
-  if (data.provider !== undefined || data.base_url !== undefined) {
-    const current = await getSettings(c.env);
+  if (data.provider !== undefined || data.base_url !== undefined || keyChanged) {
     const nextProvider = (data.provider as Provider | undefined) ?? current.provider;
     const nextBaseUrl = typeof data.base_url === 'string' ? data.base_url.trim() : current.base_url;
+    const existingKey = (await getProviderKeyStatus(c.env)).configured;
+    const nextKeyConfigured = clearKey ? false : nextKey ? true : existingKey;
     if (nextProvider === 'openai_compatible') {
-      if (!c.env.LLM_API_KEY)
-        throw new ApiError(400, 'Set the LLM_API_KEY Worker secret before switching to an OpenAI-compatible provider.');
+      if (!nextKeyConfigured) throw new ApiError(400, 'Add an API key before using an OpenAI-compatible provider.');
       if (!nextBaseUrl)
         throw new ApiError(
           400,
           'Add a base URL (for example https://api.openai.com/v1) before switching to an OpenAI-compatible provider.',
         );
-      const refused = providerUrlError(c.env, new URL(nextBaseUrl));
-      if (refused) throw new ApiError(400, refused);
+      try {
+        const refused = providerUrlError(new URL(nextBaseUrl));
+        if (refused) throw new ApiError(400, refused);
+      } catch (err) {
+        if (err instanceof ApiError) throw err;
+        throw new ApiError(400, 'Base URL is not a valid URL.');
+      }
     }
     if (nextProvider === 'workers_ai' && !c.env.AI) {
       throw new ApiError(400, 'Add the Workers AI binding before switching to Workers AI.');
     }
   }
 
-  const moves =
-    typeof data.timezone === 'string'
-      ? await scheduleMoves(c.env, (await getSettings(c.env)).timezone, data.timezone)
-      : [];
-  // One transaction, so a failure leaves every setting as it was.
-  await c.env.DB.batch([...updates.map(([key, value]) => settingStatement(c.env, key, value)), ...moves]);
-  await audit(c.env, 'owner', 'settings.updated', 'settings', null, updates.map(([k]) => k).join(', '));
+  if (nextKey) keyStatements.push((await providerKeyWrite(c.env, nextKey)).statement);
+  if (clearKey) keyStatements.push(c.env.DB.prepare('DELETE FROM provider_credentials WHERE id = 1'));
+
+  const moves = typeof data.timezone === 'string' ? await scheduleMoves(c.env, current.timezone, data.timezone) : [];
+  // One transaction, so a failure leaves every setting and the provider key as they were.
+  await c.env.DB.batch([
+    ...updates.map(([key, value]) => settingStatement(c.env, key, value)),
+    ...keyStatements,
+    ...moves,
+  ]);
+  await audit(
+    c.env,
+    'owner',
+    'settings.updated',
+    'settings',
+    null,
+    [...updates.map(([k]) => k), ...auditKeys].join(', '),
+  );
   return c.json(await settingsPayload(c.env));
 });

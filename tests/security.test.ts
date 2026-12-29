@@ -271,7 +271,7 @@ describe('nothing reaches the model uninspected', () => {
         .filter(([, code]) => pattern.test(code))
         .map(([path]) => path.replace('../src/worker/', ''))
         .sort();
-    expect(using(/AI[.?!]*\.run\(|chat\/completions|LLM_API_KEY\}/)).toEqual(['llm.ts']);
+    expect(using(/AI[.?!]*\.run\(|chat\/completions|await getProviderKey\(env\)/)).toEqual(['llm.ts']);
     expect(using(/\bfetch\(url|\bfetch\(env\./)).toEqual(['llm.ts']);
     expect(sources['../src/worker/llm.ts']).not.toMatch(/export (async )?function (callWorkersAi|callOpenAi|build)/);
   });

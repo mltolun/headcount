@@ -108,7 +108,7 @@ New words here? See the [glossary](docs/glossary.md).
 | **Schedule** | See when agents run next |
 | **Performance** | Set how closely each department is checked |
 | **Connect** | Connect tools, choose which agent gets each event, and import files |
-| **Settings** | Choose a model, set limits, and read the activity log |
+| **Settings** | Choose a model and enter its API key, set limits, and read the activity log |
 
 ![The organization chart: five departments and their agents](docs/screenshots/organization.jpg)
 
@@ -119,7 +119,7 @@ New words here? See the [glossary](docs/glossary.md).
 Headcount starts with simulated work. In **Settings** you can switch to:
 
 - **Workers AI**, which is billed to your Cloudflare account. The default model is `@cf/openai/gpt-oss-120b`.
-- **Any OpenAI-compatible provider**, using your own API key. For a provider other than OpenAI, list its host in the `LLM_ALLOWED_HOSTS` Worker variable.
+- **Any OpenAI-compatible provider**, using your own API key entered in **Settings**. The key is stored encrypted, never shown again, and only sent to the https base URL you save.
 
 A monthly budget and a daily limit stop live runs when you reach them. Spending is an estimate, so set a limit with your provider too. You can also get [alerts in Slack or Discord](docs/configuration.md#alerts).
 

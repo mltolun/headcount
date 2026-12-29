@@ -42,12 +42,13 @@ Text from outside is checked and marked as data, credentials are removed, a live
 - Use a long, unique passcode (16+ characters, stored in a password manager) and a random 32-byte `SESSION_SECRET` (`openssl rand -hex 32`).
 - Put **Cloudflare Access** (or an equivalent identity-aware proxy) in front of the Worker, or restrict access with WAF rules / IP allowlists. Do not rely on the passcode alone.
 - Always serve over HTTPS. HSTS is sent on every response, but browsers only honor it over HTTPS.
-- Rotate `APP_PASSWORD`, `SESSION_SECRET`, and `LLM_API_KEY` after any suspected exposure, and remove people or systems that no longer need access.
+- Rotate `APP_PASSWORD` and `SESSION_SECRET` after any suspected exposure, rotate the provider API key in **Settings**, and remove people or systems that no longer need access.
 - Keep Wrangler and dependencies patched (`npm audit`, `npm outdated`); Dependabot or Renovate is recommended on forks.
 
 ### Model provider key
 
-- `LLM_API_KEY` is only sent to `api.openai.com`, or to the hosts listed in the `LLM_ALLOWED_HOSTS` Worker variable. A signed-in session cannot change that list, and redirects are not followed.
+- The OpenAI-compatible provider API key is entered and rotated in **Settings → Model provider**. It is encrypted at rest with AES-GCM under a key derived from `SESSION_SECRET`, never returned by the API, and only its last four characters are shown for recognition.
+- The key is only sent to the `https` base URL saved in Settings. Redirects are not followed, and base URLs cannot use plain HTTP, embed credentials, or point at local or private addresses. Changing `SESSION_SECRET` makes the saved key unreadable until you enter it again in Settings.
 
 ### Machine access to Connect
 
@@ -79,7 +80,7 @@ Text from outside is checked and marked as data, credentials are removed, a live
 
 ### Data and secrets
 
-- Worker secrets are stored as Worker secrets (or `.dev.vars` locally, which is gitignored), never in `wrangler.jsonc`, source code, or the database. The settings API never returns secrets. Headcount stores only hashes of its own passcode and connected-tool tokens. A connected app holds its own credentials and polls decisions; Headcount never stores or uses them.
+- Worker secrets are stored as Worker secrets (or `.dev.vars` locally, which is gitignored), never in `wrangler.jsonc`, source code, or the database. The settings API never returns secrets. Headcount stores only hashes of its own passcode and connected-tool tokens, and stores the provider API key encrypted at rest. A connected app holds its own credentials and polls decisions; Headcount never stores or uses them.
 - `.dev.vars`, `.env*`, `.wrangler/`, and build output are excluded from version control. Never commit real credentials; `.dev.vars.example` contains placeholders only.
 - The Worker does not log secrets, passcodes, session cookies, or API keys. Structured error messages from model providers are truncated and shown on the run, so avoid sending confidential data to providers whose retention policies do not meet your obligations.
 - Data lives in your D1 database and Cloudflare account. Back it up (`wrangler d1 export`), set a retention period in Settings, and remove demo data before using the app with real customer information.
@@ -97,7 +98,7 @@ Text from outside is checked and marked as data, credentials are removed, a live
 - [ ] The passcode is long and unique; `SESSION_SECRET` is a random 32+ byte value.
 - [ ] Cloudflare Access or a WAF/IP rule limits who can reach the Worker.
 - [ ] Each connected tool has its own token, sent only over HTTPS, and unused tools are removed.
-- [ ] `LLM_API_KEY` is a restricted key with a spend limit at the provider.
+- [ ] The provider API key saved in Settings is a restricted key with a spend limit at the provider.
 - [ ] Demo data is removed or intentionally kept, and a backup has been taken.
 - [ ] The monthly budget, daily limit, model prices, and retention period suit you.
 - [ ] Connected apps treat operation ids as idempotency keys, check expiry and record version, and apply their own limits.

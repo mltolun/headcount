@@ -1,5 +1,6 @@
 import { profileOf } from '@shared/agents';
 import type { Agent, Department, GatedAction, Run, SecurityMetadata, Settings } from '@shared/types';
+import { getProviderKey } from './credentials';
 import { PermanentError, errorMessage, parseJson } from './lib';
 import { MAX_PROPOSALS, type ProductContext } from './products';
 import { evaluateGateway, isBlockedDecision, SecurityBlockedError } from './security/gateway';
@@ -269,16 +270,42 @@ async function callWorkersAi(
 
 const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
 
-/** Why the API key may not be sent to this address, or null if it may. */
-export function providerUrlError(env: Env, url: URL): string | null {
+/** Why the saved API key may not be sent to this address, or null if it may. */
+export function providerUrlError(url: URL): string | null {
   if (url.protocol !== 'https:') return 'The provider base URL must use https.';
-  const configured = (env.LLM_ALLOWED_HOSTS ?? '')
-    .split(',')
-    .map((host) => host.trim().toLowerCase())
-    .filter(Boolean);
-  const allowed = configured.length ? configured : [new URL(DEFAULT_BASE_URL).host];
-  if (allowed.includes(url.host)) return null;
-  return `The API key may not be sent to ${url.host}. Add it to the LLM_ALLOWED_HOSTS Worker variable.`;
+  if (url.username || url.password) return 'The provider base URL must not include a username or password.';
+  const host = url.hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.$/, '');
+  if (!host) return 'The provider base URL must include a host.';
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.lan')
+  )
+    return 'The provider base URL must be a public address.';
+  if (
+    host === '0.0.0.0' ||
+    host.startsWith('127.') ||
+    host.startsWith('10.') ||
+    host.startsWith('192.168.') ||
+    host.startsWith('169.254.') ||
+    /^172\.(?:1[6-9]|2\d|3[01])\./.test(host)
+  )
+    return 'The provider base URL must be a public address.';
+  if (
+    host.includes(':') &&
+    (host === '::1' ||
+      host.startsWith('fc') ||
+      host.startsWith('fd') ||
+      host.startsWith('fe80') ||
+      host.startsWith('::ffff:127.'))
+  )
+    return 'The provider base URL must be a public address.';
+  return null;
 }
 
 async function callOpenAiCompatible(
@@ -287,8 +314,8 @@ async function callOpenAiCompatible(
   messages: ChatMessage[],
   maxTokens: number,
 ): Promise<ModelAnswer> {
-  if (!env.LLM_API_KEY)
-    throw new PermanentError('LLM_API_KEY is not set. Add it with `wrangler secret put LLM_API_KEY`.');
+  const apiKey = await getProviderKey(env);
+  if (!apiKey) throw new PermanentError('No API key is saved. Add one in Settings.');
   const base = (settings.base_url || DEFAULT_BASE_URL).replace(/\/+$/, '');
   let url: URL;
   try {
@@ -296,11 +323,11 @@ async function callOpenAiCompatible(
   } catch {
     throw new PermanentError('The provider base URL is not a valid URL.');
   }
-  const refused = providerUrlError(env, url);
+  const refused = providerUrlError(url);
   if (refused) throw new PermanentError(refused);
   const res = await fetch(url.toString(), {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${env.LLM_API_KEY}` },
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({ model: settings.model, messages, max_tokens: maxTokens, temperature: 0.4 }),
     // A redirect could carry the key to a host that is not allowed.
     redirect: 'manual',

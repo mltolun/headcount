@@ -39,9 +39,7 @@ One Worker serves both the API and the static React app. The single Cron Trigger
 | `AI` | Workers AI | Optional | Only used when provider is `workers_ai` |
 | `SETUP_CODE` | Secret | For new installs | One-time code for creating the passcode |
 | `APP_PASSWORD` | Secret | Optional | Fixes the passcode instead |
-| `SESSION_SECRET` | Secret | Yes | HMAC key for session cookies |
-| `LLM_API_KEY` | Secret | Optional | OpenAI-compatible provider |
-| `LLM_ALLOWED_HOSTS` | Variable | Optional | Hosts the provider key may be sent to |
+| `SESSION_SECRET` | Secret | Yes | HMAC key for session cookies, and derives the encryption key for the saved provider API key |
 | `INJECTION_FILTER` | Variable | Optional | Refuse suspected prompt injection instead of flagging it |
 
 Keep `compatibility_flags: ["nodejs_compat"]` (used by the cron library). Observability is enabled in `wrangler.jsonc`; logs appear in the Cloudflare dashboard under Workers → Logs.
@@ -61,9 +59,7 @@ Create `.dev.vars` from `.dev.vars.example` for local development. In production
 | --- | --- | --- | --- | --- |
 | `SETUP_CODE` | Secret | For new installs | — | At least 16 random characters. Allows creating the passcode in the browser while there is none. |
 | `APP_PASSWORD` | Secret | No | — | Sets the passcode here instead of in the browser, and takes priority. At least 12 characters. Changing it signs everyone out. |
-| `SESSION_SECRET` | Secret | **Yes** | — | Random string of at least 32 characters used to HMAC-sign session cookies and passcode hashes. Changing it signs everyone out and a passcode created in the browser stops working (run `npm run passcode:reset`). |
-| `LLM_API_KEY` | Secret | No | — | Bearer key for `openai_compatible` providers. Required before switching to that provider. |
-| `LLM_ALLOWED_HOSTS` | Variable | No | `api.openai.com` | Comma-separated hosts the key may be sent to, such as `openrouter.ai,api.groq.com`. When set, it replaces the default. |
+| `SESSION_SECRET` | Secret | **Yes** | — | Random string of at least 32 characters used to HMAC-sign session cookies and derive the encryption key for the saved provider API key. Changing it signs everyone out, makes a passcode created in the browser stop working (run `npm run passcode:reset`), and requires entering the provider API key again in Settings. |
 | `INJECTION_FILTER` | Variable | No | warn | `block` refuses text that looks like a prompt injection. See [the filter](security-gateway.md#the-injection-filter). |
 
 `wrangler.jsonc` declares `secrets.required: ["SESSION_SECRET"]`, so `wrangler deploy` reminds you if it is missing. Generate a secret with `openssl rand -hex 32`.
@@ -100,7 +96,6 @@ npm run db:migrate:remote
 # 3. Set secrets (each command prompts for the value; nothing is written to disk)
 npx wrangler secret put SETUP_CODE         # 16+ random characters, for creating the passcode
 npx wrangler secret put SESSION_SECRET
-npx wrangler secret put LLM_API_KEY        # optional, for OpenAI-compatible models
 
 # 4. Build and deploy
 npm run deploy
@@ -119,7 +114,7 @@ Then open `<your address>/#setup=<your SETUP_CODE>`, create your passcode, and g
 
 ### The database
 
-`migrations/0001_init.sql` creates everything: the tables, five departments, the agents, and the default settings (`My Company`, simulation, UTC, a budget of 25). Wrangler records which files have run in the `d1_migrations` table and runs each only once.
+`migrations/0001_init.sql` creates everything: the tables, five departments, the agents, and the default settings (`My Company`, simulation, UTC, a budget of 25). Later migrations add the security tables and `provider_credentials`, which holds the encrypted provider API key. Wrangler records which files have run in the `d1_migrations` table and runs each only once.
 
 Changes after 0.2.0 arrive as new numbered files, and `npm run db:migrate:remote` applies them ([rules](../CONTRIBUTING.md#changing-the-schema-or-seed-data)).
 
@@ -315,7 +310,7 @@ Choose the provider in **Settings → Model provider**. The UI and API prevent s
 | --- | --- | --- |
 | `simulation` | None (default) | Deterministic, agent-specific simulators in `src/worker/simulation/`. No network calls and no cost. |
 | `workers_ai` | `ai.binding = "AI"` in `wrangler.jsonc` | `env.AI.run(model, { messages, max_tokens, temperature })`. Use a Workers AI model id such as `@cf/openai/gpt-oss-120b`. |
-| `openai_compatible` | `LLM_API_KEY` secret and an `https://` base URL | `POST <base_url>/chat/completions` with `Authorization: Bearer <LLM_API_KEY>` and `{ model, messages, max_tokens, temperature }`. |
+| `openai_compatible` | An API key entered in Settings and an `https://` base URL | `POST <base_url>/chat/completions` with `Authorization: Bearer <saved key>` and `{ model, messages, max_tokens, temperature }`. |
 
 For live providers the Worker builds a system prompt from the agent's name, job, role, your guidance, and the department's approval policy, includes your company and department notes and recent signals (eight, or a week of them for Weekly review) as context, and asks for strict JSON:
 
@@ -335,7 +330,8 @@ For live providers the Worker builds a system prompt from the agent's name, job,
 - Cost is estimated from returned token usage (or text length) and the prices per million tokens in Settings. Every attempt counts, including failed ones. The defaults match the default model; update them when you change models.
 - Live runs fail with a clear message once this month's spend reaches the budget or the daily limit is used (both in UTC). A budget of 0 blocks live runs. Each run sets aside an estimated cost of 8,000 input and 4,096 output tokens before it starts, so runs that start together cannot pass a limit together.
 - Changing provider, model, base URL, or budget never rewrites past runs. Each run stores the provider and model that produced it.
-- Never put API keys in settings or source code; they live only in Worker secrets.
+- The OpenAI-compatible API key is entered, replaced, or removed in **Settings → Model provider**. It is encrypted at rest with AES-GCM under a key derived from `SESSION_SECRET`, never returned by the API, and only its last four characters are shown. No CLI secret is needed.
+- The key is only sent to the saved `https` base URL. Redirects are not followed, and base URLs cannot embed credentials or point at local or private addresses. Never put API keys in source code or notes.
 
 ## API reference
 
@@ -372,7 +368,7 @@ All `/api/*` routes require a valid `hc_session` cookie, except `/api/health`, `
 | `POST /api/scheduler/tick` | Runs the scheduler now; returns `{ initialized, due, recovered, errors, runIds, skipped?, server_time }` |
 | `GET /api/performance?window=7\|30\|90&days=7\|14\|30` | Totals, per-department metrics + recommendation + trend, company trend |
 | `GET /api/settings` | Settings plus integration meta and month-to-date spend |
-| `PATCH /api/settings` | Subset of `{ org_name, owner_name, provider, model, base_url, timezone, schedule_enabled, monthly_budget_usd, daily_run_limit, price_in_usd, price_out_usd, strict_gates, retention_days, max_amount, company_notes }` |
+| `PATCH /api/settings` | Subset of `{ org_name, owner_name, provider, model, base_url, api_key, clear_api_key, timezone, schedule_enabled, monthly_budget_usd, daily_run_limit, price_in_usd, price_out_usd, strict_gates, retention_days, max_amount, company_notes }` |
 | `POST /api/signals/import` | Body `{ type, items: [{ title, body?, subject?, n? }], mask? }`, up to 100 items; starts no runs. `n` tells identical rows apart |
 | `GET /api/connect` | Setup checklist, connected tools, and the newest signals |
 | `POST /api/sources` | Body `{ name, mask? }`; returns the tool's token once (`201`) |
@@ -414,7 +410,7 @@ To roll back the code, run `npx wrangler rollback`. Migrations are written so th
 
 **Why does my refund say the currency is not known?** Neither the input nor the model named one clearly. Write it in the input, such as `€49` or `49 EUR`.
 
-**Why is my provider refused?** Add its host to `LLM_ALLOWED_HOSTS`.
+**Why is my provider refused?** Check that the base URL uses `https` with a public host and no embedded credentials, and that an API key is saved in Settings.
 
 ## Troubleshooting
 
@@ -432,6 +428,6 @@ To roll back the code, run `npx wrangler rollback`. Migrations are written so th
 | A live run fails with a budget or daily limit message | The limit in Settings was reached | Raise it, or wait for the next day or month (UTC) |
 | A live run says the model was deprecated | The provider retired it | Choose a current model in Settings |
 | Scheduled agents never fire | Schedules are lazily initialized; first tick only sets `next_run_at` | Wait for the next matching minute after the first tick, or check `wrangler tail`; confirm Settings → Scheduled runs is on and the agent is enabled |
-| Saving Settings says to set `LLM_API_KEY` or add the Workers AI binding | Missing secret or binding for the chosen provider | Add it, redeploy if bindings changed, then save again |
-| "The API key may not be sent to …" | The provider host is not allowed | Add it to `LLM_ALLOWED_HOSTS` |
+| Saving Settings says to add an API key or the Workers AI binding | Missing key in Settings or binding for the chosen provider | Enter the key in Settings; add the binding and redeploy if bindings changed |
+| "The provider base URL must use https / be a public address" | The base URL is not allowed | Use an `https://` public provider URL without a username or password |
 | Vitest fails to start with cloudflare pool errors | Stale `dist/client` or missing deps | Run `npm install`, `npm run build`, then `npm test` |

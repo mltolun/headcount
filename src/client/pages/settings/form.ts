@@ -26,13 +26,15 @@ export function useForm<T extends Record<string, unknown>>(saved: T) {
 export function useSave(onSaved: (next: SettingsResponse) => void) {
   const toast = useToast();
   const [saving, setSaving] = useState(false);
-  async function save(changes: Record<string, unknown>, message: string) {
+  async function save(changes: Record<string, unknown>, message: string): Promise<boolean> {
     setSaving(true);
     try {
       onSaved(await patch<SettingsResponse>('/api/settings', changes));
       toast.success(message);
+      return true;
     } catch (err) {
       toast.error(friendlyError(err));
+      return false;
     } finally {
       setSaving(false);
     }

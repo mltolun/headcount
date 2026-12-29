@@ -374,6 +374,8 @@ export interface SettingsResponse {
   settings: Settings;
   meta: {
     api_key_configured: boolean;
+    /** Masked ending of the saved provider key, for example `…abcd`. */
+    api_key_hint: string | null;
     ai_binding: boolean;
     queue_binding: boolean;
     schedule_cron: string;

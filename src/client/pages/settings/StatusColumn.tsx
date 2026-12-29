@@ -76,7 +76,9 @@ export function StatusColumn({
             optional={s.provider !== 'openai_compatible'}
             label="Provider API key"
             detail={
-              meta.api_key_configured ? 'LLM_API_KEY is set' : 'Not set. Only needed for OpenAI-compatible providers'
+              meta.api_key_configured
+                ? `Saved${meta.api_key_hint ? ` (${meta.api_key_hint})` : ''} in Settings`
+                : 'Not set. Only needed for OpenAI-compatible providers'
             }
             icon={<KeyRound size={12} />}
           />

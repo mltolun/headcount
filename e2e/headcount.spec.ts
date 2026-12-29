@@ -119,6 +119,28 @@ test('a request shows its work, can be rejected, and then rated', async ({ page 
   await expect(page.getByText('Rating saved.')).toBeVisible();
 });
 
+test('a provider API key is saved from Settings and never shown again', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/settings');
+  await page.getByRole('radio', { name: /OpenAI-compatible/ }).click();
+  await page.getByLabel('Base URL').fill('https://api.openai.com/v1');
+  await page.getByLabel('API key', { exact: true }).fill('sk-e2e-secret-key-1234');
+  await page.getByRole('button', { name: 'Save provider' }).click();
+  await expect(page.getByText('Saved. New runs use OpenAI-compatible.')).toBeVisible();
+  await expect(page.getByLabel('API key', { exact: true })).toHaveValue('');
+  await expect(page.getByText('A key is saved (…1234)')).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('sk-e2e-secret-key-1234');
+
+  await page.reload();
+  await expect(page.getByText('A key is saved (…1234)')).toBeVisible();
+  await page.getByRole('radio', { name: /Simulation/ }).click();
+  await page.getByRole('button', { name: 'Remove saved key' }).click();
+  await expect(page.getByText('The saved key will be removed when you save.')).toBeVisible();
+  await page.getByRole('button', { name: 'Save provider' }).click();
+  await expect(page.getByText('Saved. Agents now use simulated work.')).toBeVisible();
+  await expect(page.getByText(/A key is saved/)).toHaveCount(0);
+});
+
 test('saving one settings card keeps the edits in the other', async ({ page }) => {
   await signIn(page);
   await page.goto('/settings');

@@ -3,6 +3,7 @@ import { applyD1Migrations, env as testEnv, type D1Migration } from 'cloudflare:
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../src/worker/app';
 import { authConfig, createSessionToken, verifySessionToken } from '../src/worker/auth';
+import { storeProviderKey } from '../src/worker/credentials';
 import { createRun, executeRun } from '../src/worker/engine';
 import { setSetting } from '../src/worker/lib';
 import { SIMULATORS } from '../src/worker/simulation';
@@ -58,6 +59,7 @@ async function refund(input: string, gate: Record<string, unknown>) {
 beforeEach(async () => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   await setSetting(base, 'provider', 'simulation');
+  await base.DB.prepare('DELETE FROM provider_credentials').run();
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -115,35 +117,110 @@ describe('requested amounts', () => {
   });
 });
 
-describe('provider address', () => {
-  const keyed = { ...base, LLM_API_KEY: 'sk-test' };
+describe('provider credentials and address', () => {
+  const apiKey = 'sk-secret-test-key-1234';
 
-  it('refuses to save a host that is not allowed', async () => {
-    const res = await patchSettings({ base_url: 'https://attacker.example/v1' }, keyed);
-    expect(res.status).toBe(400);
-    expect(await res.text()).toContain('LLM_ALLOWED_HOSTS');
-    const listed = { ...keyed, LLM_ALLOWED_HOSTS: 'openrouter.ai, attacker.example' };
-    expect((await patchSettings({ base_url: 'https://attacker.example/v1' }, listed)).status).toBe(200);
+  it('saves the provider key encrypted and never returns it', async () => {
+    const res = await patchSettings({
+      provider: 'openai_compatible',
+      base_url: 'https://api.openai.com/v1',
+      api_key: apiKey,
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      meta: { api_key_configured: boolean; api_key_hint: string | null };
+    };
+    expect(body.meta.api_key_configured).toBe(true);
+    expect(body.meta.api_key_hint).toBe('…1234');
+    expect(JSON.stringify(body)).not.toContain(apiKey);
+
+    const stored = await get<{ api_key_ciphertext: string; api_key_hint: string }>(
+      'SELECT api_key_ciphertext, api_key_hint FROM provider_credentials WHERE id = 1',
+    );
+    expect(stored!.api_key_ciphertext).toMatch(/^v1\./);
+    expect(stored!.api_key_ciphertext).not.toContain(apiKey);
+    expect(stored!.api_key_hint).toBe('…1234');
+
+    const settings = await (await request('/api/settings')).text();
+    expect(settings).not.toContain(apiKey);
+    expect(settings).not.toContain(stored!.api_key_ciphertext);
+    expect(await (await request('/api/settings')).json()).toMatchObject({
+      settings: { provider: 'openai_compatible' },
+      meta: { api_key_configured: true, api_key_hint: '…1234' },
+    });
   });
 
-  it('never sends the key to a stored address that is not allowed, or follows a redirect', async () => {
+  it('refuses to clear the active provider key, but allows clearing after switching away', async () => {
+    expect(
+      (
+        await patchSettings({
+          provider: 'openai_compatible',
+          base_url: 'https://api.openai.com/v1',
+          api_key: apiKey,
+        })
+      ).status,
+    ).toBe(200);
+    expect((await patchSettings({ clear_api_key: true })).status).toBe(400);
+    const switched = await patchSettings({ provider: 'simulation', clear_api_key: true });
+    expect(switched.status).toBe(200);
+    expect(await switched.json()).toMatchObject({ meta: { api_key_configured: false, api_key_hint: null } });
+    expect(await get('SELECT id FROM provider_credentials WHERE id = 1')).toBeNull();
+  });
+
+  it('refuses insecure, credential-bearing, and private provider addresses', async () => {
+    for (const [url, expected] of [
+      ['http://api.openai.com/v1', 'https'],
+      ['https://user:pass@api.openai.com/v1', 'username or password'],
+      ['https://localhost:8443/v1', 'public address'],
+      ['https://127.0.0.1/v1', 'public address'],
+      ['https://192.168.1.10/v1', 'public address'],
+    ]) {
+      const res = await patchSettings({
+        provider: 'openai_compatible',
+        base_url: url,
+        api_key: apiKey,
+      });
+      expect(res.status, url).toBe(400);
+      expect(await res.text(), url).toContain(expected);
+    }
+  });
+
+  it('sends the saved key only to the saved base URL and never follows redirects', async () => {
+    await storeProviderKey(base, apiKey);
+    await setSetting(base, 'provider', 'openai_compatible');
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')
       .mockImplementation(async () => new Response('', { status: 302, headers: { location: 'https://x.example' } }));
-    await setSetting(base, 'provider', 'openai_compatible');
     const run = async () => {
-      const { id } = await createRun(keyed, { agentId: 'content-idea', trigger: 'manual' });
-      await executeRun(keyed, id);
+      const { id } = await createRun(base, { agentId: 'content-idea', trigger: 'manual' });
+      await executeRun(base, id);
       return get('SELECT status, error FROM runs WHERE id = ?', id);
     };
 
-    await setSetting(base, 'base_url', 'https://attacker.example/v1');
-    expect(await run()).toMatchObject({ status: 'failed', error: expect.stringContaining('may not be sent') });
+    await setSetting(base, 'base_url', 'http://insecure.example/v1');
+    expect(await run()).toMatchObject({ status: 'failed', error: expect.stringContaining('https') });
     expect(fetchMock).not.toHaveBeenCalled();
 
     await setSetting(base, 'base_url', 'https://api.openai.com/v1');
     expect(await run()).toMatchObject({ status: 'failed', error: expect.stringContaining('302') });
     expect(fetchMock.mock.calls[0]![1]).toMatchObject({ redirect: 'manual' });
+    expect((fetchMock.mock.calls[0]![1]!.headers as Record<string, string>).authorization).toBe(`Bearer ${apiKey}`);
+    await setSetting(base, 'base_url', '');
+  });
+
+  it('fails clearly instead of calling a provider when the saved key cannot be decrypted', async () => {
+    await storeProviderKey(base, apiKey);
+    await setSetting(base, 'provider', 'openai_compatible');
+    await setSetting(base, 'base_url', 'https://api.openai.com/v1');
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    const changed = { ...base, SESSION_SECRET: 'another-session-secret-0123456789abcdef0123456789abcdef' };
+    const { id } = await createRun(changed, { agentId: 'content-idea', trigger: 'manual' });
+    await executeRun(changed, id);
+    expect(await get('SELECT status, error FROM runs WHERE id = ?', id)).toMatchObject({
+      status: 'failed',
+      error: expect.stringContaining('could not be decrypted'),
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
     await setSetting(base, 'base_url', '');
   });
 });

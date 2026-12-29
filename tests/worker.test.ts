@@ -322,7 +322,7 @@ describe('configuration', () => {
     expect((await call('/api/settings', { method: 'PATCH', body: { org_name: '' } })).status).toBe(400);
     expect((await call('/api/settings', { method: 'PATCH', body: { timezone: 'Mars/Olympus' } })).status).toBe(400);
     expect((await call('/api/settings', { method: 'PATCH', body: { provider: 'magic' } })).status).toBe(400);
-    // No LLM_API_KEY is bound in tests, so switching to a live provider must be refused.
+    // Switching to an OpenAI-compatible provider needs a key saved through Settings first.
     expect(
       (
         await call('/api/settings', {
@@ -331,10 +331,28 @@ describe('configuration', () => {
         })
       ).status,
     ).toBe(400);
+    const savedKey = await call<SettingsResponse>('/api/settings', {
+      method: 'PATCH',
+      body: {
+        provider: 'openai_compatible',
+        base_url: 'https://api.openai.com/v1',
+        api_key: 'sk-ui-test-key-9876',
+      },
+    });
+    expect(savedKey.status).toBe(200);
+    expect(savedKey.data.meta.api_key_configured).toBe(true);
+    expect(savedKey.data.meta.api_key_hint).toBe('…9876');
+    expect(JSON.stringify(savedKey.data)).not.toContain('sk-ui-test-key-9876');
     expect((await call('/api/settings', { method: 'PATCH', body: { monthly_budget_usd: -5 } })).status).toBe(400);
     expect(
       (await call('/api/settings', { method: 'PATCH', body: { base_url: 'http://insecure.example' } })).status,
     ).toBe(400);
+    const cleared = await call<SettingsResponse>('/api/settings', {
+      method: 'PATCH',
+      body: { provider: 'simulation', clear_api_key: true },
+    });
+    expect(cleared.status).toBe(200);
+    expect(cleared.data.meta.api_key_configured).toBe(false);
     await call('/api/settings', { method: 'PATCH', body: { org_name: 'Fieldnote', owner_name: 'Alex' } });
   });
 });

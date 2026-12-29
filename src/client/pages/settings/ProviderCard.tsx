@@ -9,7 +9,7 @@ const PROVIDERS: { id: Provider; title: string; desc: string }[] = [
   {
     id: 'openai_compatible',
     title: 'OpenAI-compatible',
-    desc: 'OpenAI, OpenRouter, Groq, and similar. Needs your API key.',
+    desc: 'OpenAI, OpenRouter, Groq, and similar. Add your API key here.',
   },
 ];
 
@@ -17,6 +17,8 @@ const fromSettings = (s: Settings) => ({
   provider: s.provider,
   model: s.model,
   baseUrl: s.base_url,
+  apiKey: '',
+  clearKey: false,
   budget: String(s.monthly_budget_usd),
   dailyLimit: String(s.daily_run_limit),
   priceIn: String(s.price_in_usd),
@@ -28,36 +30,50 @@ export function ProviderCard({ payload, onSaved }: SettingsCardProps) {
   const s = payload.settings;
   const meta = payload.meta;
   const [form, set] = useForm(fromSettings(s));
-  const { provider, model, baseUrl, budget, dailyLimit, priceIn, priceOut, strictGates } = form;
+  const { provider, model, baseUrl, apiKey, clearKey, budget, dailyLimit, priceIn, priceOut, strictGates } = form;
   const { saving, save: send } = useSave(onSaved);
+  const savedKey = meta.api_key_configured && !clearKey;
+  const keyReady = savedKey || apiKey.trim().length > 0;
   const providerReady =
-    provider === 'simulation' ? true : provider === 'workers_ai' ? meta.ai_binding : meta.api_key_configured;
+    provider === 'simulation' ? true : provider === 'workers_ai' ? meta.ai_binding : keyReady && baseUrl.trim() !== '';
   const dirty =
     provider !== s.provider ||
     model.trim() !== s.model ||
     baseUrl.trim() !== s.base_url ||
+    apiKey.trim() !== '' ||
+    clearKey ||
     numeric(budget) !== s.monthly_budget_usd ||
     numeric(dailyLimit) !== s.daily_run_limit ||
     numeric(priceIn) !== s.price_in_usd ||
     numeric(priceOut) !== s.price_out_usd ||
     strictGates !== s.strict_gates;
 
-  const save = () =>
-    send(
-      {
-        provider,
-        model,
-        base_url: baseUrl,
-        monthly_budget_usd: numeric(budget),
-        daily_run_limit: numeric(dailyLimit),
-        price_in_usd: numeric(priceIn),
-        price_out_usd: numeric(priceOut),
-        strict_gates: strictGates,
-      },
+  const save = async () => {
+    const changes: Record<string, unknown> = {
+      provider,
+      model,
+      base_url: baseUrl,
+      monthly_budget_usd: numeric(budget),
+      daily_run_limit: numeric(dailyLimit),
+      price_in_usd: numeric(priceIn),
+      price_out_usd: numeric(priceOut),
+      strict_gates: strictGates,
+    };
+    if (apiKey.trim()) changes.api_key = apiKey.trim();
+    if (clearKey) changes.clear_api_key = true;
+    const ok = await send(
+      changes,
       provider === 'simulation'
         ? 'Saved. Agents now use simulated work.'
         : `Saved. New runs use ${PROVIDER_LABEL[provider]}.`,
     );
+    if (ok) set({ apiKey: '', clearKey: false });
+  };
+  const canSave =
+    dirty &&
+    !saving &&
+    (provider !== 'openai_compatible' || (keyReady && baseUrl.trim() !== '')) &&
+    (provider !== 'workers_ai' || meta.ai_binding);
 
   return (
     <section className="card setting-card">
@@ -109,13 +125,10 @@ export function ProviderCard({ payload, onSaved }: SettingsCardProps) {
           </span>
         </div>
       )}
-      {provider === 'openai_compatible' && !meta.api_key_configured && (
+      {provider === 'openai_compatible' && !keyReady && (
         <div className="callout error" style={{ marginBottom: 13, display: 'flex', gap: 8 }}>
           <AlertTriangle size={17} style={{ flex: '0 0 17px', marginTop: 2 }} />
-          <span>
-            No <span className="code-chip">LLM_API_KEY</span> secret is set on this Worker. Add it with{' '}
-            <span className="code-chip">npx wrangler secret put LLM_API_KEY</span> before switching, or runs will fail.
-          </span>
+          <span>Enter an API key below before switching to an OpenAI-compatible provider.</span>
         </div>
       )}
 
@@ -228,28 +241,83 @@ export function ProviderCard({ payload, onSaved }: SettingsCardProps) {
       )}
 
       {provider === 'openai_compatible' && (
+        <>
+          <div className="field">
+            <label className="field-label" htmlFor="set-url">
+              Base URL
+            </label>
+            <input
+              id="set-url"
+              className="input mono"
+              value={baseUrl}
+              maxLength={300}
+              onChange={(e) => set({ baseUrl: e.target.value })}
+              placeholder="https://api.openai.com/v1"
+              spellCheck={false}
+            />
+            <span className="field-hint">
+              Starts with https. Headcount adds <span className="code-chip">/chat/completions</span>. Redirects are
+              never followed.
+            </span>
+          </div>
+          <div className="field">
+            <label className="field-label" htmlFor="set-key">
+              API key
+            </label>
+            <input
+              id="set-key"
+              className="input mono"
+              type="password"
+              value={apiKey}
+              maxLength={512}
+              autoComplete="new-password"
+              onChange={(e) => set({ apiKey: e.target.value, clearKey: false })}
+              placeholder={
+                meta.api_key_configured
+                  ? `Saved${meta.api_key_hint ? ` (${meta.api_key_hint})` : ''} — enter a new key to replace it`
+                  : 'Enter your provider API key'
+              }
+              spellCheck={false}
+            />
+            <span className="field-hint">
+              {meta.api_key_configured
+                ? `A key is saved${meta.api_key_hint ? ` (${meta.api_key_hint})` : ''}. It is encrypted at rest and never shown again. Leave this empty to keep it.`
+                : 'Stored encrypted in this workspace and only sent to the base URL above.'}
+            </span>
+          </div>
+        </>
+      )}
+
+      {meta.api_key_configured && (
         <div className="field">
-          <label className="field-label" htmlFor="set-url">
-            Base URL
-          </label>
-          <input
-            id="set-url"
-            className="input mono"
-            value={baseUrl}
-            maxLength={300}
-            onChange={(e) => set({ baseUrl: e.target.value })}
-            placeholder="https://api.openai.com/v1"
-            spellCheck={false}
-          />
-          <span className="field-hint">
-            Starts with https. Headcount adds <span className="code-chip">/chat/completions</span>. Hosts other than
-            api.openai.com must be listed in <span className="code-chip">LLM_ALLOWED_HOSTS</span>.
-          </span>
+          <span className="field-label">Saved API key{meta.api_key_hint ? ` (${meta.api_key_hint})` : ''}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span className="field-hint" style={{ margin: 0 }}>
+              {clearKey
+                ? provider === 'openai_compatible'
+                  ? 'Switch to Simulation or Workers AI to remove the saved key.'
+                  : 'The saved key will be removed when you save.'
+                : 'Encrypted at rest. Only used by OpenAI-compatible providers.'}
+            </span>
+            {clearKey ? (
+              <button type="button" className="btn btn-sm" onClick={() => set({ clearKey: false })}>
+                Keep saved key
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-sm btn-danger"
+                onClick={() => set({ clearKey: true, apiKey: '' })}
+              >
+                Remove saved key
+              </button>
+            )}
+          </div>
         </div>
       )}
 
       <div className="settings-actions">
-        <button type="button" className="btn btn-primary" onClick={save} disabled={!dirty || saving}>
+        <button type="button" className="btn btn-primary" onClick={save} disabled={!canSave}>
           {saving ? <Spinner size={14} /> : <Save size={14} />} Save provider
         </button>
         {dirty ? (

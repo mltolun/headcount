@@ -1321,6 +1321,13 @@
                         "api_key_configured": {
                           "type": "boolean"
                         },
+                        "api_key_hint": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "Masked ending of the saved provider key, for example `…abcd`."
+                        },
                         "ai_binding": {
                           "type": "boolean"
                         },
@@ -1347,6 +1354,7 @@
                       },
                       "required": [
                         "api_key_configured",
+                        "api_key_hint",
                         "ai_binding",
                         "queue_binding",
                         "schedule_cron",
@@ -1574,7 +1582,7 @@
                   "base_url": {
                     "type": "string",
                     "maxLength": 300,
-                    "description": "https only. Allowed hosts default to api.openai.com; if LLM_ALLOWED_HOSTS is set, it lists every allowed host"
+                    "description": "https only, public host, no embedded credentials. Headcount appends /chat/completions."
                   },
                   "timezone": {
                     "type": "string",
@@ -1621,6 +1629,17 @@
                   "company_notes": {
                     "type": "string",
                     "maxLength": 4000
+                  },
+                  "api_key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "writeOnly": true,
+                    "description": "OpenAI-compatible provider API key. Stored encrypted at rest and never returned."
+                  },
+                  "clear_api_key": {
+                    "type": "boolean",
+                    "description": "Remove the saved provider API key. Switch away from openai_compatible in the same request."
                   }
                 }
               }
@@ -4314,6 +4333,13 @@
               "api_key_configured": {
                 "type": "boolean"
               },
+              "api_key_hint": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Masked ending of the saved provider key, for example `…abcd`."
+              },
               "ai_binding": {
                 "type": "boolean"
               },
@@ -4340,6 +4366,7 @@
             },
             "required": [
               "api_key_configured",
+              "api_key_hint",
               "ai_binding",
               "queue_binding",
               "schedule_cron",
