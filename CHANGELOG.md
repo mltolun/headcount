@@ -4,6 +4,12 @@ Notable changes to Headcount. Versions follow [semantic versioning](https://semv
 
 ## Unreleased
 
+- Fixed **Connect retries**: a repeated event now returns its earlier `200` result even after its agent or operation is switched off. Connected-product API calls are rate-limited per tool, `last_used_at` is refreshed at most every five minutes, and product event size is measured in UTF-8 bytes.
+- **Record erasure** now also removes quarantined copies linked to the record. Run the database migrations when upgrading.
+- Product **notification signing secrets** are now encrypted at rest with a key derived from `SESSION_SECRET`; legacy values remain readable until their next manifest update.
+- Collapsed webhook signing and delivery logic into shared primitives: HMAC helpers in `src/shared/signing.ts`, retry state in `delivery.ts`, and one outbound fetch helper for action, notice, and alert webhooks.
+- Corrected the **API and security documentation** for Connect token scope, secret storage, `/api/start`, source event assignment, security routes, and stale version examples. Added a CI test that keeps the configuration route table in sync with the Worker.
+- Added repository/package metadata, `.github/CODEOWNERS`, and a tag-triggered GitHub **release workflow**.
 - Improved the **Connect contract** loop: every accepted product event now ends in a terminal decision, with `failed` or `cancelled` when its run ends before proposing an action; product events can include an `https://` record `url` shown to the owner; results and their links are shown in approvals; and products can register a signed `decision.available` notice while polling remains the source of truth. Added a dependency-free [client helper](examples/connect-client.mjs) and a full [app integration example](docs/connect-app.md). Run the database migrations when upgrading.
 - Added **Add a case** on Connect: configure an event and optional action on a connected tool and assign an agent without a product manifest. Owner-configured events and actions are kept across later manifest updates. Run the database migrations when upgrading.
 - Added **custom agents** created from configuration (`POST /api/agents`, or while adding a case): name, job, role, never, approval mode, recent signals, and guidance. They use the normal queue, gates, budget, ratings, and retention; built-in roles stay fixed. See the [Example event map](docs/example-event-map.md) for a worked example.

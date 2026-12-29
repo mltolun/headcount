@@ -64,7 +64,7 @@ Create `.dev.vars` from `.dev.vars.example` for local development. In production
 | --- | --- | --- | --- | --- |
 | `SETUP_CODE` | Secret | For new installs | — | At least 16 random characters. Allows creating the passcode in the browser while there is none. |
 | `APP_PASSWORD` | Secret | No | — | Sets the passcode here instead of in the browser, and takes priority. At least 12 characters. Changing it signs everyone out. |
-| `SESSION_SECRET` | Secret | **Yes** | — | Random string of at least 32 characters used to HMAC-sign session cookies. Changing it signs everyone out, and a passcode created in the browser stops working: run `npm run passcode:reset`. |
+| `SESSION_SECRET` | Secret | **Yes** | — | Random string of at least 32 characters used to HMAC-sign session cookies and encrypt stored product notice secrets. Changing it signs everyone out, a passcode created in the browser stops working (run `npm run passcode:reset`), and connected products must re-send their manifest to store their notice secret again. |
 | `LLM_API_KEY` | Secret | No | — | Bearer key for `openai_compatible` providers. Required before switching to that provider. |
 | `LLM_ALLOWED_HOSTS` | Variable | No | `api.openai.com` | Comma-separated hosts the key may be sent to, such as `openrouter.ai,api.groq.com`. When set, it replaces the default. |
 | `INJECTION_FILTER` | Variable | No | warn | `block` refuses text that looks like a prompt injection. See [the filter](security-gateway.md#the-injection-filter). |
@@ -120,7 +120,7 @@ Verify:
 
 ```bash
 curl https://<your-worker>.<your-subdomain>.workers.dev/api/health
-# {"ok":true,"db":true,"version":"0.2.0","auth_configured":true,"time":...}
+# {"ok":true,"db":true,"version":"0.3.0","auth_configured":true,"time":...}
 ```
 
 Then open `<your address>/#setup=<your SETUP_CODE>`, create your passcode, and go to **Settings** to rename the workspace, choose a timezone, and (optionally) switch providers.
@@ -238,7 +238,7 @@ Send an `Idempotency-Key` header (up to 200 characters) with the event's own id.
 Authentication options:
 
 1. **Owner session cookie** — what the in-app "Send a signal" dialog uses. Same-origin check applies.
-2. **Tool token** — create one per tool on the **Connect** page, and send `Authorization: Bearer <token>`. Only its SHA-256 hash is stored, and removing the tool ends it at once. The signal's `source` is the tool's name, whatever the request says, and its `Idempotency-Key` values are separate from other tools'. Unless turned off, [personal details are hidden](data-integration.md#hiding-personal-details) and `payload` is not kept. Up to 20 tools.
+2. **Tool token** — create one per tool on the **Connect** page, and send `Authorization: Bearer <token>`. Only its SHA-256 hash is stored, and removing the tool ends it at once. The same token authenticates the `/api/connect/v1/*` contract routes for that tool. The signal's `source` is the tool's name, whatever the request says, and its `Idempotency-Key` values are separate from other tools'. Unless turned off, [personal details are hidden](data-integration.md#hiding-personal-details) and `payload` is not kept. Up to 20 tools.
 3. **Shared secret** — set the optional `SIGNALS_TOKEN` Worker secret, at least 32 characters, and send `Authorization: Bearer <SIGNALS_TOKEN>`. Only `POST /api/signals` accepts this token; it is compared in constant time, and a wrong or missing token falls through to normal session auth (`401`). A token shorter than 32 characters is refused with `503`.
 
 To add many rows without starting agents, use [**Connect → Import a CSV file**](data-integration.md#importing-a-file). It does not count toward the limit below.
@@ -437,7 +437,7 @@ For live providers the Worker builds a system prompt from the agent's name, job,
 
 ## API reference
 
-All `/api/*` routes except `/api/health`, `/api/auth/*`, and token-authenticated `POST /api/signals` require a valid `hc_session` cookie. On these routes, state-changing cookie requests with a mismatched `Origin` header are rejected with `403`. Errors are JSON `{ "error": "message", "code"?: "…" }` with an appropriate status (`400`, `401`, `403`, `404`, `409`, `413`, `429`, `503`). The full description, with all fields and limits, is in [openapi.json](openapi.json).
+All `/api/*` routes require a valid `hc_session` cookie, except `/api/health`, `/api/auth/*`, token-authenticated `POST /api/signals`, and the `/api/connect/v1/*` contract routes, which use a product token from **Connect**. On cookie routes, state-changing requests with a mismatched `Origin` header are rejected with `403`. Connected-product calls are limited to 120 requests per minute per tool (`429` with `Retry-After` beyond that). Errors are JSON `{ "error": "message", "code"?: "…" }` with an appropriate status (`400`, `401`, `403`, `404`, `409`, `413`, `429`, `503`); security refusals add classification details for the signed-in owner. The full description, with all fields and limits, is in [openapi.json](openapi.json).
 
 | Method & path | Purpose |
 | --- | --- |
@@ -464,9 +464,9 @@ All `/api/*` routes except `/api/health`, `/api/auth/*`, and token-authenticated
 | `POST /api/approvals/:id/redeliver` | Retries a failed action webhook delivery |
 | `DELETE /api/demo` | Removes the demo data and keeps your own work |
 | `PATCH /api/sources/{id}/operations/{name}` | Body `{ enabled }`; switches a product's operation |
-| `PATCH /api/sources/{id}/events/{type}` | Body `{ agent_id }`; chooses the agent for a product's event |
+| `DELETE /api/sources/:id/events/:type/agents/:agent` | Removes an agent from a product's event |
 | `/api/connect/v1/…` | The [connect contract](connect-contract.md), with a product's token |
-| `POST /api/start` | Body `{ org_name, owner_name, timezone, departments }`; removes the demo data and simulated work, and pauses other departments |
+| `POST /api/start` | Body `{ org_name, owner_name, timezone }`; removes demo/simulated work and returns agents to the catalogue switched off |
 | `GET /api/schedule` | Schedules, event rules, upcoming runs, server time |
 | `POST /api/scheduler/tick` | Runs the scheduler now; returns `{ initialized, due, recovered, errors, runIds, skipped?, server_time }` |
 | `GET /api/performance?window=7\|30\|90&days=7\|14\|30` | Totals, per-department metrics + recommendation + trend, company trend |
@@ -480,6 +480,9 @@ All `/api/*` routes except `/api/health`, `/api/auth/*`, and token-authenticated
 | `DELETE /api/sources/:id` | Removes a tool and its token |
 | `GET /api/export/runs.csv?window=` | CSV of runs (optional window in days, up to 5,000 rows) |
 | `GET /api/export/evaluations.csv` | CSV of evaluations (up to 5,000 rows) |
+| `GET /api/security/events` | Paginated security audit events (hashes and metadata, not content) |
+| `GET /api/security/quarantine` | Paginated held content, already redacted |
+| `POST /api/security/quarantine/:id/review` | Body `{ decision: approve\|discard }`; records a review decision, and discard erases the copy |
 
 ## Operations
 

@@ -1,10 +1,10 @@
 import { setSetting } from './lib';
+import { postWebhook } from './webhook';
 import type { Env } from './types';
 
 const SENT_UNTIL = 'alerts_sent_until';
 /** Leave time for writes that are still landing, so none is skipped. */
 const SETTLE_MS = 5_000;
-const TIMEOUT_MS = 10_000;
 
 export function alertsConfigured(env: Env): boolean {
   return Boolean(env.ALERT_WEBHOOK_URL?.startsWith('https://'));
@@ -45,13 +45,8 @@ export async function sendAlerts(env: Env, now: Date): Promise<void> {
   ].join(', ')}.`;
 
   const url = new URL(env.ALERT_WEBHOOK_URL!);
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(/(^|\.)discord(app)?\.com$/.test(url.hostname) ? { content: text } : { text }),
-    redirect: 'manual',
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  const body = JSON.stringify(/(^|\.)discord(app)?\.com$/.test(url.hostname) ? { content: text } : { text });
+  const res = await postWebhook(url.toString(), body);
   if (!res.ok) throw new Error(`The alert webhook returned ${res.status}.`);
   await setSetting(env, SENT_UNTIL, until);
 }

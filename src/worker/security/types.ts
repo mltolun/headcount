@@ -41,6 +41,8 @@ export interface GatewayInput {
   trust?: 'untrusted' | 'trusted';
   /** Where the decision is being made. */
   stage?: 'ingest' | 'config' | 'prompt' | 'output';
+  /** A connected product record this content belongs to, so erasing the record can erase its quarantine copy. */
+  ref?: { sourceId: string; record: string };
 }
 
 export interface Inspection {

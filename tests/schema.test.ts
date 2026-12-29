@@ -1,7 +1,7 @@
 /// <reference types="@cloudflare/vitest-plugin/types" />
 import { env as testEnv } from 'cloudflare:test';
 import { Validator, type Schema } from '@cfworker/json-schema';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import openapi from '../docs/openapi.json';
 import { app } from '../src/worker/app';
 import { createSessionToken } from '../src/worker/auth';
@@ -68,10 +68,15 @@ it('answers every JSON endpoint as described', async () => {
   const waiting = await call('POST /api/agents/{id}/run', 'content-idea', {}, '', queued);
   await call('POST /api/runs/{id}/cancel', waiting.run.id);
 
-  // A delivery that failed, so that there is one to retry.
-  const hooked: Env = { ...env, ACTION_WEBHOOK_URL: 'https://hooks.invalid/a', ACTION_WEBHOOK_SECRET: 's' };
-  await env.DB.prepare("UPDATE approvals SET delivery_status = 'failed' WHERE id = ?").bind(approval.id).run();
-  await call('POST /api/approvals/{id}/redeliver', approval.id, undefined, '', hooked);
+  // A delivery that failed, so that there is one to retry. Mock fetch so the suite never touches DNS or the network.
+  const hooked: Env = { ...env, ACTION_WEBHOOK_URL: 'https://hooks.example/a', ACTION_WEBHOOK_SECRET: 's' };
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
+  try {
+    await env.DB.prepare("UPDATE approvals SET delivery_status = 'failed' WHERE id = ?").bind(approval.id).run();
+    await call('POST /api/approvals/{id}/redeliver', approval.id, undefined, '', hooked);
+  } finally {
+    fetchMock.mockRestore();
+  }
 
   await call('POST /api/signals', '', { type: 'lead.added', title: 'A lead' });
   await call('POST /api/signals/import', '', { type: 'lead.added', items: [{ title: 'Imported' }] });

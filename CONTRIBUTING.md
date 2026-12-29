@@ -116,7 +116,7 @@ Write the role for any company. What only fits one belongs in the owner's guidan
 ## Adding a way to bring in data
 
 1. **Inward only.** Send data to `POST /api/signals` with the tool's own token. Do not store another service's password in Headcount.
-2. **Check the sender.** A relay must verify the source's signature and forward nothing it did not verify. Where the source signs a timestamp, refuse old requests. The generic sample has none to check, so it relies on the event id to ignore repeats.
+2. **Check the sender.** A relay must verify the source's signature and forward nothing it did not verify. Use the shared Web Crypto helpers in `src/shared/signing.ts`; where the source signs a timestamp, refuse old requests. The generic sample has none to check, so it relies on the event id to ignore repeats.
 3. **Send less.** Forward only the fields the job needs, and use `mask` from `src/shared/mask.ts`. Add a test for each new pattern, including what it must keep.
 4. **Make repeats harmless.** Send the event's own ID as `Idempotency-Key`.
 5. **Mind what agents can see.** Changing what a live run reads (`reads` in `src/shared/agents.ts`, or `src/worker/llm.ts`) changes what can leak into a message. Explain it in the pull request.
@@ -133,10 +133,10 @@ Write the role for any company. What only fits one belongs in the owner's guidan
 
 ## Releasing
 
-1. Update the version in `package.json`, `package-lock.json`, `src/shared/catalog.ts`, and `docs/openapi.json`. A test checks that they match.
+1. Update the version in `package.json`, `package-lock.json`, `sdk/headcount-connect/package.json`, `src/shared/catalog.ts`, and `docs/openapi.json`. Tests check that they match.
 2. Date the version in `CHANGELOG.md`, and say so if a migration must run before deploying.
 3. Merge to `main` with CI passing, then tag it: `git tag vX.Y.Z && git push --tags`.
-4. Create a GitHub release from the tag with the changelog entry.
+4. The tag triggers `.github/workflows/release.yml`, which verifies the version and checks, then publishes the GitHub release. Publishing the Connect SDK to npm is still manual and not done by this workflow.
 
 ## Good first contributions
 

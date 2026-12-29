@@ -271,7 +271,7 @@ describe('nothing reaches the model uninspected', () => {
         .map(([path]) => path.replace('../src/worker/', ''))
         .sort();
     expect(using(/AI[.?!]*\.run\(|chat\/completions|LLM_API_KEY\}/)).toEqual(['llm.ts']);
-    expect(using(/\bfetch\(url|\bfetch\(env\./)).toEqual(['alerts.ts', 'delivery.ts', 'llm.ts']);
+    expect(using(/\bfetch\(url|\bfetch\(env\./)).toEqual(['llm.ts', 'webhook.ts']);
     expect(sources['../src/worker/llm.ts']).not.toMatch(/export (async )?function (callWorkersAi|callOpenAi|build)/);
   });
 

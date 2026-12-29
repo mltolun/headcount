@@ -1,17 +1,16 @@
 // A sample receiver for Headcount's action webhook. It verifies and logs; put your own action where marked.
 // Run: ACTION_WEBHOOK_SECRET=... node examples/webhook-receiver.mjs
-import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
+import { verifyHmac } from '../src/shared/signing.ts';
 
 const MAX_AGE_SECONDS = 300;
 const MAX_REFUND_CENTS = 10_000;
 
-export function verify(secret, header, body, now = Date.now() / 1000) {
+export async function verify(secret, header, body, now = Date.now() / 1000) {
   const match = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(header ?? '');
   if (!match || Math.abs(now - Number(match[1])) > MAX_AGE_SECONDS) return false;
-  const expected = createHmac('sha256', secret).update(`${match[1]}.${body}`).digest();
-  return timingSafeEqual(expected, Buffer.from(match[2], 'hex'));
+  return verifyHmac(secret, `${match[1]}.${body}`, match[2], 'hex');
 }
 
 /** What to do with a verified action: 'automatic' only for a typed request within your own limits. */
@@ -42,7 +41,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       body += chunk;
       if (body.length > 1_000_000) return res.writeHead(413).end();
     }
-    if (req.method !== 'POST' || !verify(secret, req.headers['x-headcount-signature'], body))
+    if (req.method !== 'POST' || !(await verify(secret, req.headers['x-headcount-signature'], body)))
       return res.writeHead(401).end();
     const fresh = accept(body);
     if (fresh) {

@@ -21,5 +21,5 @@ Follow [Releasing](../CONTRIBUTING.md#releasing).
 
 ## Still to do
 
-- [ ] Put a private contact on the maintainer profile, for [conduct reports](../CODE_OF_CONDUCT.md). This is set on GitHub, not in the code.
+- [ ] Publish a dedicated private conduct email or form, if the project needs one beyond the GitHub contact in [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md).
 

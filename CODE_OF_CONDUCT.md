@@ -4,4 +4,4 @@ Be kind, be patient, and assume good intent. Criticize ideas and code, not peopl
 
 Harassment, insults, discrimination, sexual attention, and publishing someone's private information are not accepted in issues, pull requests, or any other project space.
 
-Report a problem privately to the maintainer listed on the repository profile. Reports are kept confidential. The maintainer may edit or remove content, and may warn or ban people who break these rules.
+Report a problem directly to the maintainer, [@mltolun](https://github.com/mltolun), on GitHub. Ask for a private channel before sharing sensitive details; reports are kept confidential. The maintainer may edit or remove content, and may warn or ban people who break these rules.

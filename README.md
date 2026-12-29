@@ -4,7 +4,7 @@ Run a small company with AI agents, and approve anything risky yourself.
 
 Headcount has seven ready-made agents in five departments, and you add the ones you need. They draft support replies, posts, sales emails, research, and invoices. Before any refund, post, offer, or payment, they stop and ask you. You rate their work, and the ratings help you decide how closely to check each department.
 
-It runs in your own Cloudflare account. You can try it on your computer first, with example work and no accounts or API keys.
+It is a self-hosted, single-owner open-source alpha, not a multi-tenant SaaS. It runs in your own Cloudflare account. You can try it on your computer first, with example work and no accounts or API keys.
 
 ![The dashboard, with four requests waiting for approval](docs/screenshots/dashboard.jpg)
 

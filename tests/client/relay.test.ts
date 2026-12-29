@@ -3,13 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { toSignal, verify } from '../../examples/signal-relay.mjs';
 
 describe('sample signal relay', () => {
-  it('accepts only a correctly signed body', () => {
+  it('accepts only a correctly signed body', async () => {
     const body = Buffer.from('{"id":1}');
     const signature = createHmac('sha256', 's').update(body).digest('hex');
-    expect(verify('s', signature, body)).toBe(true);
-    expect(verify('other', signature, body)).toBe(false);
-    expect(verify('s', signature, Buffer.from('{"id":2}'))).toBe(false);
-    expect(verify('s', undefined, body)).toBe(false);
+    expect(await verify('s', signature, body)).toBe(true);
+    expect(await verify('other', signature, body)).toBe(false);
+    expect(await verify('s', signature, Buffer.from('{"id":2}'))).toBe(false);
+    expect(await verify('s', undefined, body)).toBe(false);
   });
 
   it('forwards a first name and masks addresses and numbers', () => {

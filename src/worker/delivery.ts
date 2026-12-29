@@ -1,24 +1,20 @@
+import { signHmac } from '@shared/signing';
 import { safeError } from './lib';
 import type { Artifact, GatedAction } from '@shared/types';
 import { audit, errorMessage, nowIso, parseJson } from './lib';
-import { hmacSha256 } from './hmac';
+import { decryptSecret } from './secret-box';
 import { getApprovalDetail } from './repo';
+import { postWebhook } from './webhook';
 import type { Env } from './types';
 
 export const MAX_DELIVERY_ATTEMPTS = 8;
-const TIMEOUT_MS = 10_000;
 
 /** Both secrets are required: an unsigned action request could not be verified by its receiver. */
 export function deliveryConfigured(env: Env): boolean {
   return Boolean(env.ACTION_WEBHOOK_URL?.startsWith('https://') && env.ACTION_WEBHOOK_SECRET);
 }
 
-async function sign(secret: string, message: string): Promise<string> {
-  const bytes = await hmacSha256(secret, message);
-  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-async function send(env: Env, approvalId: string): Promise<void> {
+async function sendAction(env: Env, approvalId: string): Promise<void> {
   const row = await getApprovalDetail(env, approvalId);
   if (!row) throw new Error('The approval no longer exists.');
   const { results: artifacts } = await env.DB.prepare(
@@ -51,57 +47,104 @@ async function send(env: Env, approvalId: string): Promise<void> {
     },
   });
   const timestamp = Math.floor(Date.now() / 1000);
-  const res = await fetch(env.ACTION_WEBHOOK_URL!, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'idempotency-key': row.id,
-      'x-headcount-signature': `t=${timestamp},v1=${await sign(env.ACTION_WEBHOOK_SECRET!, `${timestamp}.${body}`)}`,
-    },
-    body,
-    // Never forward an approved action to an address the owner did not configure.
-    redirect: 'manual',
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+  const res = await postWebhook(env.ACTION_WEBHOOK_URL!, body, {
+    'idempotency-key': row.id,
+    'x-headcount-signature': `t=${timestamp},v1=${await signHmac(env.ACTION_WEBHOOK_SECRET!, `${timestamp}.${body}`, 'hex')}`,
   });
   if (!res.ok) throw new Error(`The action webhook returned ${res.status}.`);
 }
 
+type DeliveryStatusColumn = 'delivery_status' | 'product_notify_status';
+type DeliveryAttemptsColumn = 'delivery_attempts' | 'product_notify_attempts';
+type DeliveryNextColumn = 'delivery_next_at' | 'product_notify_next_at';
+type DeliveryErrorColumn = 'delivery_error' | 'product_notify_error';
+
+interface DeliverySpec {
+  label: string;
+  statusColumn: DeliveryStatusColumn;
+  attemptsColumn: DeliveryAttemptsColumn;
+  nextColumn: DeliveryNextColumn;
+  errorColumn: DeliveryErrorColumn;
+  extraWhere: string;
+  send: (env: Env, approvalId: string) => Promise<void>;
+  deliveredAction: string;
+  deliveredDetail: string;
+  failedAction: string;
+}
+
+const ACTION_DELIVERY: DeliverySpec = {
+  label: 'action delivery',
+  statusColumn: 'delivery_status',
+  attemptsColumn: 'delivery_attempts',
+  nextColumn: 'delivery_next_at',
+  errorColumn: 'delivery_error',
+  extraWhere: "AND status = 'approved'",
+  send: sendAction,
+  deliveredAction: 'action.delivered',
+  deliveredDetail: 'Sent to the action webhook',
+  failedAction: 'action.failed',
+};
+
+const NOTICE_DELIVERY: DeliverySpec = {
+  label: 'product notice',
+  statusColumn: 'product_notify_status',
+  attemptsColumn: 'product_notify_attempts',
+  nextColumn: 'product_notify_next_at',
+  errorColumn: 'product_notify_error',
+  extraWhere: '',
+  send: sendProductNotice,
+  deliveredAction: 'decision.notice.delivered',
+  deliveredDetail: 'Sent a decision notice',
+  failedAction: 'decision.notice.failed',
+};
+
 /** Try one delivery. The claim moves the next attempt forward first, so overlapping callers cannot send twice. */
-export async function deliverAction(env: Env, approvalId: string, now = Date.now()): Promise<void> {
-  if (!deliveryConfigured(env)) return;
+async function deliverOnce(env: Env, spec: DeliverySpec, approvalId: string, now = Date.now()): Promise<void> {
   const claim = await env.DB.prepare(
-    `UPDATE approvals SET delivery_attempts = delivery_attempts + 1,
-       delivery_next_at = strftime('%Y-%m-%dT%H:%M:%fZ', ?1, '+' || (1 << delivery_attempts) || ' minutes')
-     WHERE id = ?2 AND status = 'approved' AND delivery_status = 'pending' AND delivery_next_at <= ?1
-     RETURNING delivery_attempts AS attempts`,
+    `UPDATE approvals SET ${spec.attemptsColumn} = ${spec.attemptsColumn} + 1,
+       ${spec.nextColumn} = strftime('%Y-%m-%dT%H:%M:%fZ', ?1, '+' || (1 << ${spec.attemptsColumn}) || ' minutes')
+     WHERE id = ?2 AND ${spec.statusColumn} = 'pending' ${spec.extraWhere} AND ${spec.nextColumn} <= ?1
+     RETURNING ${spec.attemptsColumn} AS attempts`,
   )
     .bind(new Date(now).toISOString(), approvalId)
     .first<{ attempts: number }>();
   if (!claim) return;
   try {
-    await send(env, approvalId);
-    await env.DB.prepare("UPDATE approvals SET delivery_status = 'delivered', delivery_error = NULL WHERE id = ?")
+    await spec.send(env, approvalId);
+    await env.DB.prepare(
+      `UPDATE approvals SET ${spec.statusColumn} = 'delivered', ${spec.errorColumn} = NULL WHERE id = ?`,
+    )
       .bind(approvalId)
       .run();
-    await audit(env, 'system', 'action.delivered', 'approval', approvalId, 'Sent to the action webhook');
+    await audit(env, 'system', spec.deliveredAction, 'approval', approvalId, spec.deliveredDetail);
   } catch (err) {
     const failed = claim.attempts >= MAX_DELIVERY_ATTEMPTS;
-    console.error('action delivery failed', approvalId, `attempt ${claim.attempts}`, safeError(err));
-    await env.DB.prepare('UPDATE approvals SET delivery_status = ?, delivery_error = ? WHERE id = ?')
+    console.error(`${spec.label} failed`, approvalId, `attempt ${claim.attempts}`, safeError(err));
+    await env.DB.prepare(`UPDATE approvals SET ${spec.statusColumn} = ?, ${spec.errorColumn} = ? WHERE id = ?`)
       .bind(failed ? 'failed' : 'pending', errorMessage(err).slice(0, 300), approvalId)
       .run();
-    if (failed) await audit(env, 'system', 'action.failed', 'approval', approvalId, errorMessage(err).slice(0, 300));
+    if (failed) await audit(env, 'system', spec.failedAction, 'approval', approvalId, errorMessage(err).slice(0, 300));
   }
+}
+
+async function deliverDue(env: Env, spec: DeliverySpec, now: Date): Promise<void> {
+  const { results } = await env.DB.prepare(
+    `SELECT id FROM approvals WHERE ${spec.statusColumn} = 'pending' AND ${spec.nextColumn} <= ?
+     ORDER BY ${spec.nextColumn} LIMIT 20`,
+  )
+    .bind(now.toISOString())
+    .all<{ id: string }>();
+  await Promise.all(results.map(({ id }) => deliverOnce(env, spec, id, now.getTime())));
+}
+
+export async function deliverAction(env: Env, approvalId: string, now = Date.now()): Promise<void> {
+  if (!deliveryConfigured(env)) return;
+  await deliverOnce(env, ACTION_DELIVERY, approvalId, now);
 }
 
 export async function deliverDueActions(env: Env, now: Date): Promise<void> {
   if (!deliveryConfigured(env)) return;
-  const { results } = await env.DB.prepare(
-    "SELECT id FROM approvals WHERE delivery_status = 'pending' AND delivery_next_at <= ? ORDER BY delivery_next_at LIMIT 20",
-  )
-    .bind(now.toISOString())
-    .all<{ id: string }>();
-  await Promise.all(results.map(({ id }) => deliverAction(env, id, now.getTime())));
+  await deliverDue(env, ACTION_DELIVERY, now);
 }
 
 /** Give a delivery that ran out of attempts a fresh start. */
@@ -126,24 +169,18 @@ async function sendProductNotice(env: Env, approvalId: string): Promise<void> {
     .bind(approvalId)
     .first<{ id: string; decided_at: string; notify_url: string; notify_secret: string }>();
   if (!row) throw new Error('The product no longer has a notice endpoint.');
+  const secret = await decryptSecret(env, row.notify_secret);
   const body = JSON.stringify({
     event: 'decision.available',
     approval_id: row.id,
     decided_at: row.decided_at,
   });
   const timestamp = String(Math.floor(Date.now() / 1000));
-  const signature = await hmacSha256(row.notify_secret, `${row.id}.${timestamp}.${body}`);
-  const res = await fetch(row.notify_url, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'webhook-id': row.id,
-      'webhook-timestamp': timestamp,
-      'webhook-signature': `v1,${btoa(String.fromCharCode(...signature))}`,
-    },
-    body,
-    redirect: 'manual',
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+  const signature = await signHmac(secret, `${row.id}.${timestamp}.${body}`, 'base64');
+  const res = await postWebhook(row.notify_url, body, {
+    'webhook-id': row.id,
+    'webhook-timestamp': timestamp,
+    'webhook-signature': `v1,${signature}`,
   });
   if (!res.ok) throw new Error(`The decision notice endpoint returned ${res.status}.`);
 }
@@ -153,40 +190,9 @@ async function sendProductNotice(env: Env, approvalId: string): Promise<void> {
  * missed notice never loses a decision and a duplicate notice only asks it to poll again.
  */
 export async function deliverProductNotice(env: Env, approvalId: string, now = Date.now()): Promise<void> {
-  const claim = await env.DB.prepare(
-    `UPDATE approvals SET product_notify_attempts = product_notify_attempts + 1,
-       product_notify_next_at = strftime('%Y-%m-%dT%H:%M:%fZ', ?1, '+' || (1 << product_notify_attempts) || ' minutes')
-     WHERE id = ?2 AND product_notify_status = 'pending' AND product_notify_next_at <= ?1
-     RETURNING product_notify_attempts AS attempts`,
-  )
-    .bind(new Date(now).toISOString(), approvalId)
-    .first<{ attempts: number }>();
-  if (!claim) return;
-  try {
-    await sendProductNotice(env, approvalId);
-    await env.DB.prepare(
-      "UPDATE approvals SET product_notify_status = 'delivered', product_notify_error = NULL WHERE id = ?",
-    )
-      .bind(approvalId)
-      .run();
-    await audit(env, 'system', 'decision.notice.delivered', 'approval', approvalId, 'Sent a decision notice');
-  } catch (err) {
-    const failed = claim.attempts >= MAX_DELIVERY_ATTEMPTS;
-    console.error('product notice failed', approvalId, `attempt ${claim.attempts}`, safeError(err));
-    await env.DB.prepare('UPDATE approvals SET product_notify_status = ?, product_notify_error = ? WHERE id = ?')
-      .bind(failed ? 'failed' : 'pending', errorMessage(err).slice(0, 300), approvalId)
-      .run();
-    if (failed)
-      await audit(env, 'system', 'decision.notice.failed', 'approval', approvalId, errorMessage(err).slice(0, 300));
-  }
+  await deliverOnce(env, NOTICE_DELIVERY, approvalId, now);
 }
 
 export async function deliverDueProductNotices(env: Env, now = new Date()): Promise<void> {
-  const { results } = await env.DB.prepare(
-    `SELECT id FROM approvals WHERE product_notify_status = 'pending' AND product_notify_next_at <= ?
-     ORDER BY product_notify_next_at LIMIT 20`,
-  )
-    .bind(now.toISOString())
-    .all<{ id: string }>();
-  await Promise.all(results.map(({ id }) => deliverProductNotice(env, id, now.getTime())));
+  await deliverDue(env, NOTICE_DELIVERY, now);
 }

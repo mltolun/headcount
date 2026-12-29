@@ -2,6 +2,7 @@
 // subject and description of new tickets, hides contact and payment details, and forwards them.
 // Setup: docs/connect-zendesk.md
 import { mask } from '../../src/shared/mask.ts';
+import { verifyHmac } from '../../src/shared/signing.ts';
 
 const MAX_AGE_MS = 15 * 60 * 1000;
 const MAX_BYTES = 1_000_000;
@@ -9,17 +10,7 @@ const MAX_BYTES = 1_000_000;
 /** Zendesk sends base64(HMAC-SHA-256(timestamp + body)) with the webhook's signing secret. */
 export async function verify(secret, signature, timestamp, body, now = Date.now()) {
   if (!signature || !timestamp || !(Math.abs(now - Date.parse(timestamp)) <= MAX_AGE_MS)) return false;
-  const encoder = new TextEncoder();
-  const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [
-    'verify',
-  ]);
-  let bytes;
-  try {
-    bytes = Uint8Array.from(atob(signature), (c) => c.charCodeAt(0));
-  } catch {
-    return false;
-  }
-  return crypto.subtle.verify('HMAC', key, bytes, encoder.encode(timestamp + body));
+  return verifyHmac(secret, timestamp + body, signature, 'base64');
 }
 
 /** The signal for a new public ticket, or null for any other event. */

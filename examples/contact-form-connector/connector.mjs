@@ -1,5 +1,7 @@
 // The scoped contact-form connector. It accepts a signed contact-form submission, keeps only the fields
 // Headcount needs, and forwards a CloudEvent. It never reads or accepts a customer database credential.
+import { signHmac, verifyHmac } from '../../src/shared/signing.ts';
+
 export const CONTACT_EVENT_TYPE = 'org.example.contact.received';
 export const CONTACT_SOURCE = 'urn:product:contact-form';
 export const CONTACT_SUBJECT_TYPE = 'contact_message';
@@ -134,28 +136,10 @@ export function toContactEvent(input, { source = CONTACT_SOURCE, type = CONTACT_
   return event;
 }
 
-function toHex(buffer) {
-  return [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-async function hmacHex(secret, message) {
-  const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [
-    'sign',
-  ]);
-  return toHex(await crypto.subtle.sign('HMAC', key, encoder.encode(message)));
-}
-
-function sameText(a, b) {
-  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
 /** Sign `${timestamp}.${body}` for the connector's inbound form webhook or its reply webhook. */
 export async function signContactPayload(secret, body, timestamp = Math.floor(Date.now() / 1000)) {
   const ts = String(timestamp);
-  return { timestamp: ts, signature: 'sha256=' + (await hmacHex(secret, ts + '.' + body)) };
+  return { timestamp: ts, signature: 'sha256=' + (await signHmac(secret, ts + '.' + body, 'hex')) };
 }
 
 /** Check a webhook request signed with signContactPayload. Rejects requests older than five minutes by default. */
@@ -167,8 +151,7 @@ export async function verifyContactSignature(
   const ts = Number(timestamp);
   if (!Number.isFinite(ts) || Math.abs(now - ts * 1000) > toleranceMs) return false;
   if (!/^sha256=[0-9a-f]{64}$/.test(String(signature ?? ''))) return false;
-  const expected = 'sha256=' + (await hmacHex(secret, timestamp + '.' + body));
-  return sameText(expected, signature);
+  return verifyHmac(secret, timestamp + '.' + body, String(signature).slice('sha256='.length), 'hex');
 }
 
 /**
@@ -216,7 +199,7 @@ export function createReplyHandler({
 
     const body = JSON.stringify({ operation_id: operation.id, subject: decision.subject, version, text: params.text });
     const timestamp = String(Math.floor(now() / 1000));
-    const signature = 'sha256=' + (await hmacHex(secret, timestamp + '.' + body));
+    const signature = 'sha256=' + (await signHmac(secret, timestamp + '.' + body, 'hex'));
     let response;
     try {
       response = await fetchImpl(url, {

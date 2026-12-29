@@ -3,6 +3,16 @@
   "version": "0.3.0",
   "description": "Dependency-free client for the Headcount Connect contract.",
   "license": "MIT",
+  "author": "Headcount contributors",
+  "homepage": "https://github.com/mltolun/headcount#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mltolun/headcount.git",
+    "directory": "sdk/headcount-connect"
+  },
+  "bugs": {
+    "url": "https://github.com/mltolun/headcount/issues"
+  },
   "type": "module",
   "main": "./index.mjs",
   "types": "./index.d.ts",

@@ -1,7 +1,8 @@
 import { createMiddleware } from 'hono/factory';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
-import { hmacSha256 } from './hmac';
+import { hmacSha256 } from '@shared/signing';
 import { sha256 } from './lib';
+import { takeRateLimit } from './rate-limit';
 import type { AppEnv, Env } from './types';
 
 const SESSION_COOKIE = 'hc_session';
@@ -167,6 +168,9 @@ export async function clearLoginAttempts(env: Env, ip: string): Promise<void> {
 }
 
 const SOURCE_TOKEN_PREFIX = 'hcs_';
+const PRODUCT_REQUESTS_PER_MINUTE = 120;
+const PRODUCT_RATE_WINDOW_MS = 60_000;
+const LAST_USED_THROTTLE_MS = 5 * 60 * 1000;
 
 /** The token is shown once. It is random enough that an unkeyed hash cannot be guessed back. */
 export async function newSourceToken(): Promise<{ token: string; hash: string }> {
@@ -175,12 +179,19 @@ export async function newSourceToken(): Promise<{ token: string; hash: string }>
 }
 
 async function findSource(env: Env, token: string): Promise<{ id: string; name: string; mask: boolean } | null> {
-  const row = await env.DB.prepare(
-    'UPDATE signal_sources SET last_used_at = ? WHERE token_hash = ? RETURNING id, name, mask',
-  )
-    .bind(new Date().toISOString(), await sha256(token))
-    .first<{ id: string; name: string; mask: number }>();
-  return row ? { ...row, mask: row.mask === 1 } : null;
+  const hash = await sha256(token);
+  const row = await env.DB.prepare('SELECT id, name, mask, last_used_at FROM signal_sources WHERE token_hash = ?')
+    .bind(hash)
+    .first<{ id: string; name: string; mask: number; last_used_at: string | null }>();
+  if (!row) return null;
+  const now = Date.now();
+  const lastUsed = row.last_used_at ? Date.parse(row.last_used_at) : 0;
+  if (!Number.isFinite(lastUsed) || now - lastUsed >= LAST_USED_THROTTLE_MS) {
+    await env.DB.prepare('UPDATE signal_sources SET last_used_at = ? WHERE token_hash = ?')
+      .bind(new Date(now).toISOString(), hash)
+      .run();
+  }
+  return { id: row.id, name: row.name, mask: row.mask === 1 };
 }
 
 /** Origin check for state-changing requests, as defense-in-depth alongside SameSite=Lax cookies. */
@@ -216,12 +227,25 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
     const token = /^Bearer (.+)$/i.exec(c.req.header('authorization')?.trim() ?? '')?.[1];
     const source = token?.startsWith(SOURCE_TOKEN_PREFIX) ? await findSource(c.env, token) : null;
     if (!source) return c.json({ error: 'A valid product token is required.', code: 'UNAUTHENTICATED' }, 401);
+    const limit = await takeRateLimit(
+      c.env,
+      `product:${source.id}`,
+      PRODUCT_REQUESTS_PER_MINUTE,
+      PRODUCT_RATE_WINDOW_MS,
+    );
+    if (!limit.allowed) {
+      c.header('Retry-After', String(limit.retryAfterSeconds));
+      return c.json(
+        { error: 'Too many requests for this connected tool. Try again shortly.', code: 'RATE_LIMITED' },
+        429,
+      );
+    }
     c.set('source', source);
     await next();
     return;
   }
   // Machine callers may deliver signals with `Authorization: Bearer <token>`: a token made on the Connect page,
-  // or the optional SIGNALS_TOKEN secret. Only POST /api/signals accepts them.
+  // or the optional SIGNALS_TOKEN secret. This branch accepts the shared SIGNALS_TOKEN only on POST /api/signals.
   if (c.req.method === 'POST' && c.req.path === '/api/signals') {
     const header = c.req.header('authorization') ?? '';
     const match = /^Bearer (.+)$/i.exec(header.trim());

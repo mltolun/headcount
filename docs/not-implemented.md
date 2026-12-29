@@ -29,7 +29,7 @@ Headcount is an alpha for one owner. This page lists what it does not do, and wh
 
 ## Operations
 
-- **Signals are limited to 60 per minute** across all senders. This protects your budget, not your Worker's request quota; use Cloudflare rate limiting for that.
+- **Signals are limited to 60 per minute** across all senders, and connected-product contract calls to 120 per minute per tool. These protect your budget, not your whole Worker request quota; use Cloudflare rate limiting for that.
 - **Nothing is deleted unless you turn on retention** in Settings.
 - **Alerts go to one webhook,** such as Slack or Discord. There are no email or phone notifications, and nothing warns you if the every-minute check itself stops.
 - **Schedules do not fire by themselves in local development.** Use **Schedule → Start due agents now**.
@@ -37,6 +37,6 @@ Headcount is an alpha for one owner. This page lists what it does not do, and wh
 
 ## Project
 
-- **No code owners or private conduct contact yet.** Both need the maintainer's account.
-- **Releases are made by hand.** The process is described in [CONTRIBUTING.md](../CONTRIBUTING.md#releasing).
+- **No dedicated private conduct email or form is published yet.** Request a private channel from the maintainer through GitHub before sharing details. Code ownership is in `.github/CODEOWNERS`.
+- **Releases are made by pushing a version tag.** The GitHub release workflow verifies the checks and publishes the release; see [CONTRIBUTING.md](../CONTRIBUTING.md#releasing).
 - **TypeScript stays on version 6** until typescript-eslint supports version 7.

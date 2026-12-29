@@ -4,6 +4,15 @@
   "private": true,
   "description": "AI agents for a one-person company, with approval before anything risky. Runs on Cloudflare.",
   "license": "MIT",
+  "author": "Headcount contributors",
+  "homepage": "https://github.com/mltolun/headcount#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mltolun/headcount.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mltolun/headcount/issues"
+  },
   "type": "module",
   "engines": {
     "node": ">=22.19"

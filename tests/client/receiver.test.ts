@@ -6,12 +6,12 @@ describe('sample webhook receiver', () => {
   const body = '{"a":1}';
   const header = (t: number) => `t=${t},v1=${createHmac('sha256', 's').update(`${t}.${body}`).digest('hex')}`;
 
-  it('accepts only a fresh, correctly signed request', () => {
-    expect(verify('s', header(1000), body, 1100)).toBe(true);
-    expect(verify('other', header(1000), body, 1100)).toBe(false);
-    expect(verify('s', header(1000), `${body} `, 1100)).toBe(false);
-    expect(verify('s', header(1000), body, 2000)).toBe(false);
-    expect(verify('s', undefined, body, 1000)).toBe(false);
+  it('accepts only a fresh, correctly signed request', async () => {
+    expect(await verify('s', header(1000), body, 1100)).toBe(true);
+    expect(await verify('other', header(1000), body, 1100)).toBe(false);
+    expect(await verify('s', header(1000), `${body} `, 1100)).toBe(false);
+    expect(await verify('s', header(1000), body, 2000)).toBe(false);
+    expect(await verify('s', undefined, body, 1000)).toBe(false);
   });
 
   it('takes each approval once, whatever the unsigned headers say', () => {

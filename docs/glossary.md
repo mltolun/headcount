@@ -20,4 +20,4 @@
 | **Simulation** | The starting mode. Made-up example work, with no model and no cost |
 | **Live model** | Workers AI or an OpenAI-compatible provider |
 | **Product** | A connected tool, such as your website, that sends events, fetches your decisions, and carries them out |
-| **Token** | The password one connected tool uses to send signals |
+| **Token** | The password one connected tool uses to send signals and use the Connect contract for its own events and decisions |

@@ -1,15 +1,15 @@
 // A sample relay from a helpdesk to Headcount. It checks the sender, keeps only what the agents need,
 // and forwards the ticket. Helpdesks sign requests in different ways: change `verify` and `toSignal` to match yours.
 // Run: SOURCE_SECRET=... SIGNALS_TOKEN=... HEADCOUNT_URL=https://... node examples/signal-relay.mjs
-import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { mask as hide } from '../src/shared/mask.ts';
+import { verifyHmac } from '../src/shared/signing.ts';
 
 /** Here the header is the hex HMAC-SHA-256 of the raw body. */
-export function verify(secret, header, body) {
+export async function verify(secret, header, body) {
   if (!/^[0-9a-f]{64}$/.test(header ?? '')) return false;
-  return timingSafeEqual(createHmac('sha256', secret).update(body).digest(), Buffer.from(header, 'hex'));
+  return verifyHmac(secret, Buffer.isBuffer(body) ? body.toString('utf8') : String(body), header, 'hex');
 }
 
 export function toSignal(ticket) {
@@ -37,7 +37,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
         chunks.push(chunk);
       }
       const body = Buffer.concat(chunks);
-      if (req.method !== 'POST' || !verify(SOURCE_SECRET, req.headers['x-signature'], body))
+      if (req.method !== 'POST' || !(await verify(SOURCE_SECRET, req.headers['x-signature'], body)))
         return res.writeHead(401).end();
       const ticket = JSON.parse(body.toString('utf8'));
       if (!ticket.id) return res.writeHead(400).end();

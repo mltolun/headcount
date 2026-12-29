@@ -1,6 +1,7 @@
 import { profileOf } from '@shared/agents';
 import { SIGNAL_TYPES, type SignalType } from '@shared/catalog';
 import type { ImportItem } from '@shared/csv';
+import { mask } from '@shared/mask';
 import type { DeliveryStatus, Evaluation, Run, RunTrigger, SecurityMetadata, Settings, Verdict } from '@shared/types';
 import { sendAlerts } from './alerts';
 import { nextCronRun } from './cron';
@@ -678,6 +679,7 @@ const SECURITY_RETENTION_DAYS = 90;
 /** Delete finished work older than the retention setting, a batch per tick. Open runs and undelivered actions are kept. */
 export async function purgeOldData(env: Env, retentionDays: number, now: Date): Promise<void> {
   await env.DB.prepare('DELETE FROM login_attempts WHERE reset_at <= ?').bind(now.toISOString()).run();
+  await env.DB.prepare('DELETE FROM request_limits WHERE reset_at <= ?').bind(now.toISOString()).run();
   // Security records hold redacted copies of refused content, so they expire even when everything else is kept.
   const securityCutoff = new Date(now.getTime() - (retentionDays || SECURITY_RETENTION_DAYS) * 86400_000).toISOString();
   await env.DB.batch(
@@ -805,6 +807,8 @@ export interface SignalInput {
   subject?: string | null;
   source?: string;
   payload?: Record<string, unknown>;
+  /** Hide contact and payment patterns before storage and model use, and drop the free-form payload. */
+  mask?: boolean;
   /** A sender's own id for this event. Repeats return the first result instead of starting new runs. */
   idempotencyKey?: string | null;
   /** Keeps one sender's ids apart from another's. */
@@ -844,27 +848,38 @@ async function findSignal(env: Env, idempotencyKey: string): Promise<SignalResul
   return { signalId: row.id, runIds: results.map((r) => r.id), duplicate: true };
 }
 
+/** The unique key used for a sender's idempotency token, scoped so senders cannot collide. */
+export function signalKey(scope: string | undefined, idempotencyKey: string): string {
+  return scope ? `${scope}:${idempotencyKey}` : idempotencyKey;
+}
+
+/** Preflight for routes that must return an earlier accepted result before checking mutable configuration. */
+export async function findSignalByKey(env: Env, key: string): Promise<SignalResult | null> {
+  return findSignal(env, key);
+}
+
 /** Record an inbound signal (ticket, question, lead, charge) and trigger matching agents. */
 export async function ingestSignal(env: Env, input: SignalInput): Promise<SignalResult> {
   const type = input.type.trim();
   const product = input.product;
   if (!product && !SIGNAL_TYPES.includes(type as SignalType))
     throw new ApiError(400, `Unsupported signal type. Use one of: ${SIGNAL_TYPES.join(', ')}.`);
-  const title = input.title.trim().slice(0, 240);
+  const clean = (text: string) => (input.mask ? mask(text) : text);
+  const title = clean(input.title.trim()).slice(0, 240);
   if (!title) throw new ApiError(400, 'A signal needs a title.');
-  const payload = JSON.stringify(input.payload || {});
+  const payload = JSON.stringify(input.mask ? {} : input.payload || {});
   if (payload.length > MAX_PAYLOAD_CHARS)
     throw new ApiError(413, `payload must be under ${MAX_PAYLOAD_CHARS.toLocaleString('en-US')} characters.`);
   const sent = input.idempotencyKey?.trim() || null;
   if (sent && sent.length > 200) throw new ApiError(400, 'The idempotency key must be under 200 characters.');
-  const key = sent && input.keyScope ? `${input.keyScope}:${sent}` : sent;
+  const key = sent ? signalKey(input.keyScope, sent) : null;
   if (key) {
     const existing = await findSignal(env, key);
     if (existing) return existing;
   }
 
-  const body = (input.body || '').trim().slice(0, 4000);
-  const subject = input.subject?.trim().slice(0, 160) || null;
+  const body = clean((input.body || '').trim()).slice(0, 4000);
+  const subject = input.subject ? clean(input.subject.trim()).slice(0, 160) || null : null;
   const signalId = newId('sig');
   const now = nowIso();
   const raw = `${subject ? `${subject}: ` : ''}${title}${body ? ` — ${body}` : ''}`;
@@ -880,8 +895,16 @@ export async function ingestSignal(env: Env, input: SignalInput): Promise<Signal
   if (Number(refused?.n) >= REFUSALS_PER_MINUTE)
     throw new ApiError(429, 'Too much refused content. Try again in a minute.');
   // The text and the free-form payload are judged separately; either can refuse the signal.
+  const quarantineRef = product ? { sourceId: product.sourceId, record: product.record } : undefined;
   const inspect = async (kind: string, content: string) => {
-    const result = await evaluateGateway(env, { source: origin, kind, stage: 'ingest', trust: 'untrusted', content });
+    const result = await evaluateGateway(env, {
+      source: origin,
+      kind,
+      stage: 'ingest',
+      trust: 'untrusted',
+      content,
+      ref: quarantineRef,
+    });
     if (isBlockedDecision(result.decision)) throw new SecurityBlockedError(result);
     return result;
   };
@@ -1092,6 +1115,7 @@ export async function eraseRecord(env: Env, sourceId: string, record: string): P
          OR entity_id IN (${approvals}) OR entity_id IN (${operations})`,
       `DELETE FROM runs WHERE id IN (${runs})`,
       `DELETE FROM signals WHERE id IN (${signals})`,
+      'DELETE FROM security_quarantine WHERE source_id = ?1 AND record = ?2',
     ].map((sql) => env.DB.prepare(sql).bind(sourceId, record)),
   );
   return saved[2]!.meta.changes ? 1 : 0;

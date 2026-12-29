@@ -137,6 +137,8 @@ export async function evaluateGateway(env: Env, input: GatewayInput): Promise<Ga
       classification: inspection.classification,
       riskScore: inspection.riskScore,
       content: inspection.content,
+      sourceId: input.ref?.sourceId,
+      record: input.ref?.record,
       metadata: {
         reasons: inspection.reasons,
         transformations: inspection.transformations,

@@ -1,12 +1,12 @@
 import type { Schema } from '@cfworker/json-schema';
 import { SIGNAL_TYPES, type SignalType } from '@shared/catalog';
-import { mask } from '@shared/mask';
 import type { ProposalStatus } from '@shared/types';
-import { eraseRecord, ingestSignal } from '../engine';
+import { eraseRecord, findSignalByKey, ingestSignal, signalKey } from '../engine';
 import { body, numberIn, router } from '../http';
 import { ApiError, audit, nowIso, sha256 } from '../lib';
 import { openDecisions, paramsError, recordResult } from '../products';
 import { redactSecrets } from '../security/redact';
+import { encryptSecret } from '../secret-box';
 
 /** The calls in docs/connect-contract.md. A product signs in with its own token, never with a session. */
 export const productRoutes = router();
@@ -121,9 +121,10 @@ productRoutes.put(`${BASE}/manifest`, async (c) => {
       throw new ApiError(400, 'notifications.url must be a public https address without credentials.');
     const secret = string(note.secret, 'notifications.secret', 200);
     if (secret.length < 16) throw new ApiError(400, 'notifications.secret must be at least 16 characters.');
+    const storedSecret = await encryptSecret(c.env, secret);
     notification = c.env.DB.prepare('UPDATE signal_sources SET notify_url = ?, notify_secret = ? WHERE id = ?').bind(
       url,
-      secret,
+      storedSecret,
       source.id,
     );
   }
@@ -171,7 +172,8 @@ productRoutes.post(`${BASE}/events`, async (c) => {
   if (Number(c.req.header('content-length') ?? 0) > MAX_EVENT_BYTES)
     throw new ApiError(413, 'An event must be under 16 KB.');
   const event = await body(c);
-  if (JSON.stringify(event).length > MAX_EVENT_BYTES) throw new ApiError(413, 'An event must be under 16 KB.');
+  if (new TextEncoder().encode(JSON.stringify(event)).length > MAX_EVENT_BYTES)
+    throw new ApiError(413, 'An event must be under 16 KB.');
   if (event.specversion !== '1.0') throw new ApiError(400, 'specversion must be "1.0".');
   const id = string(event.id, 'id', 200);
   const origin = string(event.source, 'source', 200);
@@ -185,7 +187,6 @@ productRoutes.post(`${BASE}/events`, async (c) => {
     value === undefined || value === null ? null : string(value, label, max);
   const recordUrl = optional(data.url, 'data.url', 500);
   const safeRecordUrl = recordUrl?.startsWith('https://') ? redactSecrets(recordUrl) : null;
-  const clean = (text: string) => (source.mask ? mask(text) : text);
   const lines = Object.entries(facts).map(([key, value]) => `${key}: ${String(value).slice(0, 200)}`);
   const text = [data.text ?? '', lines.length ? `Facts — ${lines.join('; ')}` : ''].filter(Boolean).join('\n');
 
@@ -193,6 +194,9 @@ productRoutes.post(`${BASE}/events`, async (c) => {
     .bind(source.id, type)
     .first<{ kind: string }>();
   if (!declared) throw new ApiError(400, `${type} is not in the manifest.`);
+  const idempotencyKey = await sha256(JSON.stringify([origin, id]));
+  // A repeat must get its earlier answer even if the owner has since switched the agent or operation off.
+  if (await findSignalByKey(c.env, signalKey(source.id, idempotencyKey))) return c.json({ duplicate: true }, 200);
   const { results: agents } = await c.env.DB.prepare(
     `SELECT a.id, a.enabled, ea.acts FROM product_event_agents ea JOIN agents a ON a.id = ea.agent_id
      WHERE ea.source_id = ? AND ea.type = ?`,
@@ -210,10 +214,11 @@ productRoutes.post(`${BASE}/events`, async (c) => {
   if (actor && !on) throw new ApiError(503, 'No operation is switched on for this product. Switch one on in Connect.');
   const result = await ingestSignal(c.env, {
     type,
-    title: clean(title),
-    body: clean(text),
+    title,
+    body: text,
     source: source.name,
-    idempotencyKey: await sha256(JSON.stringify([origin, id])),
+    mask: source.mask,
+    idempotencyKey,
     keyScope: source.id,
     product: {
       sourceId: source.id,

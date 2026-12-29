@@ -84,14 +84,31 @@ describe('connected tools', () => {
     expect((await send(b, ticket, '1')).data.duplicate).toBe(false);
   });
 
-  it('opens nothing but signals, and stops working once removed', async () => {
+  it('opens signals and the connect contract, but not the console, and stops working once removed', async () => {
     const { source, token } = (await create('Temporary')).data;
     const headers = { cookie: '', authorization: `Bearer ${token}` };
+    expect((await call('/api/connect/v1/decisions', { headers })).status).toBe(200);
     for (const path of ['/api/connect', '/api/runs', '/api/settings'])
       expect((await call(path, { headers })).status).toBe(401);
     expect((await call('/api/signals/import', { headers, body: {} })).status).toBe(401);
+    const firstUsed = await env.DB.prepare('SELECT last_used_at FROM signal_sources WHERE id = ?')
+      .bind(source.id)
+      .first<{ last_used_at: string | null }>();
+    await call('/api/connect/v1/decisions', { headers });
+    const secondUsed = await env.DB.prepare('SELECT last_used_at FROM signal_sources WHERE id = ?')
+      .bind(source.id)
+      .first<{ last_used_at: string | null }>();
+    expect(secondUsed!.last_used_at).toBe(firstUsed!.last_used_at);
+    await env.DB.prepare('UPDATE request_limits SET count = 120, reset_at = ? WHERE scope = ?')
+      .bind(new Date(Date.now() + 60_000).toISOString(), `product:${source.id}`)
+      .run();
+    const limited = await SELF.fetch(`${BASE}/api/connect/v1/decisions`, { headers });
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get('retry-after')).toBeTruthy();
+    await env.DB.prepare('DELETE FROM request_limits WHERE scope = ?').bind(`product:${source.id}`).run();
     expect((await call(`/api/sources/${source.id}`, { method: 'DELETE' })).status).toBe(200);
     expect((await send(token, { type: 'lead.added', title: 'x' })).status).toBe(401);
+    expect((await call('/api/connect/v1/decisions', { headers })).status).toBe(401);
     expect((await call(`/api/sources/${source.id}`, { method: 'DELETE' })).status).toBe(404);
   });
 

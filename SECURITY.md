@@ -51,7 +51,8 @@ Text from outside is checked and marked as data, credentials are removed, a live
 
 ### Machine access to signals
 
-- Tokens made on the **Connect** page are 256 random bits. Only their SHA-256 hash is stored, they are shown once, and they open `POST /api/signals` and nothing else. **They stay valid when sessions end, including after a passcode reset.** After a suspected exposure, review **Connect** and remove any tool you did not add or no longer trust.
+- Tokens made on the **Connect** page are 256 random bits. Only their SHA-256 hash is stored, they are shown once, and they authorize `POST /api/signals` plus the `/api/connect/v1/*` contract routes for that tool (manifest, events, decisions, results, and subject erasure). They cannot open console routes or see another tool's decisions. **They stay valid when sessions end, including after a passcode reset.** After a suspected exposure, review **Connect** and remove any tool you did not add or no longer trust.
+- Connected-product calls are limited to 120 requests per minute per tool (`429` with `Retry-After` beyond that). The tool's `last_used_at` timestamp is refreshed at most every five minutes, not on every poll.
 - Text from those tools and from imports has [contact and payment details hidden](docs/data-integration.md#hiding-personal-details) by pattern, unless you turn that off for a tool or an import. It is not a guarantee, and does not detect names or addresses.
 - `POST /api/signals` normally requires the owner session. If the optional `SIGNALS_TOKEN` secret is configured (at least 32 characters, or it is refused), the same route also accepts `Authorization: Bearer <token>` so webhooks can deliver signals without a browser session.
 - The bearer token is compared to the secret with a constant-time digest comparison, only on `POST /api/signals`, and only when the secret is set. An absent or incorrect token falls through to the normal session check and returns `401`.
@@ -86,7 +87,7 @@ Text from outside is checked and marked as data, credentials are removed, a live
 
 ### Data and secrets
 
-- Secrets are stored as Worker secrets (or `.dev.vars` locally, which is gitignored), never in `wrangler.jsonc`, source code, or the database. The settings API never returns secrets.
+- Worker secrets are stored as Worker secrets (or `.dev.vars` locally, which is gitignored), never in `wrangler.jsonc`, source code, or the database. The settings API never returns secrets. The one credential Headcount stores itself is a product's decision-notice signing secret; it is encrypted at rest with AES-GCM using a key derived from `SESSION_SECRET` (legacy plaintext values are still read until their next manifest update).
 - `.dev.vars`, `.env*`, `.wrangler/`, and build output are excluded from version control. Never commit real credentials; `.dev.vars.example` contains placeholders only.
 - The Worker does not log secrets, passcodes, session cookies, or API keys. Structured error messages from model providers are truncated and shown on the run, so avoid sending confidential data to providers whose retention policies do not meet your obligations.
 - Data lives in your D1 database and Cloudflare account. Back it up (`wrangler d1 export`), set a retention period in Settings, and remove demo data before using the app with real customer information.

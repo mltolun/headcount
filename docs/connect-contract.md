@@ -58,7 +58,7 @@ The product declares its events and operations with `PUT /manifest`.
 ```
 
 - **A new or changed operation is off until the owner switches it on.** A key cannot widen what agents may propose.
-- `notifications` is optional. Send `null` to remove it; leave it out to keep the current setting. Its URL must be a public `https://` address without credentials, and its secret must be at least 16 characters. The notice is only a hint; polling still returns every undecided decision.
+- `notifications` is optional. Send `null` to remove it; leave it out to keep the current setting. Its URL must be a public `https://` address without credentials, and its secret must be at least 16 characters. Headcount stores the secret encrypted at rest with a key derived from `SESSION_SECRET`; rotating `SESSION_SECRET` requires re-sending the manifest. The notice is only a hint; polling still returns every undecided decision.
 - The owner can also configure an event, an optional action, and its agent on **Connect** without sending a manifest. Owner-configured events and operations are marked `origin: "owner"` and are kept when a manifest arrives; they are not removed or overwritten by the product.
 - `department` is a suggestion. On **Connect**, the owner chooses which agents each event starts, and which one of them may propose operations.
 - `kind` is optional and says what an event counts as: `ticket.created`, `question.received`, `lead.added`, or `charge.created`. Agents that sum up recent signals read it as that. Without it, Headcount goes by the department: tickets for support, leads for sales, charges for finance, and questions for the rest.
@@ -195,7 +195,7 @@ An action created with a case is on because the owner created it; every proposal
 - The product leaves out names, addresses, and payment details. Headcount [hides common patterns](data-integration.md#hiding-personal-details) as a second line of defence, which does not catch names.
 - To greet someone by name, the product adds the greeting when it sends.
 - Some records should never be sent, such as requests about data rights and private messages between users.
-- `DELETE /subjects/{type}/{id}` erases Headcount's copies of a record. The product calls it when it deletes its own.
+- `DELETE /subjects/{type}/{id}` erases Headcount's copies of a record, including signals, work, decisions, and any quarantined content copy. Security-event metadata (hashes and classifications, not content) remains until normal retention. The product calls it when it deletes its own.
 
 ## Versions
 

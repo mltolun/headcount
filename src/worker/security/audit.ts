@@ -54,6 +54,8 @@ export interface QuarantineInput {
   riskScore: number;
   /** Already secret/PII-redacted by the gateway. */
   content: string;
+  sourceId?: string;
+  record?: string;
   metadata?: Record<string, unknown>;
 }
 
@@ -61,8 +63,9 @@ export async function recordQuarantine(env: Env, item: QuarantineInput): Promise
   const id = newId('quar');
   await env.DB.prepare(
     `INSERT INTO security_quarantine
-      (id, correlation_id, source, content_kind, classification, risk_score, content, metadata, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending_review', ?)`,
+      (id, correlation_id, source, content_kind, classification, risk_score, content, metadata, status, created_at,
+       source_id, record)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending_review', ?, ?, ?)`,
   )
     .bind(
       id,
@@ -74,6 +77,8 @@ export async function recordQuarantine(env: Env, item: QuarantineInput): Promise
       item.content.slice(0, 16_000),
       JSON.stringify(item.metadata ?? {}),
       new Date().toISOString(),
+      item.sourceId ?? null,
+      item.record ?? null,
     )
     .run();
   return id;
