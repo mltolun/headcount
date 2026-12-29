@@ -65,13 +65,6 @@ function readyBecause(agent: Agent, events: ProductEvent[], readable: OrgRespons
   return past ? `Can read ${past} past ${past === 1 ? 'signal' : 'signals'}` : null;
 }
 
-/** The built-in role that answers an event, or any custom agent in the event's department. */
-function answersEvent(event: ProductEvent, agent: Agent): boolean {
-  return agent.custom
-    ? event.department === agent.department_id
-    : STARTED_BY[event.kind as SignalType]?.[0] === agent.id;
-}
-
 /** Choose an agent, say where its work comes from, brief it, and see it work before switching it on. */
 export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProps) {
   const toast = useToast();
@@ -88,14 +81,18 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
   const [tz, setTz] = useState('UTC');
   const [instructions, setInstructions] = useState('');
   const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [workFallback, setWorkFallback] = useState<string | null>(null);
   const [customDraft, setCustomDraft] = useState<CustomAgentDraft | null>(null);
 
   function pick(next: Agent, from: ConnectResponse) {
     const events = productEvents(from.sources);
     const event = start.event
       ? events.find((e) => e.key === eventKey(start.event!.sourceId, start.event!.type))
-      : events.find((e) => STARTED_BY[e.kind as SignalType]?.includes(next.id));
+      : events.find((e) => e.department === next.department_id && STARTED_BY[e.kind as SignalType]?.includes(next.id));
     setCustomDraft(null);
+    setSaveError(null);
+    setWorkFallback(null);
     setAgent(next);
     setInstructions(next.instructions);
     setTz(next.schedule_tz || 'UTC');
@@ -117,19 +114,36 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
     setFeed('manual');
     setOperations([]);
     setCustomDraft(blankCustomAgentDraft(id, dept));
+    setSaveError(null);
+    setWorkFallback(null);
     setStage('define');
   }
 
   function startWork() {
     const template = getAgentTemplate(customDraft?.templateId);
+    const departmentId = current?.department_id;
+    setSaveError(null);
+    setWorkFallback(null);
     if (template && current) {
       if (template.work.kind === 'schedule') {
         if (template.work.cron) setCron(template.work.cron);
         setFeed('schedule');
       } else if (template.work.kind === 'event') {
-        const match = events.find((e) => template.work.eventTypes?.includes(e.kind as SignalType));
-        if (match) chooseEvent(match, current);
-        else setFeed('manual');
+        const match = events.find(
+          (e) => e.department === departmentId && template.work.eventTypes?.includes(e.kind as SignalType),
+        );
+        if (match) {
+          chooseEvent(match, current);
+        } else {
+          const wanted = (template.work.eventTypes ?? []).map(eventTypeLabel).join(' or ');
+          setFeed('manual');
+          setOperations([]);
+          setWorkFallback(
+            wanted
+              ? `No connected event counts as ${wanted} for this department yet, so “You” is selected instead. You can connect one later, choose a schedule, or run it yourself.`
+              : 'No matching connected event is available yet, so “You” is selected instead.',
+          );
+        }
       } else {
         setFeed('manual');
       }
@@ -139,10 +153,13 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
 
   function chooseEvent(event: ProductEvent, forAgent: Agent) {
     setFeed(event.key);
-    const taken = event.agents.some((a) => a.acts && a.id !== forAgent.id);
-    // Suggested only to the agent whose job is to answer, and only if nobody does yet.
-    const answers = answersEvent(event, forAgent) && !taken;
-    setOperations(answers ? event.source.operations.map((o) => o.name) : []);
+    setWorkFallback(null);
+    setSaveError(null);
+    setOperations(
+      event.department === forAgent.department_id
+        ? (event.agents.find((a) => a.id === forAgent.id)?.operations ?? [])
+        : [],
+    );
   }
 
   useEffect(() => {
@@ -153,6 +170,10 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
         setOrg(o);
         setConnect(c);
         setError(null);
+        const requested = start.event
+          ? productEvents(c.sources).find((e) => e.key === eventKey(start.event!.sourceId, start.event!.type))
+          : null;
+        if (requested) setDepartment(requested.department);
         const all = [...o.catalogue, ...o.departments.flatMap((d) => d.agents)];
         const given = all.find((a) => a.id === start.agentId);
         if (given) pick(given, c);
@@ -202,10 +223,43 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
     Boolean(customDraft) &&
     validateCustomAgentDraft(customDraft!, customDept, getAgentTemplate(customDraft?.templateId)).length === 0;
   const workTemplate = customDraft ? getAgentTemplate(customDraft.templateId) : undefined;
+  const saveErrorNotice = saveError ? (
+    <div className="callout error" role="alert">
+      <strong>Could not save this agent.</strong> {saveError}
+      {customDraft ? (
+        <div className="template-details-line">
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              setSaveError(null);
+              setStage('define');
+            }}
+          >
+            Edit role and limits
+          </button>
+        </div>
+      ) : stage === 'brief' ? (
+        <div className="template-details-line">
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              setSaveError(null);
+              setStage('work');
+            }}
+          >
+            Edit work
+          </button>
+        </div>
+      ) : null}
+    </div>
+  ) : null;
 
   async function add() {
     if (!current) return;
     setBusy(true);
+    setSaveError(null);
     try {
       const work = event
         ? { feed: 'event', source_id: event.source.id, type: event.type, operations }
@@ -245,7 +299,7 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
         setStage('try');
       }
     } catch (err) {
-      toast.error(friendlyError(err));
+      setSaveError(friendlyError(err));
     } finally {
       setBusy(false);
     }
@@ -329,26 +383,44 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
       ) : stage === 'work' ? (
         <>
           <div className="drawer-body">
+            {saveErrorNotice}
             {!existing && workTemplate ? (
               <div className="callout template-details">
                 <strong>Suggested work for this template:</strong> {workTemplate.work.note} You can choose something
                 else.
               </div>
             ) : null}
+            {feed === 'manual' && workFallback ? (
+              <div className="callout next-step" role="status">
+                <span>{workFallback}</span>
+              </div>
+            ) : null}
             <fieldset className="choices">
               <legend className="section-label">What gives it work?</legend>
+              {events.length ? null : (
+                <p className="field-hint">
+                  No connected events yet. Use a schedule or run it yourself, or connect a tool in Settings.
+                </p>
+              )}
               {events.map((e) => (
                 <Choice
                   key={e.key}
                   checked={feed === e.key}
                   onChoose={() => chooseEvent(e, current)}
                   title={e.description || e.type}
-                  detail={`Each time ${e.source.name} sends one.`}
+                  detail={`Each time ${e.source.name} sends one.${
+                    e.department !== current.department_id
+                      ? ` ${org.departments.find((d) => d.id === e.department)?.name ?? e.department} department; this agent can only read it.`
+                      : ''
+                  }`}
                 />
               ))}
               <Choice
                 checked={feed === 'schedule'}
-                onChoose={() => setFeed('schedule')}
+                onChoose={() => {
+                  setFeed('schedule');
+                  setWorkFallback(null);
+                }}
                 title="A schedule"
                 detail={scheduleDetail(current, org.readable)}
               >
@@ -431,6 +503,7 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
       ) : stage === 'brief' ? (
         <>
           <div className="drawer-body">
+            {saveErrorNotice}
             <h3 className="section-label">Its role</h3>
             <AgentRole agent={current} />
             {customDraft ? (
@@ -534,6 +607,16 @@ function Outcome({
   onOperations: (names: string[]) => void;
 }) {
   const other = event.agents.find((a) => a.acts && a.id !== agent.id);
+  if (event.department !== agent.department_id) {
+    const deptName = event.department.charAt(0).toUpperCase() + event.department.slice(1);
+    return (
+      <div className="callout">
+        <strong>Read-only assignment.</strong> This event belongs to {deptName} and this agent works in another
+        department, so it can read the event but cannot ask {event.source.name} to act on it. Add an agent from the
+        event's department to answer with an action.
+      </div>
+    );
+  }
   return (
     <fieldset className="choices">
       <legend className="section-label">What may it ask {event.source.name} to do?</legend>
@@ -646,6 +729,12 @@ function PickStage({
           </option>
         ))}
       </select>
+      {forEvent ? (
+        <p className="field-hint">
+          Only an agent in the event's department can answer with an action. An agent from another department can be
+          added to read it and prepare work in Headcount.
+        </p>
+      ) : null}
       <div className="callout next-step" style={{ marginTop: 12 }}>
         <span>
           <strong>Need a different job?</strong> Define a custom agent with its own role, never, and approval mode.

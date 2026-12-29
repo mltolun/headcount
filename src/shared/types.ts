@@ -476,7 +476,7 @@ export interface SignalSource {
     kind: string;
     /** `owner` when created as a case here; `manifest` when the product declared it. */
     origin: 'manifest' | 'owner';
-    agents: { id: string; name: string; enabled: boolean; acts: boolean }[];
+    agents: { id: string; name: string; enabled: boolean; acts: boolean; operations: string[] }[];
   }[];
   operations: { name: string; description: string; enabled: boolean; origin: 'manifest' | 'owner' }[];
 }
@@ -484,6 +484,7 @@ export interface SignalSource {
 export interface CaseCreationResponse {
   event: SignalSource['events'][number];
   operation: SignalSource['operations'][number] | null;
+  agent?: { id: string; name: string; enabled: boolean };
 }
 
 export interface ConnectResponse {

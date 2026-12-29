@@ -48,13 +48,14 @@ export async function productContext(
 ): Promise<ProductContext | null> {
   if (!triggerRef?.startsWith('signal:')) return null;
   const signal = await env.DB.prepare(
-    `SELECT s.source_id, s.external_id, s.record, s.record_url, s.record_version, s.language FROM signals s
+    `SELECT s.source_id, s.type, s.external_id, s.record, s.record_url, s.record_version, s.language FROM signals s
      JOIN product_event_agents ea ON ea.source_id = s.source_id AND ea.type = s.type AND ea.agent_id = ? AND ea.acts = 1
      WHERE s.id = ?`,
   )
     .bind(agentId, triggerRef.slice('signal:'.length))
     .first<{
       source_id: string;
+      type: string;
       external_id: string;
       record: string;
       record_url: string | null;
@@ -63,10 +64,13 @@ export async function productContext(
     }>();
   if (!signal) return null;
   const { results } = await env.DB.prepare(
-    `SELECT name, description, params, expires_after_hours FROM product_operations
-     WHERE source_id = ? AND enabled = 1 ORDER BY name`,
+    `SELECT o.name, o.description, o.params, o.expires_after_hours FROM product_operations o
+     JOIN product_event_agent_operations eo
+       ON eo.source_id = o.source_id AND eo.operation_name = o.name
+     WHERE eo.source_id = ? AND eo.type = ? AND eo.agent_id = ? AND o.enabled = 1
+     ORDER BY o.name`,
   )
-    .bind(signal.source_id)
+    .bind(signal.source_id, signal.type, agentId)
     .all<{ name: string; description: string; params: string; expires_after_hours: number }>();
   return {
     sourceId: signal.source_id,

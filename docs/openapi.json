@@ -1357,7 +1357,7 @@
                             "string",
                             "null"
                           ],
-                          "description": "Masked ending of the saved provider key, for example `…abcd`."
+                          "description": "Masked ending of the saved provider key, for example `\u2026abcd`."
                         },
                         "ai_binding": {
                           "type": "boolean"
@@ -2028,6 +2028,92 @@
                     "required": [
                       "name",
                       "description"
+                    ]
+                  },
+                  "agent": {
+                    "description": "Optionally create or assign the agent in the same transaction as the case.",
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "required": [
+                          "mode",
+                          "id"
+                        ],
+                        "properties": {
+                          "mode": {
+                            "type": "string",
+                            "enum": [
+                              "existing"
+                            ]
+                          },
+                          "id": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "mode",
+                          "config"
+                        ],
+                        "properties": {
+                          "mode": {
+                            "type": "string",
+                            "enum": [
+                              "custom"
+                            ]
+                          },
+                          "config": {
+                            "type": "object",
+                            "description": "Custom agent fields accepted by POST /api/agents, without a feed. department_id comes from the case.",
+                            "properties": {
+                              "template_id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string",
+                                "maxLength": 60
+                              },
+                              "job": {
+                                "type": "string",
+                                "maxLength": 120
+                              },
+                              "role": {
+                                "type": "string",
+                                "maxLength": 2000
+                              },
+                              "never": {
+                                "type": "string",
+                                "maxLength": 1000
+                              },
+                              "gate_mode": {
+                                "type": "string",
+                                "enum": [
+                                  "always",
+                                  "screened",
+                                  "advisory"
+                                ]
+                              },
+                              "reads": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "week": {
+                                "type": "boolean"
+                              },
+                              "instructions": {
+                                "type": "string",
+                                "maxLength": 6000
+                              }
+                            }
+                          }
+                        },
+                        "additionalProperties": false
+                      }
                     ]
                   }
                 }
@@ -3227,7 +3313,7 @@
       "productToken": {
         "type": "http",
         "scheme": "bearer",
-        "description": "A token made in Settings → Connect. Only the /api/connect/v1 calls accept it here."
+        "description": "A token made in Settings \u2192 Connect. Only the /api/connect/v1 calls accept it here."
       }
     },
     "responses": {
@@ -4841,7 +4927,7 @@
                   "string",
                   "null"
                 ],
-                "description": "Masked ending of the saved provider key, for example `…abcd`."
+                "description": "Masked ending of the saved provider key, for example `\u2026abcd`."
               },
               "ai_binding": {
                 "type": "boolean"
@@ -5500,13 +5586,20 @@
                       },
                       "acts": {
                         "type": "boolean"
+                      },
+                      "operations": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
                       }
                     },
                     "required": [
                       "id",
                       "name",
                       "enabled",
-                      "acts"
+                      "acts",
+                      "operations"
                     ],
                     "additionalProperties": false
                   }
@@ -5610,13 +5703,20 @@
                     },
                     "acts": {
                       "type": "boolean"
+                    },
+                    "operations": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
                     "id",
                     "name",
                     "enabled",
-                    "acts"
+                    "acts",
+                    "operations"
                   ],
                   "additionalProperties": false
                 }
@@ -5666,6 +5766,26 @@
                 "type": "null"
               }
             ]
+          },
+          "agent": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "enabled"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

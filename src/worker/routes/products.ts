@@ -157,10 +157,16 @@ productRoutes.post(`${BASE}/events`, async (c) => {
   const actor = agents.find((a) => a.acts);
   if (actor ? !actor.enabled : !agents.some((a) => a.enabled))
     throw new ApiError(503, 'No active agent handles this event. Add one in Connect.');
-  const on = await c.env.DB.prepare('SELECT 1 FROM product_operations WHERE source_id = ? AND enabled = 1 LIMIT 1')
-    .bind(source.id)
-    .first();
-  if (actor && !on) throw new ApiError(503, 'No operation is switched on for this product. Switch one on in Connect.');
+  const on = actor
+    ? await c.env.DB.prepare(
+        `SELECT 1 FROM product_event_agent_operations eo
+         JOIN product_operations o ON o.source_id = eo.source_id AND o.name = eo.operation_name
+         WHERE eo.source_id = ? AND eo.type = ? AND eo.agent_id = ? AND o.enabled = 1 LIMIT 1`,
+      )
+        .bind(source.id, type, actor.id)
+        .first()
+    : null;
+  if (actor && !on) throw new ApiError(503, 'No action assigned to this agent is switched on. Update it in Connect.');
   const result = await ingestSignal(c.env, {
     type,
     title,

@@ -332,6 +332,101 @@ describe('cases configured on a connected tool', () => {
     expect(listed.events.some((e: any) => e.type === 'org.example.other')).toBe(true);
   });
 
+  it('creates a case and its custom agent in one request', async () => {
+    const source = await call('POST', '/api/sources', { name: 'One-step site' });
+    const { source: made } = source.data as { token: string; source: { id: string } };
+    const name = `Embedded clerk ${made.id.slice(-6)}`;
+    const created = await call('POST', `/api/sources/${made.id}/cases`, {
+      type: 'org.example.one_step',
+      description: 'One-step message',
+      department: 'support',
+      kind: 'ticket.created',
+      operation: { name: 'email.reply', description: 'Reply to the sender' },
+      agent: {
+        mode: 'custom',
+        config: {
+          name,
+          job: 'drafts replies to website messages',
+          role: 'Draft a reply to the message from the notes. Never invent an answer.',
+          never: 'Promise a refund or a date that was not given.',
+          gate_mode: 'always',
+          reads: ['ticket.created'],
+          week: false,
+        },
+      },
+    });
+    expect(created.status).toBe(201);
+    expect(created.data.agent).toMatchObject({ name, enabled: false });
+    const agent = await base.DB.prepare('SELECT added, enabled, custom FROM agents WHERE id = ?')
+      .bind(created.data.agent.id)
+      .first<{ added: number; enabled: number; custom: number }>();
+    expect(agent).toEqual({ added: 1, enabled: 0, custom: 1 });
+    const scope = await base.DB.prepare(
+      `SELECT operation_name FROM product_event_agent_operations
+       WHERE source_id = ? AND type = ? AND agent_id = ?`,
+    )
+      .bind(made.id, 'org.example.one_step', created.data.agent.id)
+      .first<{ operation_name: string }>();
+    expect(scope?.operation_name).toBe('email.reply');
+  });
+
+  it('rolls back the whole case when its agent cannot be created or does not belong there', async () => {
+    const source = await call('POST', '/api/sources', { name: 'Atomic site' });
+    const { source: made } = source.data as { token: string; source: { id: string } };
+    const taken = `Taken clerk ${made.id.slice(-6)}`;
+    expect((await customAgent(taken)).status).toBe(201);
+
+    const failed = await call('POST', `/api/sources/${made.id}/cases`, {
+      type: 'org.example.rollback',
+      description: 'Rolled back message',
+      department: 'support',
+      kind: 'ticket.created',
+      operation: { name: 'email.reply', description: 'Reply to the sender' },
+      agent: {
+        mode: 'custom',
+        config: {
+          name: taken,
+          job: 'drafts replies',
+          role: 'Draft a reply from the notes. Never invent an answer.',
+          never: 'Promise a refund.',
+          gate_mode: 'always',
+        },
+      },
+    });
+    expect(failed.status).toBe(409);
+    const events = await base.DB.prepare('SELECT COUNT(*) AS n FROM product_events WHERE source_id = ?')
+      .bind(made.id)
+      .first<{ n: number }>();
+    const operations = await base.DB.prepare('SELECT COUNT(*) AS n FROM product_operations WHERE source_id = ?')
+      .bind(made.id)
+      .first<{ n: number }>();
+    expect(events?.n).toBe(0);
+    expect(operations?.n).toBe(0);
+
+    const wrongDepartment = await call('POST', `/api/sources/${made.id}/cases`, {
+      type: 'org.example.wrong_department',
+      description: 'Wrong handler',
+      department: 'support',
+      kind: 'ticket.created',
+      agent: { mode: 'existing', id: 'sales-first-touch' },
+    });
+    expect(wrongDepartment.status).toBe(400);
+    expect(wrongDepartment.data.error).toContain('department');
+  });
+
+  it('refuses a duplicate active team name even when it skips the availability check', async () => {
+    const first = `Race clerk ${Date.now()}`;
+    expect((await customAgent(first)).status).toBe(201);
+    await expect(
+      base.DB.prepare(
+        `INSERT INTO agents (id, department_id, name, job, added, custom)
+         VALUES (?, 'support', ?, 'drafts a reply', 1, 1)`,
+      )
+        .bind(`race-${Date.now()}`, first.toLowerCase())
+        .run(),
+    ).rejects.toThrow(/agent name taken/);
+  });
+
   it('checks case configuration and leaves manifest-declared cases removable', async () => {
     const source = await call('POST', '/api/sources', { name: 'Another site' });
     const { token, source: made } = source.data as { token: string; source: { id: string } };

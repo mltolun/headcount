@@ -4,7 +4,7 @@ import { blankCustomAgentDraft, validateCustomAgentDraft, type CustomAgentDraft 
 import { AGENT_TEMPLATES, getAgentTemplate } from '@shared/agent-templates';
 import { STARTED_BY } from '@shared/agents';
 import { SIGNAL_TYPES, type SignalType } from '@shared/catalog';
-import type { Agent, OrgResponse } from '@shared/types';
+import type { Agent, CaseCreationResponse, OrgResponse } from '@shared/types';
 import { api, post } from '../../api';
 import { eventTypeDescription, eventTypeLabel } from '../../labels';
 import { AgentConfigFields } from '../../components/AgentConfigFields';
@@ -39,6 +39,19 @@ const slug = (text: string) =>
 
 type TeamAgent = Agent & { department_name?: string };
 
+function agentsForDepartment(org: OrgResponse, department: string): TeamAgent[] {
+  const block = org.departments.find((d) => d.id === department);
+  return [
+    ...(block?.agents ?? []).map((a) => ({ ...a, department_name: block?.name })),
+    ...org.catalogue.filter((a) => a.department_id === department),
+  ];
+}
+
+function suggestedAgentId(org: OrgResponse, department: string, kind: SignalType): string {
+  const choices = agentsForDepartment(org, department);
+  return choices.find((a) => a.id === STARTED_BY[kind]?.[0])?.id ?? choices[0]?.id ?? '';
+}
+
 /** A new user can define an event and the agent that handles it without writing a manifest or code. */
 export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
   const toast = useToast();
@@ -47,6 +60,7 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
   const [nonce, setNonce] = useState(0);
   const [stage, setStage] = useState<Stage>('case');
   const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const [description, setDescription] = useState('');
   const [type, setType] = useState(`org.${slug(source.name)}.event`);
@@ -76,11 +90,8 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
           departmentId: department,
           gateMode: dept?.gate_action ? (current.gateMode === 'advisory' ? 'always' : current.gateMode) : 'advisory',
         }));
-        const team = next.departments.flatMap((d) => d.agents);
-        const all = [...team, ...next.catalogue];
-        const suggested = STARTED_BY[kind]?.[0];
-        const pick = all.find((a) => a.id === suggested) ?? team[0] ?? next.catalogue[0] ?? null;
-        if (pick) setAgentId(pick.id);
+        const pick = suggestedAgentId(next, department, kind);
+        if (pick) setAgentId(pick);
         else setAgentMode('custom');
       })
       .catch((err) => {
@@ -93,20 +104,17 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nonce]);
 
-  const agents = useMemo<TeamAgent[]>(() => {
-    if (!org) return [];
-    return [
-      ...org.departments.flatMap((d) => d.agents.map((a) => ({ ...a, department_name: d.name }))),
-      ...org.catalogue,
-    ];
-  }, [org]);
+  const agents = useMemo<TeamAgent[]>(() => (org ? agentsForDepartment(org, department) : []), [org, department]);
   const selectedAgent = agents.find((a) => a.id === agentId);
   const dept = org?.departments.find((d) => d.id === department);
 
   function changeDepartment(next: string) {
+    const nextKind = DEFAULT_KIND[next] ?? 'question.received';
     setDepartment(next);
+    setKind(nextKind);
+    if (org) setAgentId(suggestedAgentId(org, next, nextKind));
+    setSaveError(null);
     const nextDept = org?.departments.find((d) => d.id === next);
-    setKind(DEFAULT_KIND[next] ?? 'question.received');
     setCustomDraft((current) => {
       const template = getAgentTemplate(current.templateId);
       return {
@@ -119,9 +127,15 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
     });
   }
 
+  function changeKind(next: SignalType) {
+    setKind(next);
+    if (org) setAgentId(suggestedAgentId(org, department, next));
+    setSaveError(null);
+  }
+
   useEffect(() => {
     if (agentMode === 'custom') return;
-    if (!agentId && agents.length) setAgentId(agents[0]!.id);
+    if (!agents.some((a) => a.id === agentId) && agents.length) setAgentId(agents[0]!.id);
   }, [agentMode, agentId, agents]);
 
   const caseValid =
@@ -145,6 +159,7 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
   async function create() {
     if (!caseValid || !agentValid || !actionValid) return;
     setBusy(true);
+    setSaveError(null);
     try {
       const operation = withAction
         ? {
@@ -153,46 +168,41 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
             expires_after_hours: Number(expires),
           }
         : undefined;
-      await post(`/api/sources/${source.id}/cases`, {
+      const agent =
+        agentMode === 'custom'
+          ? {
+              mode: 'custom' as const,
+              config: {
+                name: customDraft.name.trim(),
+                job: customDraft.job.trim(),
+                role: customDraft.role.trim(),
+                never: customDraft.never.trim(),
+                gate_mode: customDraft.gateMode,
+                reads: customDraft.reads,
+                week: customDraft.week,
+                template_id: customDraft.templateId ?? undefined,
+                instructions: instructions.trim(),
+              },
+            }
+          : { mode: 'existing' as const, id: agentId };
+      const created = await post<CaseCreationResponse>(`/api/sources/${source.id}/cases`, {
         type: type.trim(),
         description: description.trim(),
         department,
         kind,
         ...(operation ? { operation } : {}),
+        agent,
       });
-      const added =
-        agentMode === 'custom'
-          ? await post<{ agent: Agent }>('/api/agents', {
-              department_id: customDraft.departmentId,
-              name: customDraft.name.trim(),
-              job: customDraft.job.trim(),
-              role: customDraft.role.trim(),
-              never: customDraft.never.trim(),
-              gate_mode: customDraft.gateMode,
-              reads: customDraft.reads,
-              week: customDraft.week,
-              template_id: customDraft.templateId ?? undefined,
-              instructions: instructions.trim(),
-              feed: 'event',
-              source_id: source.id,
-              type: type.trim(),
-              operations: operation ? [operation.name] : [],
-            })
-          : await post<{ agent: Agent }>(`/api/agents/${agentId}/add`, {
-              feed: 'event',
-              source_id: source.id,
-              type: type.trim(),
-              operations: operation ? [operation.name] : [],
-            });
+      const added = created.agent;
       toast.success(
-        added.agent.enabled
-          ? `Case created. ${added.agent.name} is already on and will answer it.`
-          : `Case created for ${added.agent.name}. It is switched off: open Organization to try it and switch it on.`,
+        added?.enabled
+          ? `Case created. ${added.name} is already on and will answer it.`
+          : `Case created for ${added?.name ?? agentLabel}. It is switched off: open Organization to try it and switch it on.`,
       );
       onChanged();
       onClose();
     } catch (err) {
-      toast.error(friendlyError(err));
+      setSaveError(friendlyError(err));
     } finally {
       setBusy(false);
     }
@@ -293,7 +303,7 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
                   id="case-kind"
                   className="select full"
                   value={kind}
-                  onChange={(e) => setKind(e.target.value as SignalType)}
+                  onChange={(e) => changeKind(e.target.value as SignalType)}
                 >
                   {SIGNAL_TYPES.map((t) => (
                     <option key={t} value={t}>
@@ -350,28 +360,28 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
                       onChange={(e) => setAgentId(e.target.value)}
                     >
                       <option value="">Choose an agent…</option>
-                      {org.departments.map((d) => {
-                        const mine = d.agents;
-                        if (!mine.length) return null;
-                        return (
-                          <optgroup key={d.id} label={`${d.name} — on your team`}>
-                            {mine.map((a) => (
+                      {agents.some((a) => a.added) ? (
+                        <optgroup label={`${dept?.name ?? 'This department'} — on your team`}>
+                          {agents
+                            .filter((a) => a.added)
+                            .map((a) => (
                               <option key={a.id} value={a.id}>
                                 {a.name}
                                 {a.custom ? ' (custom)' : ''}
                               </option>
                             ))}
-                          </optgroup>
-                        );
-                      })}
-                      {org.catalogue.length ? (
+                        </optgroup>
+                      ) : null}
+                      {agents.some((a) => !a.added) ? (
                         <optgroup label="Add from the catalogue (switched off)">
-                          {org.catalogue.map((a) => (
-                            <option key={a.id} value={a.id}>
-                              {a.name}
-                              {a.custom ? ' (custom)' : ''}
-                            </option>
-                          ))}
+                          {agents
+                            .filter((a) => !a.added)
+                            .map((a) => (
+                              <option key={a.id} value={a.id}>
+                                {a.name}
+                                {a.custom ? ' (custom)' : ''}
+                              </option>
+                            ))}
                         </optgroup>
                       ) : null}
                     </select>
@@ -380,7 +390,12 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
                         <strong>{selectedAgent.name}</strong> · {selectedAgent.job}
                         {selectedAgent.added ? '' : ' — added to your team switched off.'}
                       </p>
-                    ) : null}
+                    ) : (
+                      <p className="field-hint">
+                        No agent in {dept?.name ?? 'this department'} yet. Add one from the catalogue or create a custom
+                        agent for this case.
+                      </p>
+                    )}
                   </div>
                 ) : null}
               </div>
@@ -433,14 +448,24 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
             </div>
           </div>
           <div className="drawer-footer">
-            <button type="button" className="btn btn-sm" onClick={() => setStage('case')}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setSaveError(null);
+                setStage('case');
+              }}
+            >
               <ArrowLeft size={13} /> Back
             </button>
             <button
               type="button"
               className="btn btn-sm btn-primary"
               disabled={!agentValid}
-              onClick={() => setStage('action')}
+              onClick={() => {
+                setSaveError(null);
+                setStage('action');
+              }}
             >
               Next <ArrowRight size={13} />
             </button>
@@ -449,6 +474,33 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
       ) : (
         <>
           <div className="drawer-body">
+            {saveError ? (
+              <div className="callout error" role="alert">
+                <strong>The case could not be added.</strong> {saveError}
+                <div className="template-details-line">
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      setSaveError(null);
+                      setStage('agent');
+                    }}
+                  >
+                    Edit the agent
+                  </button>{' '}
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      setSaveError(null);
+                      setStage('case');
+                    }}
+                  >
+                    Edit the event
+                  </button>
+                </div>
+              </div>
+            ) : null}
             <label className="check-label">
               <input type="checkbox" checked={withAction} onChange={(e) => setWithAction(e.target.checked)} />
               <span>

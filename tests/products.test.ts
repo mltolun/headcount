@@ -127,6 +127,43 @@ describe('a connected product', () => {
     expect(shown.data.items.find((a: any) => a.id === approval.id).operations[0].status).toBe('done');
   });
 
+  it('offers only the operations assigned to the acting agent for that event', async () => {
+    const created = await call('POST', '/api/sources', { name: 'Two cases' });
+    const { token, source } = created.data as { token: string; source: { id: string } };
+    const manifest = {
+      events: [
+        ...MANIFEST.events,
+        { type: 'org.example.billing', department: 'finance', description: 'Billing request' },
+      ],
+      operations: [
+        ...MANIFEST.operations,
+        {
+          name: 'refund.issue',
+          description: 'Issue a refund',
+          params: {
+            type: 'object',
+            required: ['text'],
+            additionalProperties: false,
+            properties: { text: { type: 'string', maxLength: 4000 } },
+          },
+        },
+      ],
+    };
+    expect((await call('PUT', '/api/connect/v1/manifest', manifest, token)).status).toBe(200);
+    await give('support-reply', source.id, ['email.reply']);
+    const finance = await call('POST', '/api/agents/finance-invoices/add', {
+      feed: 'event',
+      source_id: source.id,
+      type: 'org.example.billing',
+      operations: ['refund.issue'],
+    });
+    expect(finance.status).toBe(200);
+    await call('PATCH', '/api/agents/finance-invoices', { enabled: true });
+
+    const approval = await draft(token, 41);
+    expect(approval.operations.map((operation) => operation.name)).toEqual(['email.reply']);
+  });
+
   it('accepts an event once', async () => {
     const { token } = await product();
     await draft(token, 2);
@@ -241,11 +278,35 @@ describe('a connected product', () => {
     expect(await operations(results[0]!.id)).toBe(0);
     expect(await operations(results[1]!.id)).toBe(1);
 
-    // Handing the answers to another agent takes them from the first.
-    await give('sales-first-touch', id, ['email.reply']);
+    // An agent from another department may read the event, but cannot propose its action.
+    expect(
+      (
+        await call('POST', '/api/agents/sales-first-touch/add', {
+          feed: 'event',
+          source_id: id,
+          type: 'org.example.contact',
+          operations: ['email.reply'],
+        })
+      ).status,
+    ).toBe(400);
+
+    // Handing the answers to another agent in the event's department takes them from the first.
+    const second = await call('POST', '/api/agents', {
+      department_id: 'support',
+      name: `Second responder ${id.slice(-6)}`,
+      job: 'drafts a second reply',
+      role: 'Draft a reply from the event and notes. Never promise anything they do not say.',
+      gate_mode: 'always',
+      feed: 'event',
+      source_id: id,
+      type: 'org.example.contact',
+      operations: ['email.reply'],
+    });
+    expect(second.status).toBe(201);
+    await call('PATCH', `/api/agents/${second.data.agent.id}`, { enabled: true });
     const { data } = await call('GET', '/api/connect');
-    const agents = data.sources.find((s: any) => s.id === id).events[0].agents;
-    expect(agents.filter((a: any) => a.acts).map((a: any) => a.id)).toEqual(['sales-first-touch']);
+    const listed = data.sources.find((s: any) => s.id === id).events[0].agents;
+    expect(listed.filter((a: any) => a.acts).map((a: any) => a.id)).toEqual([second.data.agent.id]);
   });
 
   it('counts its events as signals that other agents can read', async () => {

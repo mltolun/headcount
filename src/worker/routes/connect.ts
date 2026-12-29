@@ -1,13 +1,17 @@
 import type { Schema } from '@cfworker/json-schema';
+import { profileOf } from '@shared/agents';
 import { SIGNAL_TYPES, type SignalType } from '@shared/catalog';
 import { IMPORT_BATCH, type ImportItem } from '@shared/csv';
 import { mask } from '@shared/mask';
-import type { CaseCreationResponse, ConnectResponse, SignalSource } from '@shared/types';
+import type { Agent, CaseCreationResponse, ConnectResponse, SignalSource } from '@shared/types';
+import { eventFeedStatementsFor } from '../agent-feeds';
 import { newSourceToken } from '../auth';
+import { insertCustomAgentStatement, prepareCustomAgent, rethrowNameConflict } from '../custom-agents';
 import { importSignals } from '../engine';
 import { body, boolean, router } from '../http';
 import { ApiError, audit, getSettings, newId, nowIso } from '../lib';
 import { paramsError } from '../products';
+import { getAgent } from '../repo';
 import type { Env } from '../types';
 
 export const connectRoutes = router();
@@ -39,6 +43,9 @@ async function listSources(env: Env): Promise<SignalSource[]> {
   const operations = await env.DB.prepare(
     'SELECT source_id, name, description, enabled, origin FROM product_operations ORDER BY name',
   ).all<{ source_id: string; name: string; description: string; enabled: number; origin: 'manifest' | 'owner' }>();
+  const { results: scopes } = await env.DB.prepare(
+    'SELECT source_id, type, agent_id, operation_name FROM product_event_agent_operations ORDER BY operation_name',
+  ).all<{ source_id: string; type: string; agent_id: string; operation_name: string }>();
   return results.map((s) => ({
     ...s,
     mask: s.mask === 1,
@@ -48,7 +55,15 @@ async function listSources(env: Env): Promise<SignalSource[]> {
         ...e,
         agents: agents
           .filter((a) => a.source_id === source_id && a.type === e.type)
-          .map((a) => ({ id: a.id, name: a.name, enabled: a.enabled === 1, acts: a.acts === 1 })),
+          .map((a) => ({
+            id: a.id,
+            name: a.name,
+            enabled: a.enabled === 1,
+            acts: a.acts === 1,
+            operations: scopes
+              .filter((scope) => scope.source_id === a.source_id && scope.type === a.type && scope.agent_id === a.id)
+              .map((scope) => scope.operation_name),
+          })),
       })),
     operations: operations.results
       .filter((o) => o.source_id === s.id)
@@ -70,6 +85,7 @@ connectRoutes.post('/api/sources/:id/cases', async (c) => {
     department?: unknown;
     kind?: unknown;
     operation?: unknown;
+    agent?: unknown;
   }>(c);
   const type = typeof data.type === 'string' ? data.type.trim() : '';
   if (!/^[A-Za-z0-9._-]{3,100}$/.test(type))
@@ -124,7 +140,35 @@ connectRoutes.post('/api/sources/:id/cases', async (c) => {
     operation = { name, description: opDescription, params, expires };
   }
 
-  const statements = [
+  let customAgent: Awaited<ReturnType<typeof prepareCustomAgent>> | null = null;
+  let existingAgent: Agent | null = null;
+  let assigned: { id: string; name: string; enabled: boolean } | null = null;
+  if (data.agent !== undefined) {
+    if (!data.agent || typeof data.agent !== 'object' || Array.isArray(data.agent))
+      throw new ApiError(400, 'agent must be an object.');
+    const choice = data.agent as Record<string, unknown>;
+    if (choice.mode === 'existing') {
+      const agent = typeof choice.id === 'string' ? await getAgent(c.env, choice.id) : null;
+      if (!agent || !profileOf(agent)) throw new ApiError(404, 'Agent not found.');
+      if (String(agent.department_id) !== department)
+        throw new ApiError(400, 'Choose an agent from the department that receives this event.');
+      existingAgent = agent;
+      assigned = { id: agent.id, name: agent.name, enabled: Boolean(agent.added && agent.enabled) };
+    } else if (choice.mode === 'custom') {
+      const config = choice.config;
+      if (!config || typeof config !== 'object' || Array.isArray(config))
+        throw new ApiError(400, 'Custom agent configuration is required.');
+      customAgent = await prepareCustomAgent(c.env, {
+        ...(config as Record<string, unknown>),
+        department_id: department,
+      });
+      assigned = { id: customAgent.id, name: customAgent.name, enabled: false };
+    } else {
+      throw new ApiError(400, 'agent.mode must be existing or custom.');
+    }
+  }
+
+  const statements: D1PreparedStatement[] = [
     ...(operation
       ? [
           c.env.DB.prepare(
@@ -138,8 +182,41 @@ connectRoutes.post('/api/sources/:id/cases', async (c) => {
        VALUES (?, ?, ?, ?, ?, 'owner')`,
     ).bind(id, type, department, description, kind),
   ];
-  await c.env.DB.batch(statements);
+  if (customAgent) {
+    statements.push(insertCustomAgentStatement(c.env, customAgent, { byHand: false, schedule: null }));
+  }
+  if (existingAgent) {
+    statements.push(
+      c.env.DB.prepare(
+        `UPDATE agents SET added = 1, enabled = CASE WHEN added = 1 THEN enabled ELSE 0 END, updated_at = ?
+         WHERE id = ?`,
+      ).bind(nowIso(), existingAgent.id),
+    );
+  }
+  if (assigned) {
+    const operations = operation ? [operation.name] : [];
+    statements.push(...eventFeedStatementsFor(c.env.DB, id, type, assigned.id, operations));
+  }
+  try {
+    await c.env.DB.batch(statements);
+  } catch (error) {
+    if (customAgent) await rethrowNameConflict(error, customAgent.name);
+    throw error;
+  }
   await audit(c.env, 'owner', 'case.created', 'source', id, `${source.name}: ${description} (${type})`);
+  if (customAgent) {
+    await audit(
+      c.env,
+      'owner',
+      'agent.created',
+      'agent',
+      customAgent.id,
+      `${customAgent.department.name} / ${customAgent.name}: custom agent`,
+    );
+  }
+  if (assigned) {
+    await audit(c.env, 'owner', 'agent.added', 'agent', assigned.id, `${assigned.name}: fed by event`);
+  }
   const response: CaseCreationResponse = {
     event: { type, department, description, kind, origin: 'owner', agents: [] },
     operation: operation
@@ -150,6 +227,7 @@ connectRoutes.post('/api/sources/:id/cases', async (c) => {
           origin: 'owner',
         }
       : null,
+    ...(assigned ? { agent: assigned } : {}),
   };
   return c.json(response, 201);
 });

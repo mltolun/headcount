@@ -68,9 +68,38 @@ export function ProductSettings({
               <Plus size={13} /> {event.agents.length ? 'Add another' : 'Add an agent'}
             </button>
           </div>
+          {event.agents.some((a) => a.acts) ? (
+            <span className="field-hint">
+              {event.agents
+                .filter((a) => a.acts)
+                .map(
+                  (a) =>
+                    `${a.name} may ask: ${
+                      a.operations.length
+                        ? a.operations
+                            .map((name) =>
+                              source.operations.find((operation) => operation.name === name)?.enabled === false
+                                ? `${name} (switched off)`
+                                : name,
+                            )
+                            .join(', ')
+                        : 'nothing yet'
+                    }.`,
+                )
+                .join(' ')}
+            </span>
+          ) : null}
         </div>
       ))}
-      {source.operations.length ? <h3 className="section-label">Agents may ask it to</h3> : null}
+      {source.operations.length ? (
+        <>
+          <h3 className="section-label">Operations allowed on {source.name}</h3>
+          <p className="field-hint">
+            This is the source-wide switch. An operation is offered to an agent only when it is switched on here and
+            assigned to that agent for the event it handles.
+          </p>
+        </>
+      ) : null}
       {source.operations.map((o) => (
         <label key={o.name} className="check-label">
           <input

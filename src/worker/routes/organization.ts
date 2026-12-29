@@ -1,12 +1,19 @@
-import { AGENT_PROFILES, DEFAULT_CUSTOM_NEVER, profileOf, type GateMode } from '@shared/agents';
+import { DEFAULT_CUSTOM_NEVER, profileOf, type GateMode } from '@shared/agents';
 import { validateCustomAgentDraft, type CustomAgentDraft } from '@shared/agent-config';
 import { getAgentTemplate } from '@shared/agent-templates';
 import { MAX_NOTES_CHARS, SIGNAL_TYPES, type SignalType } from '@shared/catalog';
 import type { Agent, Department, OrgResponse } from '@shared/types';
+import { eventFeedStatements } from '../agent-feeds';
+import {
+  assertNameAvailable,
+  insertCustomAgentStatement,
+  prepareCustomAgent,
+  rethrowNameConflict,
+} from '../custom-agents';
 import { nextCronRun, validateCron } from '../cron';
 import { createRun, dispatchRuns, TEST_RUN } from '../engine';
 import { body, boolean, numberIn, router } from '../http';
-import { ApiError, audit, getSettings, newId, nowIso, validTimezone, windowStartIso } from '../lib';
+import { ApiError, audit, getSettings, nowIso, validTimezone, windowStartIso } from '../lib';
 import { guardConfig } from '../security/gateway';
 import {
   getAgent,
@@ -23,9 +30,7 @@ import type { Env } from '../types';
 export const organizationRoutes = router();
 
 const GATE_MODES: readonly GateMode[] = ['always', 'screened', 'advisory'];
-const MAX_CUSTOM_AGENTS = 20;
 const DEFAULT_NEVER = DEFAULT_CUSTOM_NEVER;
-const BUILT_IN_IDS = Object.keys(AGENT_PROFILES);
 
 type FeedKind = 'event' | 'schedule' | 'manual';
 
@@ -67,22 +72,6 @@ function gateModeField(value: unknown, dept: Department, fallback: GateMode): Ga
   return mode;
 }
 
-/** Names on the team and in the built-in catalogue stay unique, so approvals and drafts are unambiguous. */
-async function assertNameAvailable(env: Env, name: string, exceptId?: string): Promise<void> {
-  const { results } = await env.DB.prepare(
-    'SELECT id, custom, added, archived_at FROM agents WHERE lower(name) = lower(?)',
-  )
-    .bind(name)
-    .all<{ id: string; custom: number; added: number; archived_at: string | null }>();
-  const conflict = results.find(
-    (row) =>
-      row.id !== exceptId &&
-      row.archived_at === null &&
-      (row.added === 1 || (!row.custom && BUILT_IN_IDS.includes(row.id))),
-  );
-  if (conflict) throw new ApiError(409, `An agent named “${name}” is already on your team or in the catalogue.`);
-}
-
 function feedKind(value: unknown): FeedKind {
   if (value !== 'event' && value !== 'schedule' && value !== 'manual')
     throw new ApiError(400, 'feed must be event, schedule, or manual.');
@@ -98,41 +87,6 @@ function scheduleFields(data: FeedFields): { cron: string; tz: string } {
     cron: String(data.schedule_cron).trim().replace(/\s+/g, ' '),
     tz: data.schedule_tz,
   };
-}
-
-async function eventFeedStatements(env: Env, agentId: string, data: FeedFields): Promise<D1PreparedStatement[]> {
-  const operations = data.operations ?? [];
-  if (typeof data.source_id !== 'string' || typeof data.type !== 'string' || !Array.isArray(operations))
-    throw new ApiError(400, 'source_id and type are required.');
-  const declared = await env.DB.prepare('SELECT 1 FROM product_events WHERE source_id = ? AND type = ?')
-    .bind(data.source_id, data.type)
-    .first();
-  if (!declared) throw new ApiError(404, 'Event not found.');
-  const { results: known } = await env.DB.prepare('SELECT name FROM product_operations WHERE source_id = ?')
-    .bind(data.source_id)
-    .all<{ name: string }>();
-  if (!operations.every((name) => known.some((o) => o.name === name))) throw new ApiError(404, 'Operation not found.');
-  const acts = operations.length > 0;
-  const statements: D1PreparedStatement[] = [];
-  if (acts) {
-    // Two agents answering the same message would send two answers.
-    statements.push(
-      env.DB.prepare('UPDATE product_event_agents SET acts = 0 WHERE source_id = ? AND type = ?').bind(
-        data.source_id,
-        data.type,
-      ),
-      env.DB.prepare(
-        'UPDATE product_operations SET enabled = 1 WHERE source_id = ? AND name IN (SELECT value FROM json_each(?))',
-      ).bind(data.source_id, JSON.stringify(operations)),
-    );
-  }
-  statements.push(
-    env.DB.prepare(
-      `INSERT INTO product_event_agents (source_id, type, agent_id, acts) VALUES (?, ?, ?, ?)
-       ON CONFLICT(source_id, type, agent_id) DO UPDATE SET acts = excluded.acts`,
-    ).bind(data.source_id, data.type, agentId, acts ? 1 : 0),
-  );
-  return statements;
 }
 
 organizationRoutes.get('/api/org', async (c) => {
@@ -213,102 +167,30 @@ organizationRoutes.post('/api/agents', async (c) => {
       instructions?: unknown;
     } & FeedFields
   >(c);
-  const templateId = data.template_id === undefined ? null : textField(data.template_id, 'Template', 1, 60);
-  const template = templateId ? getAgentTemplate(templateId) : undefined;
-  if (templateId && !template) throw new ApiError(400, 'That starter template is not available.');
-  const departmentValue = data.department_id === undefined ? template?.departmentId : data.department_id;
-  if (typeof departmentValue !== 'string') throw new ApiError(400, 'Choose a department.');
-  const dept = await getDepartment(c.env, departmentValue);
-  if (!dept) throw new ApiError(400, 'Choose a department.');
-  const count = await c.env.DB.prepare(
-    'SELECT COUNT(*) AS n FROM agents WHERE custom = 1 AND archived_at IS NULL',
-  ).first<{ n: number }>();
-  if (Number(count?.n ?? 0) >= MAX_CUSTOM_AGENTS)
-    throw new ApiError(409, `You already have ${MAX_CUSTOM_AGENTS} custom agents. Remove one before adding another.`);
-
-  const name = textField(data.name === undefined ? template?.name : data.name, 'Name', 2, 60);
-  await assertNameAvailable(c.env, name);
-  const job = textField(data.job === undefined ? template?.job : data.job, 'Job', 3, 120);
-  const role = await guardConfig(
-    c.env,
-    'agent_role',
-    textField(data.role === undefined ? template?.role : data.role, 'Role', 10, 2000),
-  );
-  const never = await guardConfig(
-    c.env,
-    'agent_never',
-    data.never === undefined || data.never === ''
-      ? (template?.never ?? DEFAULT_NEVER)
-      : textField(data.never, 'Never', 3, 1000),
-  );
-  const gateMode = gateModeField(
-    data.gate_mode,
-    dept,
-    template?.gateMode ?? (dept.gate_action ? 'always' : 'advisory'),
-  );
-  const reads = readsField(data.reads, template?.reads ?? []);
-  const week = data.week === undefined ? (template?.week ?? false) : boolean(data.week, 'week');
-  if (data.instructions !== undefined && typeof data.instructions !== 'string')
-    throw new ApiError(400, 'Instructions must be text.');
-  const instructions =
-    typeof data.instructions === 'string'
-      ? await guardConfig(c.env, 'agent_instructions', data.instructions.trim().slice(0, 6000))
-      : '';
-
-  const draft: CustomAgentDraft = {
-    departmentId: dept.id,
-    name,
-    job,
-    role,
-    never,
-    gateMode,
-    reads,
-    week,
-    templateId: template?.id ?? null,
-  };
-  const configErrors = validateCustomAgentDraft(draft, dept, template);
-  if (configErrors.length) throw new ApiError(400, configErrors.join(' '));
-
-  const sort = await c.env.DB.prepare(
-    'SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM agents WHERE department_id = ?',
-  )
-    .bind(dept.id)
-    .first<{ n: number }>();
-  const settings = await getSettings(c.env);
-  const id = newId('agent');
-  const now = nowIso();
+  const prepared = await prepareCustomAgent(c.env, data);
   const feed = data.feed === undefined ? null : feedKind(data.feed);
   const schedule = feed === 'schedule' ? scheduleFields(data) : null;
-  const feedStatements = feed === 'event' ? await eventFeedStatements(c.env, id, data) : [];
-  const insert = c.env.DB.prepare(
-    `INSERT INTO agents (id, department_id, name, job, instructions, schedule_cron, schedule_tz, tools, enabled,
-       sort_order, created_at, updated_at, added, by_hand, custom, role, never, gate_mode, reads, week,
-       template_id, template_version)
-     VALUES (?, ?, ?, ?, ?, ?, ?, '[]', 0, ?, ?, ?, 1, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
-  ).bind(
-    id,
-    dept.id,
-    name,
-    job,
-    instructions,
-    schedule?.cron ?? null,
-    schedule?.tz ?? settings.timezone,
-    Number(sort?.n ?? 1),
-    now,
-    now,
-    feed === 'manual' ? 1 : 0,
-    role,
-    never,
-    gateMode,
-    JSON.stringify(reads),
-    week ? 1 : 0,
-    template?.id ?? null,
-    template?.version ?? null,
+  const feedStatements =
+    feed === 'event' ? await eventFeedStatements(c.env, prepared.id, prepared.department.id, data) : [];
+  const insert = insertCustomAgentStatement(c.env, prepared, {
+    byHand: feed === 'manual',
+    schedule,
+  });
+  try {
+    await c.env.DB.batch([insert, ...feedStatements]);
+  } catch (error) {
+    await rethrowNameConflict(error, prepared.name);
+  }
+  await audit(
+    c.env,
+    'owner',
+    'agent.created',
+    'agent',
+    prepared.id,
+    `${prepared.department.name} / ${prepared.name}: custom agent`,
   );
-  await c.env.DB.batch([insert, ...feedStatements]);
-  await audit(c.env, 'owner', 'agent.created', 'agent', id, `${dept.name} / ${name}: custom agent`);
-  if (feed) await audit(c.env, 'owner', 'agent.added', 'agent', id, `${name}: fed by ${feed}`);
-  return c.json({ agent: await agentWithFeeds(c.env, id) }, 201);
+  if (feed) await audit(c.env, 'owner', 'agent.added', 'agent', prepared.id, `${prepared.name}: fed by ${feed}`);
+  return c.json({ agent: await agentWithFeeds(c.env, prepared.id) }, 201);
 });
 
 organizationRoutes.patch('/api/agents/:id', async (c) => {
@@ -434,27 +316,32 @@ organizationRoutes.patch('/api/agents/:id', async (c) => {
     throw new ApiError(400, 'Nothing to update.');
 
   const nextRun = enabled && scheduleCron ? nextCronRun(scheduleCron, scheduleTz, new Date()) : null;
-  await c.env.DB.prepare(
-    `UPDATE agents SET instructions = ?, schedule_cron = ?, schedule_tz = ?, enabled = ?, next_run_at = ?,
-       updated_at = ?, name = ?, job = ?, role = ?, never = ?, gate_mode = ?, reads = ?, week = ? WHERE id = ?`,
-  )
-    .bind(
-      instructions,
-      scheduleCron,
-      scheduleTz,
-      enabled ? 1 : 0,
-      nextRun,
-      nowIso(),
-      name,
-      job,
-      role,
-      never,
-      agent.custom ? gateMode : (agent.gate_mode ?? null),
-      agent.custom ? JSON.stringify(reads) : JSON.stringify(agent.reads ?? []),
-      agent.custom ? (week ? 1 : 0) : agent.week ? 1 : 0,
-      id,
+  try {
+    await c.env.DB.prepare(
+      `UPDATE agents SET instructions = ?, schedule_cron = ?, schedule_tz = ?, enabled = ?, next_run_at = ?,
+         updated_at = ?, name = ?, job = ?, role = ?, never = ?, gate_mode = ?, reads = ?, week = ? WHERE id = ?`,
     )
-    .run();
+      .bind(
+        instructions,
+        scheduleCron,
+        scheduleTz,
+        enabled ? 1 : 0,
+        nextRun,
+        nowIso(),
+        name,
+        job,
+        role,
+        never,
+        agent.custom ? gateMode : (agent.gate_mode ?? null),
+        agent.custom ? JSON.stringify(reads) : JSON.stringify(agent.reads ?? []),
+        agent.custom ? (week ? 1 : 0) : agent.week ? 1 : 0,
+        id,
+      )
+      .run();
+  } catch (error) {
+    if (data.name !== undefined) await rethrowNameConflict(error, name);
+    throw error;
+  }
   await audit(c.env, 'owner', 'agent.updated', 'agent', id, `${agent.name}: ${changed.join(', ') || 'no changes'}`);
   return c.json({ agent: await agentWithFeeds(c.env, id) });
 });
@@ -489,7 +376,7 @@ organizationRoutes.post('/api/agents/:id/add', async (c) => {
     cron = schedule.cron;
     tz = schedule.tz;
   } else if (feed === 'event') {
-    statements.push(...(await eventFeedStatements(c.env, id, data)));
+    statements.push(...(await eventFeedStatements(c.env, id, String(agent.department_id), data)));
   }
   const enabled = agent.added && agent.enabled;
   const nextRun = enabled && cron ? nextCronRun(cron, tz, new Date()) : null;

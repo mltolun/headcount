@@ -6,14 +6,14 @@ import type { SignalType } from './catalog';
  * A ready-made custom agent. Templates follow the same best practices as the built-in roles: one clear job,
  * an explicit limit, a safe approval default, and only the signals the work needs.
  */
-export interface AgentTemplateWork {
+interface AgentTemplateWork {
   kind: 'event' | 'schedule' | 'manual';
   eventTypes?: SignalType[];
   cron?: string;
   note: string;
 }
 
-export interface AgentTemplateCheck {
+interface AgentTemplateCheck {
   label: string;
   input: string;
   /** What the owner should confirm in the result. */
