@@ -72,7 +72,7 @@ export function TrustReport({
               <button
                 type="button"
                 className="btn btn-sm"
-                aria-label={`Change ${dept.name} check frequency in Organization`}
+                aria-label={`Change in Organization: ${dept.name} check frequency`}
                 onClick={() => onNavigate('/organization')}
               >
                 Change in Organization <ArrowRight size={13} />
