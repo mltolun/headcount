@@ -86,6 +86,9 @@ try {
   await open('/');
   await page.locator('#performance-title').scrollIntoViewIfNeeded();
   await shoot('performance');
+  await open('/settings');
+  await page.locator('section.setting-card', { hasText: 'Model provider' }).scrollIntoViewIfNeeded();
+  await shoot('provider');
   // The Connect section in Settings quotes its own address; show a real-looking one instead of this test server.
   await open('/settings#connect');
   await page.evaluate((local) => {

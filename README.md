@@ -121,6 +121,8 @@ Headcount starts with simulated work. In **Settings** you can switch to:
 - **Workers AI**, which is billed to your Cloudflare account. The default model is `@cf/openai/gpt-oss-120b`.
 - **Any OpenAI-compatible provider**, using your own API key entered in **Settings**. The key is stored encrypted, only its last four characters are shown, and it is only sent to the https base URL you save.
 
+![Model provider in Settings, set to Simulation, with the model and monthly budget](docs/screenshots/provider.jpg)
+
 A monthly budget and a daily limit stop live runs when you reach them. Spending is an estimate, so set a limit with your provider too.
 
 Models make mistakes. In our tests, two of them asked to refund $98 for a duplicate $49 charge. Headcount lists figures that were not in the original message, but always check before approving.
