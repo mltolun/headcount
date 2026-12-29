@@ -18,7 +18,7 @@ import { outputWarning, stripLinks } from './security/output';
 import type { DraftArtifact, SimulationResult } from './simulation';
 import type { Env } from './types';
 
-interface ChatMessage {
+export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
 }
@@ -351,6 +351,34 @@ async function callOpenAiCompatible(
     throw retryable ? new Error(message) : new PermanentError(message);
   }
   return extractContent(await res.json());
+}
+
+/** One plain text answer from the configured live provider, with estimated usage. */
+export async function callModelText(params: {
+  env: Env;
+  settings: Settings;
+  messages: ChatMessage[];
+  maxTokens: number;
+  sessionId: string;
+}): Promise<{ content: string; tokens_in: number; tokens_out: number; cost_usd: number; truncated: boolean }> {
+  const { env, settings, messages } = params;
+  let call: ModelAnswer;
+  if (settings.provider === 'workers_ai') {
+    call = await callWorkersAi(env, settings.model, messages, params.maxTokens);
+  } else if (settings.provider === 'openai_compatible') {
+    call = await callOpenAiCompatible(env, settings, messages, params.maxTokens, params.sessionId);
+  } else {
+    throw new PermanentError('Connect a live model in Settings to review feedback with AI.');
+  }
+  const tokensIn = call.tokensIn ?? Math.ceil(messages.reduce((s, m) => s + m.content.length, 0) / 4);
+  const tokensOut = call.tokensOut ?? Math.ceil(call.content.length / 4);
+  return {
+    content: call.content,
+    tokens_in: tokensIn,
+    tokens_out: tokensOut,
+    cost_usd: (tokensIn * settings.price_in_usd + tokensOut * settings.price_out_usd) / 1_000_000,
+    truncated: call.truncated,
+  };
 }
 
 /** Run one agent against Workers AI or an OpenAI-compatible endpoint through the mandatory security gateway. */

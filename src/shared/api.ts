@@ -1,11 +1,13 @@
 import type {
   Agent,
+  AgentImprovement,
   Approval,
   ApprovalListResponse,
   CaseCreationResponse,
   ConnectResponse,
   Department,
   Evaluation,
+  ImprovementListResponse,
   OrgResponse,
   OverviewResponse,
   PerformanceResponse,
@@ -51,6 +53,10 @@ export interface ApiResponses {
   'POST /api/agents/{id}/add': { agent: Agent };
   'DELETE /api/agents/{id}': { ok: boolean };
   'POST /api/agents/{id}/run': Started;
+  'POST /api/agents/{id}/improve': { review: AgentImprovement };
+  'GET /api/improvements': ImprovementListResponse;
+  'POST /api/improvements/{id}/apply': { improvement: AgentImprovement; agent: Agent };
+  'POST /api/improvements/{id}/dismiss': { improvement: AgentImprovement };
   'GET /api/runs': RunListResponse;
   'GET /api/runs/{id}': { run: Run };
   'POST /api/runs/{id}/evaluate': { evaluation: Evaluation };

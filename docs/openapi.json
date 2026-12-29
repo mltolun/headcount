@@ -2957,6 +2957,221 @@
           }
         }
       }
+    },
+    "/api/agents/{id}/improve": {
+      "post": {
+        "summary": "Review an agent's new feedback now",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "review": {
+                      "$ref": "#/components/schemas/AgentImprovement"
+                    }
+                  },
+                  "required": [
+                    "review"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/improvements": {
+      "get": {
+        "summary": "List feedback suggestions and review history",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "all"
+              ]
+            }
+          },
+          {
+            "name": "agent",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImprovementListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/improvements/{id}/apply": {
+      "post": {
+        "summary": "Apply a feedback suggestion to an agent's guidance",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "improvement": {
+                      "$ref": "#/components/schemas/AgentImprovement"
+                    },
+                    "agent": {
+                      "$ref": "#/components/schemas/Agent"
+                    }
+                  },
+                  "required": [
+                    "improvement",
+                    "agent"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/improvements/{id}/dismiss": {
+      "post": {
+        "summary": "Dismiss a feedback suggestion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "improvement": {
+                      "$ref": "#/components/schemas/AgentImprovement"
+                    }
+                  },
+                  "required": [
+                    "improvement"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4240,6 +4455,10 @@
               "null"
             ],
             "description": "Why it has nothing to do, if so."
+          },
+          "pending_improvements": {
+            "type": "number",
+            "description": "Feedback suggestions waiting for the owner's review."
           }
         },
         "required": [
@@ -4266,6 +4485,234 @@
           "lead.added",
           "charge.created"
         ]
+      },
+      "AgentImprovement": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "agent_id": {
+            "type": "string"
+          },
+          "department_id": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ImprovementStatus"
+          },
+          "previous_instructions": {
+            "type": "string"
+          },
+          "proposed_instructions": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "feedback": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImprovementFeedback"
+            }
+          },
+          "feedback_count": {
+            "type": "number"
+          },
+          "first_feedback_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_feedback_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tokens_in": {
+            "type": "number"
+          },
+          "tokens_out": {
+            "type": "number"
+          },
+          "cost_usd": {
+            "type": "number"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "department_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "agent_id",
+          "department_id",
+          "status",
+          "previous_instructions",
+          "proposed_instructions",
+          "summary",
+          "feedback",
+          "feedback_count",
+          "first_feedback_at",
+          "last_feedback_at",
+          "provider",
+          "model",
+          "tokens_in",
+          "tokens_out",
+          "cost_usd",
+          "error",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "decided_at"
+        ],
+        "additionalProperties": false,
+        "description": "A background review of an agent's feedback, and the guidance update it proposes or recorded."
+      },
+      "ImprovementStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "running",
+          "pending",
+          "no_change",
+          "applied",
+          "dismissed",
+          "failed"
+        ]
+      },
+      "ImprovementFeedback": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Verdict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "decision"
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "run_summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "run_id",
+          "score",
+          "verdict",
+          "note",
+          "source",
+          "created_at",
+          "run_summary"
+        ],
+        "additionalProperties": false,
+        "description": "One rating or approval note a background review read."
+      },
+      "ImprovementListResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentImprovement"
+            }
+          },
+          "pending": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "pending",
+          "total"
+        ],
+        "additionalProperties": false
       },
       "RunListResponse": {
         "type": "object",
@@ -4602,6 +5049,10 @@
                     "null"
                   ],
                   "description": "Why it has nothing to do, if so."
+                },
+                "pending_improvements": {
+                  "type": "number",
+                  "description": "Feedback suggestions waiting for the owner's review."
                 }
               },
               "required": [

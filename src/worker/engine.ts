@@ -20,6 +20,7 @@ import {
   settingStatement,
 } from './lib';
 import { MAX_TOKENS, callLlm } from './llm';
+import { queueNextFeedbackReview } from './improvements';
 import { checkProposals, closeProductRun, decisionStatements, productContext, proposalStatements } from './products';
 import { getAgent, getApproval, getDepartment, getEvaluation, getRun, type AgentRow } from './repo';
 import { evaluateGateway, isBlockedDecision, SecurityBlockedError } from './security/gateway';
@@ -184,13 +185,26 @@ export async function liveUsage(
   env: Env,
   now = new Date(),
 ): Promise<{ month_spend_usd: number; live_calls_today: number }> {
-  const row = await env.DB.prepare(
-    `SELECT COALESCE(SUM(cost_usd), 0) AS spend, COALESCE(SUM(CASE WHEN started_at >= ? THEN attempts END), 0) AS calls
-     FROM runs WHERE provider IN ('workers_ai', 'openai_compatible') AND created_at >= ?`,
-  )
-    .bind(dayStartIso(now), monthStartIso(now))
-    .first<{ spend: number; calls: number }>();
-  return { month_spend_usd: Number(row?.spend ?? 0), live_calls_today: Number(row?.calls ?? 0) };
+  const [runs, reviews] = await Promise.all([
+    env.DB.prepare(
+      `SELECT COALESCE(SUM(cost_usd), 0) AS spend, COALESCE(SUM(CASE WHEN started_at >= ? THEN attempts END), 0) AS calls
+       FROM runs WHERE provider IN ('workers_ai', 'openai_compatible') AND created_at >= ?`,
+    )
+      .bind(dayStartIso(now), monthStartIso(now))
+      .first<{ spend: number; calls: number }>(),
+    env.DB.prepare(
+      `SELECT COALESCE(SUM(cost_usd), 0) AS spend,
+              COALESCE(SUM(CASE WHEN started_at >= ? THEN 1 ELSE 0 END), 0) AS calls
+       FROM agent_feedback_reviews
+       WHERE provider IN ('workers_ai', 'openai_compatible') AND created_at >= ?`,
+    )
+      .bind(dayStartIso(now), monthStartIso(now))
+      .first<{ spend: number; calls: number }>(),
+  ]);
+  return {
+    month_spend_usd: Number(runs?.spend ?? 0) + Number(reviews?.spend ?? 0),
+    live_calls_today: Number(runs?.calls ?? 0) + Number(reviews?.calls ?? 0),
+  };
 }
 
 /** Set aside for each call in progress, until its real cost is known. */
@@ -666,6 +680,12 @@ export async function purgeOldData(env: Env, retentionDays: number, now: Date): 
     env.DB.prepare(
       'DELETE FROM audit_log WHERE id IN (SELECT id FROM audit_log WHERE created_at < ? ORDER BY created_at LIMIT ?)',
     ).bind(cutoff, PURGE_BATCH),
+    env.DB.prepare(
+      `DELETE FROM agent_feedback_reviews WHERE id IN (
+         SELECT id FROM agent_feedback_reviews
+         WHERE created_at < ? AND status IN ('no_change', 'applied', 'dismissed', 'failed')
+         ORDER BY created_at LIMIT ?)`,
+    ).bind(cutoff, PURGE_BATCH),
   ]);
 }
 
@@ -751,6 +771,12 @@ export async function runScheduler(env: Env, now: Date = new Date()): Promise<Sc
       null,
       `Set next run for ${result.initialized} agent${result.initialized === 1 ? '' : 's'}`,
     );
+  try {
+    await queueNextFeedbackReview(env, now);
+  } catch (err) {
+    console.error('feedback review scheduling failed', safeError(err));
+    result.errors++;
+  }
   return result;
 }
 
@@ -989,11 +1015,19 @@ export async function importSignals(
 
 export async function clearDemoData(env: Env): Promise<void> {
   await env.DB.batch([
+    env.DB.prepare(
+      `DELETE FROM agent_feedback_reviews WHERE EXISTS (
+         SELECT 1 FROM json_each(agent_feedback_reviews.feedback_snapshot) j
+         JOIN runs r ON r.id = json_extract(j.value, '$.run_id') WHERE r.trigger = 'seed')`,
+    ),
     env.DB.prepare("DELETE FROM runs WHERE trigger = 'seed'"),
     env.DB.prepare(
       'UPDATE agents SET last_run_at = (SELECT MAX(finished_at) FROM runs WHERE runs.agent_id = agents.id)',
     ),
     env.DB.prepare("DELETE FROM signals WHERE id LIKE 'sig-seed-%'"),
+    env.DB.prepare(
+      'DELETE FROM agent_feedback_seen WHERE NOT EXISTS (SELECT 1 FROM evaluations e WHERE e.id = agent_feedback_seen.evaluation_id)',
+    ),
     env.DB.prepare(
       "DELETE FROM audit_log WHERE action = 'seeded' OR entity_id LIKE '%-seed-%' OR detail IN ('Scheduler armed for 14 recurring agents', 'Set the next run for 16 demo agents')",
     ),
@@ -1038,7 +1072,15 @@ export async function startForReal(env: Env, input: StartInput): Promise<{ remov
          OR entity_id IN (SELECT id FROM approvals WHERE run_id IN (${fakeRuns})) OR entity_id IN (${fakeSignals})`,
     ),
     env.DB.prepare(`DELETE FROM signals WHERE id IN (${fakeSignals})`),
+    env.DB.prepare(
+      `DELETE FROM agent_feedback_reviews WHERE EXISTS (
+         SELECT 1 FROM json_each(agent_feedback_reviews.feedback_snapshot) j
+         JOIN runs r ON r.id = json_extract(j.value, '$.run_id') WHERE ${fake})`,
+    ),
     env.DB.prepare(`DELETE FROM runs WHERE ${fake}`),
+    env.DB.prepare(
+      'DELETE FROM agent_feedback_seen WHERE NOT EXISTS (SELECT 1 FROM evaluations e WHERE e.id = agent_feedback_seen.evaluation_id)',
+    ),
     env.DB.prepare(
       `UPDATE agents SET last_run_at = (SELECT MAX(finished_at) FROM runs WHERE runs.agent_id = agents.id),
          next_run_at = NULL, added = 0, enabled = 0, updated_at = ?`,

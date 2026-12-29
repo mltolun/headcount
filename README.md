@@ -93,6 +93,8 @@ Wrangler warns that `ai` and `secrets` are missing from `env.local`. Both are ex
 
 **You rate the work.** Ratings and approvals make up a trust score. When a department does well, Headcount suggests checking it less. When it does badly, it suggests checking more. Nothing changes until you agree.
 
+**Feedback also improves your agents.** In the background, Headcount reads new ratings and approval notes for each agent and drafts an updated guidance suggestion. Suggestions wait on **Organization** and in the agent drawer with the feedback they came from; apply or dismiss them, and see what was proposed, applied, or failed in the history and activity log. Applied guidance affects future runs only.
+
 ![Autonomy and suggestions for each department](docs/screenshots/performance.jpg)
 
 New words here? See the [glossary](docs/glossary.md).

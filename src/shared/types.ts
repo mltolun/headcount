@@ -122,6 +122,8 @@ export interface Agent {
   feeds?: { kind: 'event' | 'schedule' | 'manual'; label: string }[];
   /** Why it has nothing to do, if so. */
   feed_warning?: string | null;
+  /** Feedback suggestions waiting for the owner's review. */
+  pending_improvements?: number;
 }
 
 export interface Artifact {
@@ -198,6 +200,53 @@ export interface Evaluation {
   source: 'owner' | 'decision' | 'seed';
   created_by: string | null;
   created_at: string;
+}
+
+export type ImprovementStatus = 'queued' | 'running' | 'pending' | 'no_change' | 'applied' | 'dismissed' | 'failed';
+
+/** One rating or approval note a background review read. */
+export interface ImprovementFeedback {
+  id: string;
+  run_id: string;
+  score: number | null;
+  verdict: Verdict | null;
+  note: string | null;
+  source: 'owner' | 'decision';
+  created_at: string;
+  run_summary: string | null;
+}
+
+/** A background review of an agent's feedback, and the guidance update it proposes or recorded. */
+export interface AgentImprovement {
+  id: string;
+  agent_id: string;
+  department_id: DepartmentId | string;
+  status: ImprovementStatus;
+  previous_instructions: string;
+  proposed_instructions: string | null;
+  summary: string | null;
+  feedback: ImprovementFeedback[];
+  feedback_count: number;
+  first_feedback_at: string | null;
+  last_feedback_at: string | null;
+  provider: string | null;
+  model: string | null;
+  tokens_in: number;
+  tokens_out: number;
+  cost_usd: number;
+  error: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  decided_at: string | null;
+  agent_name?: string;
+  department_name?: string;
+}
+
+export interface ImprovementListResponse {
+  items: AgentImprovement[];
+  pending: number;
+  total: number;
 }
 
 export interface Run {

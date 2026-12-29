@@ -17,6 +17,8 @@
 | **Autonomy** | How much ordinary work skips a spot check, per department. At 80%, about one run in five waits for you |
 | **Rating** | Your score of a finished run, from 1 to 5 |
 | **Trust score** | A number out of 100 made from your ratings and approvals. Headcount uses it to suggest an autonomy change |
+| **Feedback coach** | The background review that reads new ratings and approval notes for an agent and proposes an update to its guidance, which waits for the owner to apply or dismiss |
+| **Guidance suggestion** | A proposed change to an agent's guidance, with the feedback it was built from and a record of whether it was applied, dismissed, or needed no change |
 | **Simulation** | The starting mode. Made-up example work, with no model and no cost |
 | **Live model** | Workers AI or an OpenAI-compatible provider |
 | **Product** | A connected tool, such as your website, that sends events, fetches your decisions, and carries them out |

@@ -49,6 +49,7 @@ export interface AgentRow {
   week: number;
   pending_approvals?: number;
   runs_7d?: number;
+  pending_improvements?: number;
   department_name?: string;
 }
 
@@ -123,6 +124,7 @@ export function mapAgent(row: AgentRow): Agent {
     schedule_label: schedule_cron ? humanCron(schedule_cron, schedule_tz) : 'Manual only',
     pending_approvals: row.pending_approvals !== undefined ? Number(row.pending_approvals) : undefined,
     runs_7d: row.runs_7d !== undefined ? Number(row.runs_7d) : undefined,
+    pending_improvements: row.pending_improvements !== undefined ? Number(row.pending_improvements) : undefined,
   };
 }
 
@@ -262,7 +264,8 @@ export async function listDepartments(env: Db): Promise<Department[]> {
 export async function listAgentsWithCounts(env: Db, runsSince: string): Promise<Agent[]> {
   const { results } = await env.DB.prepare(
     `SELECT a.*, (SELECT COUNT(*) FROM approvals ap WHERE ap.agent_id = a.id AND ap.status = 'pending') AS pending_approvals,
-            (SELECT COUNT(*) FROM runs r WHERE r.agent_id = a.id AND r.created_at >= ?) AS runs_7d
+            (SELECT COUNT(*) FROM runs r WHERE r.agent_id = a.id AND r.created_at >= ?) AS runs_7d,
+            (SELECT COUNT(*) FROM agent_feedback_reviews fr WHERE fr.agent_id = a.id AND fr.status = 'pending') AS pending_improvements
      FROM agents a`,
   )
     .bind(runsSince)

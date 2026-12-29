@@ -1,7 +1,8 @@
 import { safeError } from './lib';
 import { app } from './app';
 import { executeRun, runScheduler } from './engine';
-import type { Env, RunQueueMessage } from './types';
+import { executeFeedbackReview } from './improvements';
+import type { Env, QueueMessage } from './types';
 
 /** API responses only. Pages are served as static assets and get their headers from public/_headers. */
 function harden(response: Response): Response {
@@ -31,16 +32,23 @@ export default {
 
   async queue(batch, env) {
     for (const message of batch.messages) {
-      const body = message.body as RunQueueMessage | undefined;
-      if (!body || body.type !== 'run' || typeof body.runId !== 'string') {
+      const body = message.body as QueueMessage | undefined;
+      if (!body) {
         message.ack();
         continue;
       }
       try {
-        await executeRun(env, body.runId);
+        if (body.type === 'run' && typeof body.runId === 'string') {
+          await executeRun(env, body.runId);
+        } else if (body.type === 'feedback' && typeof body.reviewId === 'string') {
+          await executeFeedbackReview(env, body.reviewId);
+        } else {
+          message.ack();
+          continue;
+        }
         message.ack();
       } catch (err) {
-        console.error('queue run failed', body.runId, safeError(err));
+        console.error('queue task failed', safeError(err));
         message.retry({ delaySeconds: 10 * 2 ** (message.attempts - 1) });
       }
     }

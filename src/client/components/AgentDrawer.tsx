@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   CalendarClock,
@@ -10,6 +10,7 @@ import {
   Plus,
   Save,
   ShieldAlert,
+  Sparkles,
   TriangleAlert,
   UserMinus,
   UserRound,
@@ -18,11 +19,12 @@ import {
 } from 'lucide-react';
 import { profileOf, type GateMode } from '@shared/agents';
 import { CRON_PRESETS, SIGNAL_TYPES, TIMEZONES, type SignalType } from '@shared/catalog';
-import type { Agent, Department } from '@shared/types';
+import type { Agent, AgentImprovement, Department, ImprovementListResponse, ImprovementStatus } from '@shared/types';
 import { api, patch, post } from '../api';
 import { eventTypeLabel } from '../labels';
 import { formatDateTime, formatRelative, friendlyError, scheduleHint } from '../utils';
 import { AgentRole, Guidance } from './AgentRole';
+import { ImprovementCard } from './ImprovementCard';
 import { Badge, DeptChip, Drawer, Spinner, Switch, useToast } from './ui';
 
 interface AgentDrawerProps {
@@ -68,6 +70,42 @@ export function AgentDrawer({
   const [running, setRunning] = useState(false);
   const [runInput, setRunInput] = useState('');
   const [savedFlash, setSavedFlash] = useState(false);
+  const [improvements, setImprovements] = useState<AgentImprovement[] | null>(null);
+  const [improving, setImproving] = useState(false);
+
+  const loadImprovements = useCallback(async () => {
+    try {
+      const res = await api<ImprovementListResponse>(
+        `/api/improvements?status=all&agent=${encodeURIComponent(agent.id)}&limit=12`,
+      );
+      setImprovements(res.items);
+    } catch {
+      // The drawer still works if the improvement history cannot load.
+    }
+  }, [agent.id]);
+
+  useEffect(() => {
+    void loadImprovements();
+    const poll = window.setInterval(() => void loadImprovements(), 5_000);
+    return () => window.clearInterval(poll);
+  }, [loadImprovements]);
+
+  async function checkFeedback() {
+    setImproving(true);
+    try {
+      const res = await post<{ review: AgentImprovement }>(`/api/agents/${agent.id}/improve`);
+      if (res.review.status === 'pending') toast.success('Feedback suggestion ready to review.');
+      else if (res.review.status === 'no_change') toast.info(res.review.summary || 'No guidance change needed.');
+      else if (res.review.status === 'failed') toast.error(res.review.error || 'Feedback review failed.');
+      else toast.info('Feedback review started. The suggestion will appear here when it is ready.');
+      await loadImprovements();
+      onChanged();
+    } catch (err) {
+      toast.error(friendlyError(err));
+    } finally {
+      setImproving(false);
+    }
+  }
 
   const presetMatch = CRON_PRESETS.find((p) => p.cron === cron);
   const scheduleChoice = cron === null ? NO_SCHEDULE : presetMatch ? presetMatch.cron : CUSTOM;
@@ -176,6 +214,12 @@ export function AgentDrawer({
             {agent.enabled && agent.next_run_at_effective ? (
               <Badge tone="neutral">
                 <Clock size={11} /> Next {formatRelative(agent.next_run_at_effective)}
+              </Badge>
+            ) : null}
+            {agent.pending_improvements ? (
+              <Badge tone="yellow">
+                <Sparkles size={11} /> {agent.pending_improvements} suggestion
+                {agent.pending_improvements === 1 ? '' : 's'}
               </Badge>
             ) : null}
           </div>
@@ -341,6 +385,24 @@ export function AgentDrawer({
           <FileText size={13} aria-hidden="true" /> Your guidance
         </div>
         <Guidance id="agent-guidance" placeholder={profile?.ask} value={instructions} onChange={setInstructions} />
+
+        <div className="section-label">
+          <Sparkles size={13} aria-hidden="true" /> Feedback &amp; improvements
+        </div>
+        <AgentImprovements
+          items={improvements}
+          busy={improving}
+          onCheck={() => void checkFeedback()}
+          onChanged={() => {
+            void loadImprovements();
+            onChanged();
+          }}
+          onApplied={(updated) => {
+            setInstructions(updated.instructions);
+            onSaved(updated);
+            onChanged();
+          }}
+        />
 
         <div className="section-label">
           <ShieldAlert size={13} aria-hidden="true" /> What needs your approval
@@ -515,5 +577,84 @@ export function AgentDrawer({
         </div>
       </div>
     </Drawer>
+  );
+}
+
+const IMPROVEMENT_STATUS: Record<
+  ImprovementStatus,
+  { label: string; tone: 'neutral' | 'green' | 'yellow' | 'red' | 'blue' }
+> = {
+  queued: { label: 'Queued', tone: 'blue' },
+  running: { label: 'Reading feedback', tone: 'blue' },
+  pending: { label: 'Ready to review', tone: 'yellow' },
+  no_change: { label: 'No change needed', tone: 'neutral' },
+  applied: { label: 'Applied', tone: 'green' },
+  dismissed: { label: 'Dismissed', tone: 'neutral' },
+  failed: { label: 'Review failed', tone: 'red' },
+};
+
+function AgentImprovements({
+  items,
+  busy,
+  onCheck,
+  onChanged,
+  onApplied,
+}: {
+  items: AgentImprovement[] | null;
+  busy: boolean;
+  onCheck: () => void;
+  onChanged: () => void;
+  onApplied: (agent: Agent) => void;
+}) {
+  const pending = items?.find((item) => item.status === 'pending') ?? null;
+  const active = items?.find((item) => item.status === 'queued' || item.status === 'running') ?? null;
+  const history = (items ?? []).filter(
+    (item) => item.status !== 'pending' && item.status !== 'queued' && item.status !== 'running',
+  );
+
+  return (
+    <div className="agent-improvements">
+      <p className="muted feedback-note">
+        Headcount reads new ratings and approval notes in the background and drafts guidance updates here. Nothing
+        changes until you apply a suggestion.
+      </p>
+      <div className="improvement-drawer-actions">
+        <button type="button" className="btn btn-sm" onClick={onCheck} disabled={busy || Boolean(pending || active)}>
+          {busy ? <Spinner size={13} /> : <Sparkles size={13} />} Check feedback now
+        </button>
+        {active ? (
+          <span className="muted feedback-inline-status">
+            <Spinner size={12} /> Reading recent feedback…
+          </span>
+        ) : null}
+      </div>
+      {pending ? (
+        <ImprovementCard improvement={pending} onChanged={onChanged} onApplied={onApplied} />
+      ) : items === null ? (
+        <div className="empty-mini">Loading feedback history…</div>
+      ) : history.length ? (
+        <ul className="improvement-history">
+          {history.slice(0, 4).map((item) => {
+            const status = IMPROVEMENT_STATUS[item.status];
+            return (
+              <li key={item.id}>
+                <Badge tone={status.tone}>{status.label}</Badge>
+                <div className="improvement-history-body">
+                  <strong>
+                    {item.status === 'failed' ? item.error || 'The review failed.' : item.summary || status.label}
+                  </strong>
+                  <span className="muted">
+                    {formatRelative(item.decided_at || item.finished_at || item.created_at)} · {item.feedback_count}{' '}
+                    feedback item{item.feedback_count === 1 ? '' : 's'}
+                  </span>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <div className="empty-mini">No feedback has been reviewed yet.</div>
+      )}
+    </div>
   );
 }

@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, api, post } from '../../src/client/api';
 import { FailureNotice } from '../../src/client/components/FailureNotice';
-import { Markdown } from '../../src/client/components/ui';
+import { ImprovementCard } from '../../src/client/components/ImprovementCard';
+import { Markdown, ToastProvider } from '../../src/client/components/ui';
 import {
   decisionMessage,
   formatAmount,
@@ -89,6 +90,62 @@ describe('FailureNotice', () => {
     expect(html).toContain('do not retry this run automatically');
     expect(html).not.toContain('MissingSessionID');
     expect(html).not.toContain('{&quot;');
+  });
+});
+
+describe('ImprovementCard', () => {
+  it('shows the feedback, the suggested guidance, and apply controls', () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        ToastProvider,
+        null,
+        createElement(ImprovementCard, {
+          improvement: {
+            id: 'fbr-1',
+            agent_id: 'support-reply',
+            department_id: 'support',
+            status: 'pending',
+            previous_instructions: '',
+            proposed_instructions: 'Keep replies under 80 words.',
+            summary: 'Require concise replies.',
+            feedback: [
+              {
+                id: 'eval-1',
+                run_id: 'run-1',
+                score: 2,
+                verdict: 'needs_work',
+                note: 'Keep replies short.',
+                source: 'owner',
+                created_at: new Date().toISOString(),
+                run_summary: 'A long reply.',
+              },
+            ],
+            feedback_count: 1,
+            first_feedback_at: new Date().toISOString(),
+            last_feedback_at: new Date().toISOString(),
+            provider: 'simulation',
+            model: 'simulation',
+            tokens_in: 0,
+            tokens_out: 0,
+            cost_usd: 0,
+            error: null,
+            created_at: new Date().toISOString(),
+            started_at: null,
+            finished_at: null,
+            decided_at: null,
+            agent_name: 'First responder',
+            department_name: 'Support',
+          },
+          onChanged: () => undefined,
+        }),
+      ),
+    );
+    expect(html).toContain('First responder');
+    expect(html).toContain('Keep replies short.');
+    expect(html).toContain('Keep replies under 80 words.');
+    expect(html).toContain('Apply to guidance');
+    expect(html).toContain('Dismiss');
+    expect(html).toContain('Changes future runs only');
   });
 });
 

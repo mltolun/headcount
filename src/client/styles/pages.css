@@ -1155,3 +1155,254 @@ summary.fold {
   font-size: 13px;
   font-weight: 650;
 }
+
+/* ── Feedback improvements ─────────────────────────────────── */
+
+.improvement-inbox {
+  margin-bottom: 16px;
+}
+
+.improvement-inbox-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.improvement-inbox-head .card-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.improvement-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.improvement-card {
+  border: 1.2px solid #c9c1b1;
+  border-radius: 12px;
+  background: #fff;
+  padding: 13px 14px;
+}
+
+.improvement-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.improvement-title {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  margin: 0;
+}
+
+.improvement-dept {
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.improvement-summary {
+  margin: 8px 0 10px;
+  font-size: 13.2px;
+  line-height: 1.45;
+}
+
+.improvement-feedback {
+  font-size: 12.5px;
+}
+
+.improvement-feedback summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.improvement-feedback ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 230px;
+  overflow: auto;
+}
+
+.improvement-feedback li {
+  padding: 8px 9px;
+  background: #f7f3e8;
+  border: 1px solid #e5ded0;
+  border-radius: 8px;
+}
+
+.improvement-feedback-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+  font-size: 11.5px;
+}
+
+.improvement-feedback p {
+  margin: 2px 0;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.improvement-run {
+  margin-top: 3px;
+  font-size: 11.4px;
+  line-height: 1.35;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.improvement-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 11px 0;
+}
+
+.improvement-compare > div {
+  min-width: 0;
+}
+
+.improvement-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.improvement-compare pre {
+  margin: 0;
+  padding: 9px 10px;
+  max-height: 190px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #faf7ef;
+  border: 1px solid #d8d0c0;
+  border-radius: 8px;
+  font-family: var(--font-body);
+  font-size: 11.8px;
+  line-height: 1.45;
+}
+
+.improvement-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.improvement-hint {
+  font-size: 11px;
+}
+
+.improvement-side {
+  background: #fff8df;
+}
+
+.feedback-note {
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 0 0 8px;
+}
+
+.improvement-drawer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.feedback-inline-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+}
+
+.improvement-history {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.improvement-history li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #d8d1c2;
+}
+
+.improvement-history-body {
+  min-width: 0;
+}
+
+.improvement-history-body strong {
+  display: block;
+  font-size: 12.3px;
+  font-weight: 650;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.improvement-history-body span {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+}
+
+.agent-box-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-suggestion-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border: 1.1px solid var(--ink);
+  border-radius: 999px;
+  background: var(--yellow);
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+@media (max-width: 620px) {
+  .improvement-compare {
+    grid-template-columns: 1fr;
+  }
+}

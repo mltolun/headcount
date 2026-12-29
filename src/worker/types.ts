@@ -7,7 +7,7 @@ export interface Env {
   INJECTION_FILTER?: string;
   DB: D1Database;
   ASSETS: Fetcher;
-  RUN_QUEUE?: Queue<RunQueueMessage>;
+  RUN_QUEUE?: Queue<QueueMessage>;
   AI?: AiBinding;
   /** Optional: fixes the passcode. Otherwise the owner creates one in the browser. */
   APP_PASSWORD?: string;
@@ -16,10 +16,17 @@ export interface Env {
   SESSION_SECRET?: string;
 }
 
-export interface RunQueueMessage {
+interface RunQueueMessage {
   type: 'run';
   runId: string;
 }
+
+interface FeedbackQueueMessage {
+  type: 'feedback';
+  reviewId: string;
+}
+
+export type QueueMessage = RunQueueMessage | FeedbackQueueMessage;
 
 export interface AppEnv {
   Bindings: Env;

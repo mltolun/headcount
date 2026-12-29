@@ -17,6 +17,7 @@ import {
   type Agent,
   type ApprovalListResponse,
   type Department,
+  type ImprovementListResponse,
   type Provider,
   type SettingsResponse,
 } from '@shared/types';
@@ -46,6 +47,7 @@ interface ShellInfo {
   owner: string;
   provider: Provider;
   pendingCount: number;
+  pendingImprovements: number;
 }
 
 const NAV: { path: string; label: string; icon: ReactNode }[] = [
@@ -84,15 +86,17 @@ function AppInner() {
 
   const loadShell = useCallback(async () => {
     try {
-      const [settingsRes, pendingRes] = await Promise.all([
+      const [settingsRes, pendingRes, improvementsRes] = await Promise.all([
         api<SettingsResponse>('/api/settings'),
         api<ApprovalListResponse>('/api/approvals?status=pending&limit=1'),
+        api<ImprovementListResponse>('/api/improvements?status=pending&limit=1'),
       ]);
       setShell({
         orgName: settingsRes.settings.org_name,
         owner: settingsRes.settings.owner_name,
         provider: settingsRes.settings.provider,
         pendingCount: pendingRes.total,
+        pendingImprovements: improvementsRes.pending,
       });
     } catch {
       // A 401 is handled globally by the hc:unauthorized listener. Other errors keep the last shell.
@@ -157,13 +161,18 @@ function AppInner() {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  // Light polling keeps the Approvals badge honest while the tab is open.
+  // Light polling keeps the approval and feedback badges honest while the tab is open.
   useEffect(() => {
     if (auth.phase !== 'ready') return;
     const poll = window.setInterval(async () => {
       try {
-        const res = await api<ApprovalListResponse>('/api/approvals?status=pending&limit=1');
-        setShell((prev) => (prev ? { ...prev, pendingCount: res.total } : prev));
+        const [approvals, improvements] = await Promise.all([
+          api<ApprovalListResponse>('/api/approvals?status=pending&limit=1'),
+          api<ImprovementListResponse>('/api/improvements?status=pending&limit=1'),
+        ]);
+        setShell((prev) =>
+          prev ? { ...prev, pendingCount: approvals.total, pendingImprovements: improvements.pending } : prev,
+        );
       } catch {
         /* handled globally on 401 */
       }
@@ -299,6 +308,7 @@ function AppInner() {
 
   const owner = shell?.owner || 'You';
   const pendingCount = shell?.pendingCount ?? 0;
+  const pendingImprovements = shell?.pendingImprovements ?? 0;
   const provider = shell?.provider;
 
   return (
@@ -345,6 +355,14 @@ function AppInner() {
                 {item.path === '/approvals' && pendingCount > 0 ? (
                   <span className="nav-badge" title={`${pendingCount} waiting for you`}>
                     {pendingCount}
+                  </span>
+                ) : null}
+                {item.path === '/organization' && pendingImprovements > 0 ? (
+                  <span
+                    className="nav-badge"
+                    title={`${pendingImprovements} feedback suggestion${pendingImprovements === 1 ? '' : 's'} ready to review`}
+                  >
+                    {pendingImprovements}
                   </span>
                 ) : null}
               </button>

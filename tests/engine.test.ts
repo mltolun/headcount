@@ -12,7 +12,7 @@ import {
 } from '../src/worker/engine';
 import { storeProviderKey } from '../src/worker/credentials';
 import { csvCell, setSetting } from '../src/worker/lib';
-import type { Env, RunQueueMessage } from '../src/worker/types';
+import type { Env, QueueMessage } from '../src/worker/types';
 
 const base = testEnv as unknown as Env;
 
@@ -63,9 +63,13 @@ function failingDb(fragment: string, times = Infinity): D1Database {
   });
 }
 
-function recordingQueue(): { sent: string[]; queue: Queue<RunQueueMessage> } {
+function recordingQueue(): { sent: string[]; queue: Queue<QueueMessage> } {
   const sent: string[] = [];
-  const queue = { send: async (m: RunQueueMessage) => void sent.push(m.runId) } as unknown as Queue<RunQueueMessage>;
+  const queue = {
+    send: async (m: QueueMessage) => {
+      if (m.type === 'run') sent.push(m.runId);
+    },
+  } as unknown as Queue<QueueMessage>;
   return { sent, queue };
 }
 

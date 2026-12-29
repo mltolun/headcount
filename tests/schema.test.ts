@@ -61,6 +61,15 @@ it('answers every JSON endpoint as described', async () => {
   const approval = pending.items.find((a: { run_id: string }) => a.run_id === run.id);
   await call('POST /api/approvals/{id}/decide', approval.id, { decision: 'approved' });
   await call('POST /api/runs/{id}/evaluate', run.id, { score: 4, verdict: 'good' });
+  await call('POST /api/runs/{id}/evaluate', run.id, { score: 2, verdict: 'needs_work', note: 'Keep it shorter.' });
+  const improved = await call('POST /api/agents/{id}/improve', 'support-reply');
+  expect(improved.review.status).toBe('pending');
+  await call('GET /api/improvements');
+  await call('POST /api/improvements/{id}/apply', improved.review.id);
+  await call('POST /api/runs/{id}/evaluate', run.id, { score: 3, verdict: 'needs_work', note: 'Still too long.' });
+  const second = await call('POST /api/agents/{id}/improve', 'support-reply');
+  await call('POST /api/improvements/{id}/dismiss', second.review.id);
+  await call('GET /api/improvements', '', undefined, '?status=all');
   await call('POST /api/runs/{id}/rerun', run.id);
 
   const queued: Env = { ...env, RUN_QUEUE: { send: async () => undefined } as unknown as Env['RUN_QUEUE'] };

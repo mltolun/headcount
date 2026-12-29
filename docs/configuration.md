@@ -302,6 +302,17 @@ Sample size = numeric evaluations + decided approvals in the window. The recomme
 
 Recommendations are advice only. The Performance page shows the delta and an **Apply** button; nothing moves until you press it. Applying updates the department via `PATCH /api/departments/:id` and writes an audit entry. The API itself does not restrict manual dial changes — the owner can set any value 0–100 at any time.
 
+## Feedback coach
+
+Rates and approval notes are not only metrics: a background feedback review reads new per-agent feedback and drafts an update to that agent's **Your guidance** field. Nothing changes until the owner applies the suggestion.
+
+- **What it reads.** New or edited evaluations with an owner rating note, a verdict of `needs_work` or `bad`, or an approval note. A positive approval with no note is skipped. Each evaluation row has a fingerprint (updated time, score, verdict, note, source), stored in `agent_feedback_seen`, so unchanged feedback is not reviewed twice. Editing a rating makes it new feedback again. Seed/demo feedback is excluded.
+- **How it runs.** The minute scheduler starts at most one review at a time for an enabled agent on the team that has unread actionable feedback, no open suggestion, and no failed review in the last 15 minutes. It runs only while schedules are enabled; **Check feedback now** works even when schedules are paused. The review is stored in `agent_feedback_reviews` and travels on the `headcount-runs` queue (or inline when no queue is bound). In Simulation mode it builds a deterministic guidance addition from the notes and ratings without a model call. With a live provider it asks the configured model for a complete updated guidance text, keeping the agent's role, never rules, approval policy, and company facts unchanged. The proposed text and the model's summary are checked by the security gateway before being saved. Live feedback reviews count toward the same monthly budget and daily live-call limit as runs.
+- **Where the owner sees it.** Pending suggestions appear on **Organization** and in the agent drawer under **Feedback & improvements**; the Dashboard and sidebar show a count. The drawer also shows completed review history, failures, and a **Check feedback now** button (`POST /api/agents/:id/improve`). The activity log records proposals, no-change reviews, failures, applies, and dismissals.
+- **Apply or dismiss.** **Apply to guidance** replaces the agent's guidance only if it still matches the text the suggestion was built from; if the owner changed guidance meanwhile, the request returns `409` and the suggestion can be dismissed. **Dismiss** keeps current guidance. Either decision consumes that feedback batch. Applied changes affect future runs only and are audited as `agent.improved`.
+- **Simulation vs live.** In Simulation mode the deterministic proposal appends feedback notes under `Apply these lessons from recent feedback:`. Live models can merge, tighten, and generalize instead. If a review fails (provider error, bad model answer, or budget limit), the feedback is not consumed and the failure is shown in the drawer/activity log; the scheduler retries after 15 minutes. Security-filtered output is consumed as `no_change` instead of retrying forever.
+- **Tracking.** `GET /api/improvements?status=pending|all&agent=&limit=&offset=` lists suggestions and history with the exact feedback snapshot used, previous/proposed guidance, status, model, tokens, cost, and error. Audit actions use actor `coach` (`feedback.proposed`, `feedback.reviewed`, `feedback.failed`) or `owner` (`agent.improved`, `agent.improvement_dismissed`).
+
 ## Model providers
 
 Choose the provider in **Settings → Model provider**. The UI and API prevent switching to a provider that is not configured.
@@ -354,6 +365,10 @@ All `/api/*` routes require a valid `hc_session` cookie, except `/api/health`, `
 | `POST /api/agents/:id/add` | Body `{ feed, … }`; adds an agent to the team, switched off, or gives it more work |
 | `DELETE /api/agents/:id` | Takes an agent off the team; its work is kept |
 | `POST /api/agents/:id/run` | Body `{ input?, test? }`; creates and dispatches a manual run (`202`) |
+| `POST /api/agents/:id/improve` | Queues a feedback review for one agent now and returns `{ review }` (`409` when there is no new feedback) |
+| `GET /api/improvements?status=pending\|all&agent=&limit=&offset=` | Pending suggestions or review history, with the feedback each read and the proposed guidance |
+| `POST /api/improvements/:id/apply` | Applies a pending suggestion to the agent's guidance (`409` if guidance changed or it is no longer pending) |
+| `POST /api/improvements/:id/dismiss` | Dismisses a pending suggestion and consumes its feedback batch |
 | `GET /api/runs?department=&agent=&status=&q=&limit=&offset=` | Run list (newest first); `q` searches id, agent, summary, and input |
 | `GET /api/runs/:id` | Run with artifacts, approval, and evaluation |
 | `POST /api/runs/:id/evaluate` | Body `{ score: 1–5, verdict: good\|needs_work\|bad, note? }` |

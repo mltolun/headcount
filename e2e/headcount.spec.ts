@@ -267,6 +267,49 @@ test('a new user configures a case and a custom agent on Connect', async ({ page
   await page.keyboard.press('Escape');
 });
 
+test('feedback becomes a reviewable guidance suggestion and can be applied', async ({ page }) => {
+  await signIn(page);
+  const created = await page.request.post('/api/agents/content-idea/run', {
+    data: { input: 'How do I keep customer notes organized?' },
+  });
+  expect(created.ok()).toBe(true);
+  const run = (await created.json()).run as { id: string; status: string };
+  for (let i = 0; i < 30; i++) {
+    const detail = (await (await page.request.get(`/api/runs/${run.id}`)).json()) as { run: { status: string } };
+    if (!['queued', 'running'].includes(detail.run.status)) break;
+    await page.waitForTimeout(150);
+  }
+  const rated = await page.request.post(`/api/runs/${run.id}/evaluate`, {
+    data: { score: 2, verdict: 'needs_work', note: 'Make idea titles shorter and more concrete.' },
+  });
+  expect(rated.ok()).toBe(true);
+  const reviewed = await page.request.post('/api/agents/content-idea/improve');
+  expect(reviewed.ok()).toBe(true);
+  let reviewStatus = ((await reviewed.json()) as { review: { status: string } }).review.status;
+  for (let i = 0; i < 40 && reviewStatus !== 'pending'; i++) {
+    await page.waitForTimeout(150);
+    const list = (await (await page.request.get('/api/improvements?status=all&limit=5')).json()) as {
+      items: { agent_id: string; status: string }[];
+    };
+    reviewStatus = list.items.find((item) => item.agent_id === 'content-idea')?.status ?? reviewStatus;
+  }
+  expect(reviewStatus).toBe('pending');
+
+  await page.goto('/organization');
+  await expect(page.getByRole('heading', { name: /1 guidance update ready to review/ })).toBeVisible();
+  const card = page.locator('.improvement-card', { hasText: 'Idea miner' });
+  await expect(card).toBeVisible();
+  await expectAccessible(page);
+  await card.getByRole('button', { name: 'Apply to guidance' }).click();
+  await expect(page.getByText(/guidance updated/)).toBeVisible();
+  await expect(page.locator('.improvement-inbox')).toHaveCount(0);
+
+  await page.locator('.agent-box', { hasText: 'Idea miner' }).click();
+  const drawer = page.getByRole('dialog');
+  await expect(drawer.getByLabel('Your guidance')).toHaveValue(/Make idea titles shorter and more concrete/);
+  await expectAccessible(page);
+});
+
 // Last, because it removes the data the other tests read.
 test('the workspace can be started for real from Settings', async ({ page }) => {
   await signIn(page);

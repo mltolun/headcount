@@ -1,4 +1,4 @@
-import { Bot, ChevronRight, Lock, PauseCircle, Plus, TriangleAlert } from 'lucide-react';
+import { Bot, ChevronRight, Lock, PauseCircle, Plus, Sparkles, TriangleAlert } from 'lucide-react';
 import type { Agent, Department } from '@shared/types';
 import { deptColor, utcChip } from '../utils';
 
@@ -112,7 +112,16 @@ export function OrgChart({
                       ) : (
                         <PauseCircle size={13} aria-hidden="true" />
                       )}
-                      {agent.name}
+                      <span className="agent-box-title">{agent.name}</span>
+                      {agent.pending_improvements ? (
+                        <span
+                          className="agent-suggestion-chip"
+                          title={`${agent.pending_improvements} feedback suggestion${agent.pending_improvements === 1 ? '' : 's'} ready to review`}
+                        >
+                          <Sparkles size={10} aria-hidden="true" />
+                          {agent.pending_improvements}
+                        </span>
+                      ) : null}
                     </span>
                     <span className="agent-box-job">{agent.job}</span>
                     {!compact && (

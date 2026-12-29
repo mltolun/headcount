@@ -313,7 +313,7 @@
 
 .agent-box.paused {
   background: #f1ede4;
-  opacity: 0.72;
+  border-style: dashed;
 }
 
 .agent-box.is-running {

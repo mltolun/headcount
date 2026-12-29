@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
-import type { Agent, Department, OrgResponse } from '@shared/types';
+import { Plus, Sparkles } from 'lucide-react';
+import type { Agent, AgentImprovement, Department, ImprovementListResponse, OrgResponse } from '@shared/types';
 import { api } from '../api';
 import { CompanyNotes } from '../components/CompanyNotes';
 import type { AddAgentStart } from '../components/AddAgent';
 import { DeptNotes } from '../components/DeptNotes';
 import { EmptyTeam } from '../components/EmptyTeam';
+import { ImprovementCard } from '../components/ImprovementCard';
 import { OrgChart } from '../components/OrgChart';
 import { PageError, PageLoading } from '../components/ui';
 import { deptColor, friendlyError } from '../utils';
@@ -19,6 +20,7 @@ interface OrganizationProps {
 
 export function Organization({ tick, onOpenAgent, onNavigate, onAddAgent }: OrganizationProps) {
   const [org, setOrg] = useState<OrgResponse | null>(null);
+  const [improvements, setImprovements] = useState<AgentImprovement[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -27,10 +29,14 @@ export function Organization({ tick, onOpenAgent, onNavigate, onAddAgent }: Orga
 
   useEffect(() => {
     let alive = true;
-    api<OrgResponse>('/api/org')
-      .then((data) => {
+    Promise.all([
+      api<OrgResponse>('/api/org'),
+      api<ImprovementListResponse>('/api/improvements?status=pending&limit=50'),
+    ])
+      .then(([data, pending]) => {
         if (!alive) return;
         setOrg(data);
+        setImprovements(pending.items);
         setError(null);
       })
       .catch((err) => {
@@ -65,6 +71,30 @@ export function Organization({ tick, onOpenAgent, onNavigate, onAddAgent }: Orga
       </div>
 
       {org.totals.agents ? null : <EmptyTeam onAdd={() => onAddAgent({})} onNavigate={onNavigate} />}
+
+      {improvements.length > 0 ? (
+        <section className="card card-pad improvement-inbox" aria-labelledby="improvements-title">
+          <div className="improvement-inbox-head">
+            <div>
+              <div className="card-kicker">
+                <Sparkles size={11} aria-hidden="true" /> Feedback coach
+              </div>
+              <h2 className="card-title" id="improvements-title">
+                {improvements.length} guidance update{improvements.length === 1 ? '' : 's'} ready to review
+              </h2>
+              <p className="muted" style={{ margin: '4px 0 0', fontSize: 12.5 }}>
+                Headcount reads new ratings and approval notes in the background and drafts changes to each agent’s
+                guidance. Nothing changes until you apply it.
+              </p>
+            </div>
+          </div>
+          <div className="improvement-list">
+            {improvements.map((improvement) => (
+              <ImprovementCard key={improvement.id} improvement={improvement} onChanged={load} />
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       <OrgChart
         owner="You"

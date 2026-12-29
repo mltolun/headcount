@@ -92,6 +92,8 @@ export function Dashboard({ tick, onOpenRun, onOpenAgent, onNavigate, onRefreshS
   if (!overview) return null;
 
   const { kpis, org: orgInfo, pending_approvals: pending, recent_runs: recent, upcoming } = overview;
+  const suggestions =
+    org?.departments.flatMap((d) => d.agents).reduce((sum, agent) => sum + (agent.pending_improvements ?? 0), 0) ?? 0;
   const oldestPending = pending[0]?.created_at ?? null;
   const windowLabel = days === 7 ? '7 days' : days === 30 ? '30 days' : '90 days';
   const today = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
@@ -295,6 +297,29 @@ export function Dashboard({ tick, onOpenRun, onOpenAgent, onNavigate, onRefreshS
         </section>
 
         <div className="dash-side">
+          {suggestions > 0 ? (
+            <section className="card side-card improvement-side" aria-label="Feedback suggestions">
+              <div className="card-head">
+                <div>
+                  <h2 className="card-title">
+                    <Sparkles size={15} style={{ verticalAlign: '-2px', marginRight: 5 }} aria-hidden="true" />
+                    Feedback ready
+                  </h2>
+                </div>
+              </div>
+              <p className="muted" style={{ margin: '0 0 10px', fontSize: 12.5, lineHeight: 1.45 }}>
+                Headcount’s feedback coach drafted {suggestions} guidance suggestion{suggestions === 1 ? '' : 's'} from
+                your ratings and approval notes. Review them before they change an agent.
+              </p>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary btn-block"
+                onClick={() => onNavigate('/organization')}
+              >
+                Review suggestions
+              </button>
+            </section>
+          ) : null}
           <section className="card side-card">
             <div className="card-head">
               <div>

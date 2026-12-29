@@ -44,6 +44,11 @@ const ACTIVITY_LABEL: Record<string, string> = {
   'agent.added': 'Agent given work',
   'agent.created': 'Custom agent created',
   'agent.removed': 'Agent removed',
+  'agent.improved': 'Guidance updated from feedback',
+  'agent.improvement_dismissed': 'Feedback suggestion dismissed',
+  'feedback.proposed': 'Feedback suggestion ready',
+  'feedback.reviewed': 'Feedback reviewed',
+  'feedback.failed': 'Feedback review failed',
   'case.created': 'Case configured',
   'event.unassigned': 'Event taken from agent',
   'agent.updated': 'Agent changed',
@@ -65,6 +70,7 @@ const ACTOR_LABEL: Record<string, string> = {
   system: 'Headcount',
   scheduler: 'Schedule',
   signal: 'Signal',
+  coach: 'Feedback coach',
 };
 
 export const activityLabel = (action: string) => ACTIVITY_LABEL[action] ?? action.replace(/[._]/g, ' ');
