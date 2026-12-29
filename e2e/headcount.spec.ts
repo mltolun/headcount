@@ -219,11 +219,11 @@ test('demo data can be removed from Settings', async ({ page }) => {
 test('a new user configures a case and a custom agent on Connect', async ({ page }) => {
   await signIn(page);
   await page.goto('/connect');
-  await page.getByLabel('Tool name').fill('Example');
+  await page.getByLabel('Tool name').fill('Example tool');
   await page.getByRole('button', { name: 'Create token' }).click();
   await expect(page.getByText('Copy it now, it is not shown again.')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Add a case to Example' }).click();
+  await page.getByRole('button', { name: 'Add a case to Example tool' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('heading', { name: 'Add a case' })).toBeVisible();
   await dialog.getByLabel('What arrives?').fill('School correction');
@@ -249,7 +249,7 @@ test('a new user configures a case and a custom agent on Connect', async ({ page
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText('School correction')).toBeVisible();
   await expect(page.getByText('configured here')).toBeVisible();
-  await expect(page.getByText('Its agent is off, so Example keeps these')).toBeVisible();
+  await expect(page.getByText('Its agent is off, so Example tool keeps these')).toBeVisible();
   await expectAccessible(page);
 
   await page.goto('/organization');

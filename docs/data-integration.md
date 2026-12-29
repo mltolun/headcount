@@ -16,7 +16,7 @@ What agents know, and the ways to give them more.
 
 Headcount gets no password for connected tools and cannot read or change anything in them. A tool only sends data in, unless it follows the [connect contract](connect-contract.md): then it also fetches your decisions and carries them out itself. What Headcount sends out goes to your model provider, to the optional [action](configuration.md#action-webhook) and [alert](configuration.md#alerts) webhooks, and to a product's registered [decision notice endpoint](configuration.md#connected-product-notices).
 
-On **Connect → Connected tools → Add a case**, you can configure an event and an optional action for a tool without the tool sending a manifest first. The same step can assign a ready-made agent or create a custom agent with its own role, approval mode, and recent signals. See the [Example event map](example-event-map.md) for a worked example.
+On **Connect → Connected tools → Add a case**, you can configure an event and an optional action for a tool without the tool sending a manifest first. The same step can assign a ready-made agent or create a custom agent with its own role, approval mode, and recent signals. See [configured cases](connect-contract.md#configured-cases) for a worked example.
 
 ## What a live agent is given
 
