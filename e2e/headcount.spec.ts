@@ -29,20 +29,14 @@ test('every page loads without errors, overflow, or accessibility violations @mo
   const menu = page.locator('.menu-toggle');
   if (await menu.isVisible()) {
     await menu.click();
-    for (const name of ['Dashboard', 'Schedule', 'Performance', 'Connect', 'Settings'])
-      await expect(page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name })).toBeInViewport();
+    const nav = page.getByRole('navigation', { name: 'Workspace' });
+    for (const name of ['Dashboard', 'Organization', 'Runs', 'Approvals', 'Schedule', 'Settings'])
+      await expect(nav.getByRole('button', { name })).toBeInViewport();
+    await expect(nav.getByRole('button', { name: 'Performance' })).toHaveCount(0);
+    await expect(nav.getByRole('button', { name: 'Connect' })).toHaveCount(0);
     await expectAccessible(page);
   }
-  for (const path of [
-    '/',
-    '/organization',
-    '/runs',
-    '/approvals',
-    '/schedule',
-    '/performance',
-    '/connect',
-    '/settings',
-  ]) {
+  for (const path of ['/', '/organization', '/runs', '/approvals', '/schedule', '/settings']) {
     await page.goto(path);
     await expect(page.locator('h1')).toBeVisible();
     await page.waitForLoadState('networkidle');
@@ -52,13 +46,24 @@ test('every page loads without errors, overflow, or accessibility violations @mo
       path,
     ).toBeLessThanOrEqual(0);
   }
+  // Old links still land on the merged screens.
+  await page.goto('/performance?dept=support');
+  await expect(page).toHaveURL(/\/\?dept=support$/);
+  await expect(page.getByRole('heading', { name: 'Trust and autonomy by department' })).toBeVisible();
+  await page.goto('/connect');
+  await expect(page).toHaveURL(/\/settings#connect$/);
+  await page.goto('/settings#connect');
+  await expect(page.getByRole('heading', { name: 'Connect', exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
-test('dashboard shows operations while Organization owns team changes', async ({ page }) => {
+test('dashboard merges operations and performance reporting', async ({ page }) => {
   await signIn(page);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: /Recent runs/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Trust and autonomy by department' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Runs per day' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Export ratings/ })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Organization chart' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Add an agent/ })).toHaveCount(0);
 
@@ -67,9 +72,9 @@ test('dashboard shows operations while Organization owns team changes', async ({
   await expect(page.getByRole('button', { name: 'Add an agent', exact: true })).toBeVisible();
 });
 
-test('Performance reports trust and check frequency while Organization changes it', async ({ page }) => {
+test('Dashboard reports trust and check frequency while Organization changes it', async ({ page }) => {
   await signIn(page);
-  await page.goto('/performance');
+  await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Trust and autonomy by department' })).toBeVisible();
   await expect(page.locator('input[type="range"]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Apply / })).toHaveCount(0);
@@ -78,6 +83,14 @@ test('Performance reports trust and check frequency while Organization changes i
   await page.goto('/organization');
   await expect(page.getByRole('heading', { name: 'How closely each department is checked' })).toBeVisible();
   await expect(page.locator('input[type="range"]').first()).toBeVisible();
+});
+
+test('Connect is a section inside Settings', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/settings');
+  await expect(page.getByRole('heading', { name: 'Connect', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Workspace', exact: true })).toBeVisible();
+  await expect(page.locator('#connect')).toBeVisible();
 });
 
 test('a refund request is held, approved, and recorded', async ({ page }) => {
@@ -201,7 +214,7 @@ test('department notes are saved and shown to its agents', async ({ page }) => {
 test('a tool is connected and removed without a terminal', async ({ page }) => {
   await signIn(page);
   await expect(page.getByRole('heading', { name: 'Set up your own data' })).toBeVisible();
-  await page.goto('/connect');
+  await page.goto('/settings#connect');
   await page.getByLabel('Tool name').fill('Contact form');
   await page.getByRole('button', { name: 'Create token' }).click();
   await expect(page.getByText('Copy it now, it is not shown again.')).toBeVisible();
@@ -214,7 +227,7 @@ test('a tool is connected and removed without a terminal', async ({ page }) => {
 
 test('a CSV file of charges is previewed and imported once', async ({ page }) => {
   await signIn(page);
-  await page.goto('/connect');
+  await page.goto('/settings#connect');
   const file = {
     name: 'charges.csv',
     mimeType: 'text/csv',
@@ -252,7 +265,7 @@ test('demo data can be removed from Settings', async ({ page }) => {
 
 test('a new user configures a case and a custom agent on Connect', async ({ page }) => {
   await signIn(page);
-  await page.goto('/connect');
+  await page.goto('/settings#connect');
   await page.getByLabel('Tool name').fill('Example tool');
   await page.getByRole('button', { name: 'Create token' }).click();
   await expect(page.getByText('Copy it now, it is not shown again.')).toBeVisible();
@@ -398,7 +411,7 @@ test('the workspace can be started for real from Settings', async ({ page }) => 
     },
   });
   expect(sent.ok()).toBe(true);
-  await page.goto('/connect');
+  await page.goto('/settings#connect');
   await expect(page.getByText('No agent yet, so Website keeps these')).toBeVisible();
   await expectAccessible(page);
   await page.getByRole('button', { name: 'Add an agent for Contact form message' }).click();

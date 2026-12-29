@@ -1,6 +1,6 @@
 # Connect your first app
 
-The **Connect** page in Headcount shows what is left to set up, makes a token for each tool, and shows what has arrived. This guide goes from a manual run on your own computer to a real app using the [connect contract](connect-contract.md).
+The **Settings → Connect** section shows what is left to set up, makes a token for each tool, and shows what has arrived. This guide goes from a manual run on your own computer to a real app using the [connect contract](connect-contract.md).
 
 ## Part 1: on your computer
 
@@ -25,10 +25,10 @@ Simulation, the starting mode, ignores your facts and makes up example work. Bef
 
 Headcount accepts outside events only through the [connect contract](connect-contract.md). The app starts every call; Headcount never calls your app and holds no credentials for it.
 
-1. On **Connect**, create a tool and copy its token. It is shown once.
+1. In **Settings → Connect**, create a tool and copy its token. It is shown once.
 2. Follow [Connect an app](connect-app.md) to declare a manifest, send an event, poll for the owner's decision, carry out the approved operation with your own credentials, and report the result.
 3. For a complete runnable connector, use the [scoped contact-form template](connect-contact-form.md).
-4. **Check:** send one event from your app. It appears under **Latest signals** and starts the agent you assigned on **Connect**. After you decide, the app fetches the decision from `GET /api/connect/v1/decisions`, carries it out, and reports the result with `POST /api/connect/v1/results`.
+4. **Check:** send one event from your app. It appears under **Latest signals** and starts the agent you assigned in **Settings → Connect**. After you decide, the app fetches the decision from `GET /api/connect/v1/decisions`, carries it out, and reports the result with `POST /api/connect/v1/results`.
 
 The [Connect SDK](../sdk/headcount-connect/README.md) wraps those calls. There is no one-way signal endpoint and no outbound webhook: polling `GET /api/connect/v1/decisions` is the only way your app learns a decision.
 
@@ -37,9 +37,9 @@ The [Connect SDK](../sdk/headcount-connect/README.md) wraps those calls. There i
 | What you see | What to do |
 | --- | --- |
 | `Could not reach …` | Check the address. Locally, `npm run dev` must be running |
-| A connected app gets `401` | The token is wrong or was removed. Make a new one on **Connect** |
+| A connected app gets `401` | The token is wrong or was removed. Make a new one in **Settings → Connect** |
 | `429` from a contract route | More than 120 contract calls for that tool in a minute. Wait for `Retry-After` and poll less often |
-| `503` from `POST /api/connect/v1/events` | No active agent handles that event, or no operation is switched on. Add an agent or switch the operation on in **Connect**; the app keeps the event and retries |
-| `400` saying the type is not in the manifest | Send the manifest again with that event, or add a case on **Connect** |
+| `503` from `POST /api/connect/v1/events` | No active agent handles that event, or no operation is switched on. Add an agent or switch the operation on in **Settings → Connect**; the app keeps the event and retries |
+| `400` saying the type is not in the manifest | Send the manifest again with that event, or add a case in **Settings → Connect** |
 | Refused with `503` about authentication | Run `npm run init:local`, or replace a short value in `.dev.vars`, then restart `npm run dev` |
 | Runs stay `queued` | See [troubleshooting](configuration.md#troubleshooting) |

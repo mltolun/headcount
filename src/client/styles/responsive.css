@@ -7,6 +7,9 @@
   .kpi-grid.four {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
+  .kpi-grid.six {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
   .trust-row {
     grid-template-columns: 150px minmax(0, 1fr) 270px;
     gap: 14px;
@@ -196,7 +199,8 @@
     max-width: none;
   }
   .kpi-grid,
-  .kpi-grid.four {
+  .kpi-grid.four,
+  .kpi-grid.six {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .dash-side {
@@ -216,7 +220,8 @@
 
 @media (max-width: 620px) {
   .kpi-grid,
-  .kpi-grid.four {
+  .kpi-grid.four,
+  .kpi-grid.six {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 9px;
   }

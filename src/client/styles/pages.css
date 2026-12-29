@@ -100,7 +100,43 @@
   margin-top: 2px;
 }
 
-/* ── Performance page ──────────────────────────────────────── */
+/* ── Performance report and shared section headings ────────── */
+
+.section-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin: 2px 0 14px;
+}
+
+.section-title {
+  font-family: var(--font-display);
+  font-size: clamp(25px, 2.5vw, 32px);
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+  margin: 0 0 6px;
+}
+
+.section-sub {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  max-width: 680px;
+}
+
+.performance-section {
+  margin-top: 8px;
+}
+
+.settings-section {
+  margin-top: 34px;
+  padding-top: 24px;
+  border-top: 1.5px solid var(--ink);
+  scroll-margin-top: 18px;
+}
 
 .trust-card {
   overflow: hidden;

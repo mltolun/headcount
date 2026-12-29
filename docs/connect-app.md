@@ -6,7 +6,7 @@ For the protocol details, see the [connect contract](connect-contract.md). The [
 
 ## 1. Copy the client
 
-Copy [`sdk/headcount-connect/index.mjs`](../sdk/headcount-connect/index.mjs) into your app as `headcount-connect.mjs`, or use the package from [`sdk/headcount-connect`](../sdk/headcount-connect/README.md). The client needs only `fetch` and a connected tool token from **Connect**.
+Copy [`sdk/headcount-connect/index.mjs`](../sdk/headcount-connect/index.mjs) into your app as `headcount-connect.mjs`, or use the package from [`sdk/headcount-connect`](../sdk/headcount-connect/README.md). The client needs only `fetch` and a connected tool token from **Settings → Connect**.
 
 ```js
 import { HeadcountConnectClient } from './headcount-connect.mjs';
@@ -22,7 +22,7 @@ const headcount = new HeadcountConnectClient({
 
 ## 2. Declare what the app sends and can do
 
-Send the manifest once, and again whenever it changes. Every operation starts switched off until the owner enables it on **Connect**.
+Send the manifest once, and again whenever it changes. Every operation starts switched off until the owner enables it in **Settings → Connect**.
 
 ```js
 await headcount.putManifest({
@@ -50,7 +50,7 @@ await headcount.putManifest({
 });
 ```
 
-On **Connect**, press **Add an agent** for the event, switch `email.reply` on, and test the agent. Re-run `putManifest` whenever the manifest changes; changed operations switch off again until the owner re-enables them.
+In **Settings → Connect**, press **Add an agent** for the event, switch `email.reply` on, and test the agent. Re-run `putManifest` whenever the manifest changes; changed operations switch off again until the owner re-enables them.
 
 ## 3. Send the event
 

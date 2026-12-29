@@ -49,7 +49,10 @@ export function Connect({
     <div>
       <div className="page-head">
         <div className="page-head-main">
-          <h1 className="page-title">Connect</h1>
+          <div className="card-kicker">Settings</div>
+          <h2 className="section-title" id="connect-title">
+            Connect
+          </h2>
           <p className="page-sub">
             Bring in your own data. Headcount gets no passwords for your tools and never calls into them.
           </p>

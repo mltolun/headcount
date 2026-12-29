@@ -23,8 +23,8 @@ export function TrustReport({
           </h2>
         </div>
         <span className="muted" style={{ fontSize: 12, maxWidth: 470, lineHeight: 1.4 }}>
-          Scores and suggestions use the {windowLabel}. This page only reports them — change how closely a department is
-          checked in Organization.
+          Scores and suggestions use the {windowLabel}. This section only reports them — change how closely a department
+          is checked in Organization.
         </span>
       </div>
       {departments.map((dept) => {

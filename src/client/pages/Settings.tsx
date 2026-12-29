@@ -1,23 +1,29 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SettingsResponse } from '@shared/types';
 import { api } from '../api';
+import type { AddAgentStart } from '../components/AddAgent';
 import { PageError, PageLoading } from '../components/ui';
 import { friendlyError } from '../utils';
+import { Connect } from './Connect';
 import { ActivityCard } from './settings/ActivityCard';
 import { ProviderCard } from './settings/ProviderCard';
 import { StatusColumn } from './settings/StatusColumn';
 import { WorkspaceCard } from './settings/WorkspaceCard';
 
 interface SettingsProps {
+  tick: number;
   onChanged: () => void;
   onNavigate: (path: string) => void;
+  onAddAgent: (start: AddAgentStart) => void;
+  focusConnect?: boolean;
 }
 
-export function Settings({ onChanged, onNavigate }: SettingsProps) {
+export function Settings({ tick, onChanged, onNavigate, onAddAgent, focusConnect = false }: SettingsProps) {
   const [payload, setPayload] = useState<SettingsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
+  const connectRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -38,6 +44,11 @@ export function Settings({ onChanged, onNavigate }: SettingsProps) {
       alive = false;
     };
   }, [nonce]);
+
+  useEffect(() => {
+    if (!focusConnect || !payload) return;
+    connectRef.current?.scrollIntoView?.({ block: 'start' });
+  }, [focusConnect, payload]);
 
   const onSaved = useCallback(
     (next: SettingsResponse) => {
@@ -80,6 +91,10 @@ export function Settings({ onChanged, onNavigate }: SettingsProps) {
 
         <StatusColumn payload={payload} onSaved={onSaved} onNavigate={onNavigate} />
       </div>
+
+      <section className="settings-section" id="connect" aria-labelledby="connect-title" ref={connectRef} tabIndex={-1}>
+        <Connect tick={tick} onNavigate={onNavigate} onAddAgent={onAddAgent} />
+      </section>
     </div>
   );
 }

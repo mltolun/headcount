@@ -3184,7 +3184,7 @@
       "productToken": {
         "type": "http",
         "scheme": "bearer",
-        "description": "A token made on the Connect page. Only the /api/connect/v1 calls accept it here."
+        "description": "A token made in Settings → Connect. Only the /api/connect/v1 calls accept it here."
       }
     },
     "responses": {

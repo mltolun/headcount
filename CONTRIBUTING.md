@@ -45,7 +45,7 @@ CI runs the same checks, follows the README quick start without Cloudflare crede
 | `src/worker/gates.ts` | Which runs must stop for approval, per agent. |
 | `src/worker/simulation/` | Deterministic simulators, one file per department. Each returns a summary, output, artifacts, and an optional gate request. |
 | `src/worker/llm.ts` | Live provider adapters and the JSON output contract. |
-| `src/client/pages/` | One file per top-level screen. The Connect page's cards are in `pages/connect/`. |
+| `src/client/pages/` | One file per top-level screen. The Connect section's cards are in `pages/connect/`. |
 | `src/client/components/` | Shared UI: drawers, org chart, autonomy dial, primitives. |
 | `src/client/styles/` | Stylesheets, imported in order by `styles.css`. Reuse existing tokens and patterns before adding new ones. |
 | `migrations/` | The database. `0001_init.sql` creates it; later changes are new numbered files. |
@@ -80,7 +80,7 @@ CI runs the same checks, follows the README quick start without Cloudflare crede
 
 ## Changing a screen
 
-1. **Say it once.** Before adding a list or a control, check that no other screen already has it. Autonomy is set on Performance; notes are edited on Organization.
+1. **Say it once.** Before adding a list or a control, check that no other screen already has it. Autonomy and notes are set on Organization; Connect is a section in Settings.
 2. **Fold what is read rarely,** such as explanations and logs, so that the daily view stays short.
 3. **Never cut off what is being approved.** The whole draft and input are shown next to the Approve button.
 4. **Promise only what happens.** An agent drafts from what it is given. Its description must not say it sends, pays, posts, or browses.
@@ -119,7 +119,7 @@ Write the role for any company. What only fits one belongs in the owner's guidan
 3. **Send less.** Forward only the fields the job needs, and use `mask` from `src/shared/mask.ts` where text is untrusted. Add a test for each new pattern, including what it must keep.
 4. **Make repeats harmless.** Send the record event with its own stable id and version so repeat deliveries and record updates behave correctly.
 5. **Mind what agents can see.** Changing what a live run reads (`reads` in `src/shared/agents.ts`, or `src/worker/llm.ts`) changes what can leak into a message. Explain it in the pull request.
-6. **Say what you tested.** State in its guide whether it ran against the real service. Keep the **Connect** page, its guide in `docs/`, and [company data](docs/data-integration.md) in step.
+6. **Say what you tested.** State in its guide whether it ran against the real service. Keep the **Settings → Connect** section, its guide in `docs/`, and [company data](docs/data-integration.md) in step.
 
 ## Pull requests
 

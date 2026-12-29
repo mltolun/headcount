@@ -33,7 +33,7 @@ form / website ──signed POST──► contact-form connector (your Cloudflar
 
 ## 1. Create the tool and deploy the connector
 
-In Headcount, open **Connect**, create a tool named `Contact form`, and copy its token once. Then, from your copy of the repository:
+In Headcount, open **Settings → Connect**, create a tool named `Contact form`, and copy its token once. Then, from your copy of the repository:
 
 ```bash
 npx wrangler deploy -c examples/contact-form-connector/wrangler.jsonc \

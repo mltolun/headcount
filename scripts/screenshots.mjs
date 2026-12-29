@@ -79,15 +79,21 @@ try {
 
   await open('/');
   await shoot('dashboard');
-  for (const name of ['organization', 'approvals', 'performance', 'connect']) {
+  for (const name of ['organization', 'approvals']) {
     await open(`/${name}`);
-    // The Connect page quotes its own address; show a real-looking one instead of this test server.
-    await page.evaluate((local) => {
-      for (const block of document.querySelectorAll('pre'))
-        block.textContent = block.textContent.replace(local, 'https://headcount.your-subdomain.workers.dev');
-    }, BASE);
     await shoot(name);
   }
+  await open('/');
+  await page.locator('#performance-title').scrollIntoViewIfNeeded();
+  await shoot('performance');
+  // The Connect section in Settings quotes its own address; show a real-looking one instead of this test server.
+  await open('/settings#connect');
+  await page.evaluate((local) => {
+    for (const block of document.querySelectorAll('pre'))
+      block.textContent = block.textContent.replace(local, 'https://headcount.your-subdomain.workers.dev');
+  }, BASE);
+  await page.locator('#connect').scrollIntoViewIfNeeded();
+  await shoot('connect');
   // Last on Connect, so that the other pictures show the demo as it is.
   const { token } = await (await page.request.post(`${BASE}/api/sources`, { data: { name: 'Our website' } })).json();
   await page.request.put(`${BASE}/api/connect/v1/manifest`, {
@@ -99,7 +105,7 @@ try {
       ],
     },
   });
-  await open('/connect');
+  await open('/settings#connect');
   await page.getByRole('button', { name: /^Add an agent for/ }).click();
   await page
     .getByRole('dialog')

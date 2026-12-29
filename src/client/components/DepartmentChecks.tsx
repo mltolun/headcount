@@ -144,7 +144,7 @@ export function DepartmentChecks({
                   type="button"
                   className="card-link"
                   aria-label={`See ${dept.name} trust report`}
-                  onClick={() => onNavigate('/performance')}
+                  onClick={() => onNavigate(`/?dept=${dept.id}`)}
                 >
                   See trust report <ArrowRight size={12} />
                 </button>

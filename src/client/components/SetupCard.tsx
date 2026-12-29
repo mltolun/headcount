@@ -46,7 +46,7 @@ export function SetupCard({ tick, onNavigate }: { tick: number; onNavigate: (pat
           type="button"
           className="icon-btn"
           aria-label="Hide the setup checklist"
-          title="Hide. It stays on the Connect page."
+          title="Hide. It stays in Settings."
           onClick={() => {
             window.localStorage.setItem(HIDDEN_KEY, '1');
             setHidden(true);

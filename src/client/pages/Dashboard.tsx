@@ -1,24 +1,40 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  ArrowDownToLine,
   ArrowRight,
   CalendarClock,
   CircleDollarSign,
   Inbox,
   ListChecks,
+  Scale,
   Sparkles,
   Star,
   Zap,
 } from 'lucide-react';
 import { failureSummary } from '@shared/failures';
-import type { OrgResponse, OverviewResponse } from '@shared/types';
+import type { OrgResponse, OverviewResponse, PerformanceResponse } from '@shared/types';
 import { api } from '../api';
 import { SetupCard } from '../components/SetupCard';
 import { DeptChip, EmptyState, PageError, PageLoading, StatusBadge } from '../components/ui';
-import { deptColor, formatPct, formatRelative, formatUsd, friendlyError, greeting, utcChip } from '../utils';
+import {
+  deptColor,
+  formatDateTime,
+  formatPct,
+  formatRelative,
+  formatUsd,
+  friendlyError,
+  greeting,
+  utcChip,
+} from '../utils';
+import { QualityLine, RunBars } from './performance/Charts';
+import { Explainer } from './performance/Explainer';
+import { Scorecards } from './performance/Scorecards';
+import { TrustReport } from './performance/TrustReport';
 
 interface DashboardProps {
   tick: number;
+  search: string;
   onOpenRun: (runId: string) => void;
   onNavigate: (path: string) => void;
   onRefreshShell: () => void;
@@ -26,41 +42,48 @@ interface DashboardProps {
 
 const WINDOWS = [7, 30, 90];
 
-export function Dashboard({ tick, onOpenRun, onNavigate, onRefreshShell }: DashboardProps) {
+export function Dashboard({ tick, search, onOpenRun, onNavigate, onRefreshShell }: DashboardProps) {
   const [days, setDays] = useState(7);
+  const [trendDays, setTrendDays] = useState(14);
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [org, setOrg] = useState<OrgResponse | null>(null);
+  const [performance, setPerformance] = useState<PerformanceResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const deptParam = new URLSearchParams(search).get('dept') || '';
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [ov, og] = await Promise.all([
+      const [ov, og, pf] = await Promise.all([
         api<OverviewResponse>(`/api/overview?window=${days}`),
         api<OrgResponse>('/api/org'),
+        api<PerformanceResponse>(`/api/performance?window=${days}&days=${trendDays}`),
       ]);
       setOverview(ov);
       setOrg(og);
+      setPerformance(pf);
       onRefreshShell();
     } catch (err) {
       setError(friendlyError(err));
     } finally {
       setLoading(false);
     }
-  }, [days, onRefreshShell]);
+  }, [days, trendDays, onRefreshShell]);
 
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
-        const [ov, og] = await Promise.all([
+        const [ov, og, pf] = await Promise.all([
           api<OverviewResponse>(`/api/overview?window=${days}`),
           api<OrgResponse>('/api/org'),
+          api<PerformanceResponse>(`/api/performance?window=${days}&days=${trendDays}`),
         ]);
         if (!alive) return;
         setOverview(ov);
         setOrg(og);
+        setPerformance(pf);
         setError(null);
       } catch (err) {
         if (alive) setError(friendlyError(err));
@@ -71,7 +94,12 @@ export function Dashboard({ tick, onOpenRun, onNavigate, onRefreshShell }: Dashb
     return () => {
       alive = false;
     };
-  }, [days, tick]);
+  }, [days, trendDays, tick]);
+
+  const selected = useMemo(
+    () => performance?.departments.find((d) => d.id === deptParam) ?? null,
+    [performance, deptParam],
+  );
 
   if (loading && !overview) return <PageLoading label="Loading dashboard…" />;
   if (error && !overview)
@@ -84,14 +112,19 @@ export function Dashboard({ tick, onOpenRun, onNavigate, onRefreshShell }: Dashb
         }}
       />
     );
-  if (!overview) return null;
+  if (!overview || !performance) return null;
 
   const { kpis, org: orgInfo, pending_approvals: pending, recent_runs: recent, upcoming } = overview;
   const suggestions =
     org?.departments.flatMap((d) => d.agents).reduce((sum, agent) => sum + (agent.pending_improvements ?? 0), 0) ?? 0;
   const oldestPending = pending[0]?.created_at ?? null;
-  const windowLabel = days === 7 ? '7 days' : days === 30 ? '30 days' : '90 days';
+  const windowLabel = `last ${days} days`;
   const today = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+
+  const totals = performance.totals;
+  const trend = selected ? selected.trend : performance.trend;
+  const totalRunsInTrend = trend.reduce((s, p) => s + p.runs, 0);
+  const scoredDays = trend.filter((p) => p.avg_quality !== null).length;
 
   return (
     <div>
@@ -114,6 +147,12 @@ export function Dashboard({ tick, onOpenRun, onNavigate, onRefreshShell }: Dashb
           </p>
         </div>
         <div className="head-actions">
+          <a className="btn" href="/api/export/evaluations.csv" download>
+            <ArrowDownToLine size={15} /> Export ratings
+          </a>
+          <a className="btn" href="/api/export/runs.csv?window=90" download>
+            <ArrowDownToLine size={15} /> Export runs
+          </a>
           <button type="button" className="btn btn-primary" onClick={() => onNavigate('/approvals')}>
             <Inbox size={15} /> Review {pending.length ? `${pending.length} waiting` : 'inbox'}
           </button>
@@ -136,13 +175,28 @@ export function Dashboard({ tick, onOpenRun, onNavigate, onRefreshShell }: Dashb
             </button>
           ))}
         </div>
-        <span className="muted" style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <span className={`live-dot ${overview.meta.simulation ? 'sim' : ''}`} />
-          {overview.meta.simulation ? 'Simulated work' : `Live model: ${overview.org.model}`}
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
+          <span className="muted" style={{ fontSize: 12 }}>
+            Charts
+          </span>
+          <select
+            className="select"
+            value={trendDays}
+            onChange={(e) => setTrendDays(Number(e.target.value))}
+            aria-label="Charts"
+          >
+            <option value={7}>Last 7 days</option>
+            <option value={14}>Last 14 days</option>
+            <option value={30}>Last 30 days</option>
+          </select>
+          <span className="muted" style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <span className={`live-dot ${overview.meta.simulation ? 'sim' : ''}`} />
+            {overview.meta.simulation ? 'Simulated work' : `Live model: ${overview.org.model}`}
+          </span>
+        </div>
       </div>
 
-      <section className="kpi-grid" aria-label="Key numbers">
+      <section className="kpi-grid six" aria-label="Key numbers">
         <div className="kpi-card">
           <div className="kpi-top">
             <span className="kpi-label">Runs</span>
@@ -172,6 +226,20 @@ export function Dashboard({ tick, onOpenRun, onNavigate, onRefreshShell }: Dashb
         </div>
         <div className="kpi-card">
           <div className="kpi-top">
+            <span className="kpi-label">Approved</span>
+            <span className="kpi-icon">
+              <Scale size={14} />
+            </span>
+          </div>
+          <div className="kpi-value">{totals.approval_rate === null ? '—' : formatPct(totals.approval_rate)}</div>
+          <div className="kpi-sub">
+            {totals.approvals_decided
+              ? `${totals.approvals_approved} of ${totals.approvals_decided} requests`
+              : 'no decisions yet'}
+          </div>
+        </div>
+        <div className="kpi-card">
+          <div className="kpi-top">
             <span className="kpi-label">Finished alone</span>
             <span className="kpi-icon">
               <Zap size={14} />
@@ -180,7 +248,10 @@ export function Dashboard({ tick, onOpenRun, onNavigate, onRefreshShell }: Dashb
           <div className="kpi-value">
             {kpis.straight_through_rate === null ? '—' : formatPct(kpis.straight_through_rate)}
           </div>
-          <div className="kpi-sub">needed no approval</div>
+          <div className="kpi-sub">
+            {totals.gated_runs} approval{totals.gated_runs === 1 ? '' : 's'} · {totals.spot_checks} spot check
+            {totals.spot_checks === 1 ? '' : 's'}
+          </div>
         </div>
         <div className="kpi-card">
           <div className="kpi-top">
@@ -286,7 +357,7 @@ export function Dashboard({ tick, onOpenRun, onNavigate, onRefreshShell }: Dashb
           )}
           <div className="table-foot">
             <span>
-              Showing the newest {recent.length} of {kpis.runs} runs in the last {windowLabel}.
+              Showing the newest {recent.length} of {kpis.runs} runs in the {windowLabel}.
             </span>
             <button type="button" className="card-link" onClick={() => onNavigate('/runs')}>
               See all runs <ArrowRight size={13} />
@@ -352,7 +423,7 @@ export function Dashboard({ tick, onOpenRun, onNavigate, onRefreshShell }: Dashb
               <button
                 type="button"
                 className="btn btn-sm btn-primary"
-                style={{ flex: 1 }}
+                style={{ flex: 1, margin: 0 }}
                 onClick={() => onNavigate('/approvals')}
               >
                 <ListChecks size={14} /> Review approvals
@@ -402,6 +473,96 @@ export function Dashboard({ tick, onOpenRun, onNavigate, onRefreshShell }: Dashb
           </section>
         </div>
       </div>
+
+      <section className="performance-section" aria-labelledby="performance-title">
+        <div className="section-head">
+          <div>
+            <div className="card-kicker">Reporting</div>
+            <h2 className="section-title" id="performance-title">
+              Trust, quality, and trends
+            </h2>
+            <p className="muted section-sub">
+              Reports on quality, approvals, and trust. Change how closely a department is checked in Organization.
+            </p>
+          </div>
+          <span className="muted" style={{ fontSize: 11.5 }}>
+            as of {formatDateTime(performance.generated_at)}
+          </span>
+        </div>
+
+        <TrustReport departments={performance.departments} windowLabel={windowLabel} onNavigate={onNavigate} />
+
+        <div className="filters-bar" style={{ marginTop: 4 }}>
+          <div className="pill-group" role="group" aria-label="Chart department filter">
+            <button
+              type="button"
+              className={`pill yellow ${deptParam === '' ? 'active' : ''}`}
+              onClick={() => onNavigate('/')}
+              aria-pressed={deptParam === ''}
+            >
+              All departments
+            </button>
+            {performance.departments.map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                className={`pill yellow ${deptParam === d.id ? 'active' : ''}`}
+                onClick={() => onNavigate(`/?dept=${d.id}`)}
+                aria-pressed={deptParam === d.id}
+              >
+                {d.name}
+              </button>
+            ))}
+          </div>
+          <span className="muted" style={{ fontSize: 12 }}>
+            Last {trendDays} days, in UTC
+          </span>
+        </div>
+
+        <div className="chart-grid">
+          <section className="card chart-card">
+            <div className="card-head" style={{ marginBottom: 6 }}>
+              <div>
+                <h2 className="card-title">Runs per day</h2>
+              </div>
+              <span className="muted" style={{ fontSize: 12 }}>
+                {totalRunsInTrend} run{totalRunsInTrend === 1 ? '' : 's'} in {trendDays} days
+              </span>
+            </div>
+            <RunBars trend={trend} />
+            <div className="chart-legend">
+              <span>
+                <i className="legend-dot" /> Completed
+              </span>
+              <span>
+                <i className="legend-dot stop" /> Rejected or failed
+              </span>
+            </div>
+          </section>
+
+          <section className="card chart-card">
+            <div className="card-head" style={{ marginBottom: 6 }}>
+              <div>
+                <h2 className="card-title">Average rating per day</h2>
+              </div>
+              <span className="muted" style={{ fontSize: 12 }}>
+                {scoredDays} day{scoredDays === 1 ? '' : 's'} with ratings
+              </span>
+            </div>
+            <QualityLine trend={trend} />
+          </section>
+        </div>
+
+        <details className="fold-section">
+          <summary className="card-title fold">Numbers by department, {windowLabel}</summary>
+          <Scorecards departments={performance.departments} onNavigate={onNavigate} />
+        </details>
+
+        <details className="fold-section">
+          <summary className="card-title fold">How the trust score works</summary>
+          <Explainer departments={performance.departments} />
+        </details>
+      </section>
     </div>
   );
 }

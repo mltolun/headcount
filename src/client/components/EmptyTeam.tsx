@@ -21,7 +21,7 @@ export function EmptyTeam({
         </p>
       </div>
       <div className="head-actions">
-        <button type="button" className="btn btn-primary" onClick={() => onNavigate('/connect')}>
+        <button type="button" className="btn btn-primary" onClick={() => onNavigate('/settings#connect')}>
           <Plug size={15} /> Connect your website <ArrowRight size={15} />
         </button>
         <button type="button" className="btn" onClick={onAdd}>

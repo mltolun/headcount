@@ -11,6 +11,10 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+.kpi-grid.six {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
 .kpi-card {
   background: var(--paper-2);
   border: 1.5px solid var(--ink);

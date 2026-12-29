@@ -9,12 +9,12 @@ What agents know, and the ways to give them more.
 | Facts about the whole company | **Organization → Notes for your agents → Company notes**, typed or from a text file | Nothing else |
 | Facts for one department | **Organization → Notes for your agents → Reference notes**, next to the department, typed or from a text file | Nothing else |
 | One thing that just happened | Type it when you run an agent | Nothing else |
-| A list of charges, leads, tickets, or questions | **Connect → Import a CSV file** | A file with a header row |
+| A list of charges, leads, tickets, or questions | **Settings → Connect → Import a CSV file** | A file with a header row |
 | New events and decisions for your own app or website | [Connect an app](connect-app.md) with the [connect contract](connect-contract.md) | Code, or a configured case on Connect |
 
 Headcount gets no password for connected tools and cannot read or change anything in them. A connected product sends events and fetches decisions through the [connect contract](connect-contract.md); it carries out approved operations itself. Headcount sends nothing to your tools, only your prompts and data to your model provider.
 
-On **Connect → Connected tools → Add a case**, you can configure an event and an optional action for a tool without the tool sending a manifest first. The same step can assign a ready-made agent or create a custom agent with its own role, approval mode, and recent signals. See [configured cases](connect-contract.md#configured-cases) for a worked example.
+In **Settings → Connect → Connected tools → Add a case**, you can configure an event and an optional action for a tool without the tool sending a manifest first. The same step can assign a ready-made agent or create a custom agent with its own role, approval mode, and recent signals. See [configured cases](connect-contract.md#configured-cases) for a worked example.
 
 ## What a live agent is given
 

@@ -829,7 +829,7 @@ function PickStage({
           <span>
             <strong>Connect your website first.</strong> Then Headcount can suggest agents that have real work to do.
           </span>
-          <button type="button" className="btn btn-sm btn-primary" onClick={() => onNavigate('/connect')}>
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => onNavigate('/settings#connect')}>
             <Plug size={13} /> Connect
           </button>
         </div>

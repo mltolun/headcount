@@ -8,9 +8,7 @@ import {
   LogOut,
   Menu,
   Network,
-  Plug,
   Settings as SettingsIcon,
-  TrendingUp,
 } from 'lucide-react';
 import {
   PROVIDER_LABEL,
@@ -27,11 +25,9 @@ import { AgentDrawer } from './components/AgentDrawer';
 import { RunDrawer } from './components/RunDrawer';
 import { PageLoading, Spinner, ToastProvider } from './components/ui';
 import { Approvals } from './pages/Approvals';
-import { Connect } from './pages/Connect';
 import { Dashboard } from './pages/Dashboard';
 import { Login } from './pages/Login';
 import { Organization } from './pages/Organization';
-import { Performance } from './pages/Performance';
 import { Runs } from './pages/Runs';
 import { Schedule } from './pages/Schedule';
 import { Settings } from './pages/Settings';
@@ -56,10 +52,23 @@ const NAV: { path: string; label: string; icon: ReactNode }[] = [
   { path: '/runs', label: 'Runs', icon: <Activity size={17} /> },
   { path: '/approvals', label: 'Approvals', icon: <Inbox size={17} /> },
   { path: '/schedule', label: 'Schedule', icon: <CalendarClock size={17} /> },
-  { path: '/performance', label: 'Performance', icon: <TrendingUp size={17} /> },
-  { path: '/connect', label: 'Connect', icon: <Plug size={17} /> },
   { path: '/settings', label: 'Settings', icon: <SettingsIcon size={17} /> },
 ];
+
+/** Old bookmarks for the merged screens still land on the right place. */
+function canonicalLocation(input: URL): { pathname: string; search: string; hash: string } {
+  const url = new URL(input.href);
+  if (url.pathname === '/performance') url.pathname = '/';
+  else if (url.pathname === '/connect') {
+    url.pathname = '/settings';
+    url.hash = '#connect';
+  }
+  return {
+    pathname: url.pathname || '/',
+    search: url.search || '',
+    hash: url.hash || '',
+  };
+}
 
 function BrandMark() {
   return (
@@ -74,8 +83,17 @@ function BrandMark() {
 function AppInner() {
   const [auth, setAuth] = useState<AuthState>({ phase: 'loading' });
   const [shell, setShell] = useState<ShellInfo | null>(null);
-  const [pathname, setPathname] = useState(window.location.pathname || '/');
-  const [search, setSearch] = useState(window.location.search || '');
+  const [initial] = useState(() => {
+    const url = new URL(window.location.href);
+    const next = canonicalLocation(url);
+    if (next.pathname + next.search + next.hash !== url.pathname + url.search + url.hash) {
+      window.history.replaceState({}, '', next.pathname + next.search + next.hash);
+    }
+    return next;
+  });
+  const [pathname, setPathname] = useState(initial.pathname);
+  const [search, setSearch] = useState(initial.search);
+  const [hash, setHash] = useState(initial.hash);
   const [tick, setTick] = useState(0);
   const [runId, setRunId] = useState<string | null>(null);
   const [agentCtx, setAgentCtx] = useState<{ agent: Agent; dept: Department } | null>(null);
@@ -152,8 +170,14 @@ function AppInner() {
   // Browser back/forward.
   useEffect(() => {
     const onPop = () => {
-      setPathname(window.location.pathname || '/');
-      setSearch(window.location.search || '');
+      const url = new URL(window.location.href);
+      const next = canonicalLocation(url);
+      if (next.pathname + next.search + next.hash !== url.pathname + url.search + url.hash) {
+        window.history.replaceState({}, '', next.pathname + next.search + next.hash);
+      }
+      setPathname(next.pathname);
+      setSearch(next.search);
+      setHash(next.hash);
       setAdding(null);
       setMenuOpen(false);
     };
@@ -182,11 +206,14 @@ function AppInner() {
 
   const navigate = useCallback((to: string) => {
     const url = new URL(to, window.location.origin);
-    if (url.pathname + url.search !== window.location.pathname + window.location.search) {
-      window.history.pushState({}, '', url.pathname + url.search);
+    const next = canonicalLocation(url);
+    const target = next.pathname + next.search + next.hash;
+    if (target !== window.location.pathname + window.location.search + window.location.hash) {
+      window.history.pushState({}, '', target);
     }
-    setPathname(url.pathname || '/');
-    setSearch(url.search || '');
+    setPathname(next.pathname);
+    setSearch(next.search);
+    setHash(next.hash);
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
@@ -276,16 +303,13 @@ function AppInner() {
     case '/schedule':
       page = <Schedule tick={tick} onOpenAgent={openAgent} onChanged={onChanged} />;
       break;
-    case '/performance':
-      page = <Performance tick={tick} search={search} onNavigate={navigate} />;
-      break;
-    case '/connect':
-      page = <Connect tick={tick} onNavigate={navigate} onAddAgent={openAdd} />;
-      break;
     case '/settings':
       page = (
         <Settings
+          tick={tick}
           onNavigate={navigate}
+          onAddAgent={openAdd}
+          focusConnect={hash === '#connect'}
           onChanged={() => {
             setTick((t) => t + 1);
             void loadShell();
@@ -294,7 +318,9 @@ function AppInner() {
       );
       break;
     default:
-      page = <Dashboard tick={tick} onOpenRun={openRun} onNavigate={navigate} onRefreshShell={loadShell} />;
+      page = (
+        <Dashboard tick={tick} search={search} onOpenRun={openRun} onNavigate={navigate} onRefreshShell={loadShell} />
+      );
   }
 
   const owner = shell?.owner || 'You';

@@ -10,7 +10,7 @@ your app ──► manifest, events ──► Headcount ──► agent drafts �
     └──── fetch decision, carry it out, report result ◄────────────────┘
 ```
 
-1. The app declares its events and operations with `PUT /api/connect/v1/manifest`, and the owner switches the operation on in **Connect**.
+1. The app declares its events and operations with `PUT /api/connect/v1/manifest`, and the owner switches the operation on in **Settings → Connect**.
 2. For each record, the app sends a CloudEvent with `subject: type/id`, plus an optional `url` back to the record.
 3. Agents draft an operation. The owner edits the parameters and approves or rejects it in Headcount.
 4. The app fetches the decision from `GET /api/connect/v1/decisions`, carries out the approved operation with its own credentials, and reports what happened with `POST /api/connect/v1/results`.

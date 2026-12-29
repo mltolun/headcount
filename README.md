@@ -77,7 +77,7 @@ Wrangler warns that `ai` and `secrets` are missing from `env.local`. Both are ex
 | Research | Weekly review | Nothing, because it only reads |
 | Finance | Invoice clerk, Expense sorter | Anything that moves money |
 
-**Ready-made roles are fixed, and the guidance is yours.** Each built-in role says what the agent does and never does, because its approval rule is written for that job. From **Organization → Add an agent → Create a custom agent** (or **Connect → Add a case**), you can also configure a **custom agent** with its own role, never, approval mode, and recent signals, still bound by its department's hard gate. A few starter templates fill the form for common jobs. In the guidance, say how to sound, what people usually ask, and what never to promise. A new built-in role takes [a small code change](CONTRIBUTING.md#adding-or-changing-an-agent); see [configured cases](docs/connect-contract.md#configured-cases) for an example.
+**Ready-made roles are fixed, and the guidance is yours.** Each built-in role says what the agent does and never does, because its approval rule is written for that job. From **Organization → Add an agent → Create a custom agent** (or **Settings → Connect → Add a case**), you can also configure a **custom agent** with its own role, never, approval mode, and recent signals, still bound by its department's hard gate. A few starter templates fill the form for common jobs. In the guidance, say how to sound, what people usually ask, and what never to promise. A new built-in role takes [a small code change](CONTRIBUTING.md#adding-or-changing-an-agent); see [configured cases](docs/connect-contract.md#configured-cases) for an example.
 
 ## How it works
 
@@ -103,14 +103,12 @@ New words here? See the [glossary](docs/glossary.md).
 
 | Screen | What you do there |
 | --- | --- |
-| **Dashboard** | See the week, what is waiting, and recent runs |
+| **Dashboard** | See the week, performance trends, trust scores, what is waiting, and recent runs |
 | **Organization** | Add agents, open one to change it, manage notes, set check frequency, and review feedback |
 | **Runs** | Read and rate any piece of work |
 | **Approvals** | Approve or reject, with the whole draft in front of you |
 | **Schedule** | See when agents run next |
-| **Performance** | Review trends, trust scores, and recommendations |
-| **Connect** | Connect tools, choose which agent gets each event, and import files |
-| **Settings** | Choose a model and enter its API key, set limits, and read the activity log |
+| **Settings** | Choose a model and enter its API key, set limits, read the activity log, and connect tools |
 
 ![The organization chart: five departments and their agents](docs/screenshots/organization.jpg)
 
@@ -161,9 +159,9 @@ It is safe to run `npm run setup` again. The [configuration guide](docs/configur
 
 ## Connect your tools
 
-![The Connect page](docs/screenshots/connect.jpg)
+![The Connect section in Settings](docs/screenshots/connect.jpg)
 
-The **Connect** page makes a token for each app, configures cases, imports CSV files, and shows what is left to set up. The [connect contract](docs/connect-contract.md) is the only integration path: your app sends a record event, you edit and approve the draft, the app fetches the decision by polling, carries it out with its own credentials, and reports the result back. Headcount sends no webhooks and holds no credentials for your app.
+The **Connect** section in **Settings** makes a token for each app, configures cases, imports CSV files, and shows what is left to set up. The [connect contract](docs/connect-contract.md) is the only integration path: your app sends a record event, you edit and approve the draft, the app fetches the decision by polling, carries it out with its own credentials, and reports the result back. Headcount sends no webhooks and holds no credentials for your app.
 
 - [Connect an app or website](docs/connect-app.md): the full two-way loop
 - [Connect SDK](sdk/headcount-connect/README.md): a dependency-free client for the Connect contract

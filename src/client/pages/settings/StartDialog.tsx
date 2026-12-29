@@ -41,7 +41,8 @@ export function StartDialog({
       });
       onSaved(res as SettingsResponse);
       toast.success(`Ready. Removed ${res.removed_runs} simulated runs. Now connect your website.`);
-      onNavigate('/connect');
+      onClose();
+      onNavigate('/settings#connect');
     } catch (err) {
       toast.error(friendlyError(err));
     } finally {

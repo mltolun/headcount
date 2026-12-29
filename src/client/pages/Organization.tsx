@@ -112,7 +112,7 @@ export function Organization({ tick, onOpenAgent, onNavigate, onAddAgent }: Orga
         owner="You"
         departments={org.departments}
         onAgent={onOpenAgent}
-        onDept={(d) => onNavigate(`/performance?dept=${d.id}`)}
+        onDept={(d) => onNavigate(`/?dept=${d.id}`)}
         onGate={() => onNavigate('/approvals')}
         onAdd={(d) => onAddAgent({ departmentId: d.id })}
       />

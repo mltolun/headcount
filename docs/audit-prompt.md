@@ -14,7 +14,7 @@ Headcount lets a small company run AI agents that draft work and wait for human 
 - `src/worker/routes/` — HTTP routes: approvals, connect, exports, insights, organization, products, public, runs, scheduling, security, settings.
 - `src/worker/simulation/` — simulated agent behavior for local/demo use.
 - `src/shared/` — shared types, catalog, agents, metrics, masking, CSV, money.
-- `src/client/` — React UI (pages: Dashboard, Organization, Runs, Approvals, Schedule, Performance, Connect, Settings, Login).
+- `src/client/` — React UI (pages: Dashboard, Organization, Runs, Approvals, Schedule, Settings, Login; Connect is a section in Settings).
 - `sdk/headcount-connect/` — public client SDK.
 - `docs/` — product, integration, security, contributor docs, OpenAPI spec.
 - `migrations/`, `seeds/`, `scripts/`, `examples/`, `tests/`, `e2e/`.

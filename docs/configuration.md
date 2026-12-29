@@ -178,7 +178,7 @@ The `audit_log` table records sign-ins, run requests, approvals, evaluations, au
 
 ### Agents
 
-Each agent has an id, department, name, one-line job, a role, your guidance (stored as `instructions`), and an optional cron schedule with its own IANA timezone. The seven ready-made agents have fixed roles in `src/shared/agents.ts`. A **custom agent** is created and edited from **Organization → Add an agent → Create a custom agent**, **Connect → Add a case**, or `POST /api/agents`; it stores its own role, never, approval mode, and which built-in signal kinds it reads. The creation form offers a few starter templates for common jobs, and everything can be changed before adding it. Custom agents stay bound by their department's hard gate. Agents get work from a connected product's event, a schedule, or a manual run. Agents can be paused from the agent drawer; paused agents cannot be run manually, scheduled, or started by an event.
+Each agent has an id, department, name, one-line job, a role, your guidance (stored as `instructions`), and an optional cron schedule with its own IANA timezone. The seven ready-made agents have fixed roles in `src/shared/agents.ts`. A **custom agent** is created and edited from **Organization → Add an agent → Create a custom agent**, **Settings → Connect → Add a case**, or `POST /api/agents`; it stores its own role, never, approval mode, and which built-in signal kinds it reads. The creation form offers a few starter templates for common jobs, and everything can be changed before adding it. Custom agents stay bound by their department's hard gate. Agents get work from a connected product's event, a schedule, or a manual run. Agents can be paused from the agent drawer; paused agents cannot be run manually, scheduled, or started by an event.
 
 What an agent is given is described in [What agents know](data-integration.md#what-a-live-agent-is-given).
 
@@ -204,14 +204,14 @@ These are suggestions: an agent you add starts only with the work you choose for
 
 ### Connected apps and events
 
-Headcount accepts work from outside only through the [connect contract](connect-contract.md). A connected app or website creates a token on **Connect**, declares its events and operations with `PUT /api/connect/v1/manifest` (or the owner configures a case on Connect), and sends CloudEvents with `POST /api/connect/v1/events`. Each accepted event is stored as a signal and starts the agents the owner assigned to that event.
+Headcount accepts work from outside only through the [connect contract](connect-contract.md). A connected app or website creates a token in **Settings → Connect**, declares its events and operations with `PUT /api/connect/v1/manifest` (or the owner configures a case in Settings → Connect), and sends CloudEvents with `POST /api/connect/v1/events`. Each accepted event is stored as a signal and starts the agents the owner assigned to that event.
 
 The product fetches decisions with `GET /api/connect/v1/decisions`, carries out approved operations with its own credentials, and reports what happened with `POST /api/connect/v1/results`. Headcount makes no outbound webhook calls: it never posts approved actions, alerts, or decision notices anywhere. Polling is the only way a product learns about a decision, and a decision stays on the list until the product reports a final result.
 
 - Connected-product contract calls are limited to 120 requests per minute per tool (`429` with `Retry-After`).
 - An event is at most 16 KB. Every accepted event ends in a terminal decision, including `failed` or `cancelled` when the agent run ends before proposing an action.
 - Signal text can contain prompt-injection attempts. The model only produces text/artifacts/a gate request; Headcount never carries out an action itself. Treat artifacts from untrusted inputs as untrusted.
-- Use [**Connect → Import a CSV file**](data-integration.md#importing-a-file) to add rows without starting agents.
+- Use [**Settings → Connect → Import a CSV file**](data-integration.md#importing-a-file) to add rows without starting agents.
 
 ## Autonomy and trust
 
@@ -262,7 +262,7 @@ where `hashString` is FNV-1a over the run id. The same run always gets the same 
 
 ### Metrics
 
-`computeMetrics` (shared by the API and UI) computes over the selected window (7, 30, or 90 days for the overview/performance; all time for CSV). Approvals and ratings count on the day their run was created:
+`computeMetrics` (shared by the API and UI) computes over the selected window (7, 30, or 90 days for the overview and performance report; all time for CSV). Approvals and ratings count on the day their run was created:
 
 - `runs`, `completed`, `failed`, `rejected`, `cancelled`, `waiting` (waiting approval), `active` (queued + running).
 - `success_rate` = completed ÷ (completed + failed + rejected), on runs' terminal states. Cancelled runs are not counted.
@@ -300,7 +300,7 @@ Sample size = numeric evaluations + decided approvals in the window. The recomme
 4. **Raise by 5** if trust score ≥ the department's bar. Clamped to 100.
 5. **Keep** otherwise.
 
-Recommendations are advice only. **Performance** reports the trust score, current setting, and suggested delta. **Organization → How closely each department is checked** holds the autonomy dial and the **Apply** button; nothing moves until you move a dial or press Apply. Applying updates the department via `PATCH /api/departments/:id` and writes an audit entry. The API itself does not restrict manual dial changes — the owner can set any value 0–100 at any time.
+Recommendations are advice only. The **Dashboard** performance report shows the trust score, current setting, and suggested delta. **Organization → How closely each department is checked** holds the autonomy dial and the **Apply** button; nothing moves until you move a dial or press Apply. Applying updates the department via `PATCH /api/departments/:id` and writes an audit entry. The API itself does not restrict manual dial changes — the owner can set any value 0–100 at any time.
 
 ## Feedback coach
 
@@ -348,7 +348,7 @@ For live providers the Worker builds a system prompt from the agent's name, job,
 
 ## API reference
 
-All `/api/*` routes require a valid `hc_session` cookie, except `/api/health`, `/api/auth/*`, and the `/api/connect/v1/*` contract routes, which use a product token from **Connect**. On cookie routes, state-changing requests with a mismatched `Origin` header are rejected with `403`. Connected-product calls are limited to 120 requests per minute per tool (`429` with `Retry-After` beyond that). Errors are JSON `{ "error": "message", "code"?: "…" }` with an appropriate status (`400`, `401`, `403`, `404`, `409`, `413`, `429`, `503`); security refusals add classification details for the signed-in owner. The full description, with all fields and limits, is in [openapi.json](openapi.json).
+All `/api/*` routes require a valid `hc_session` cookie, except `/api/health`, `/api/auth/*`, and the `/api/connect/v1/*` contract routes, which use a product token from **Settings → Connect**. On cookie routes, state-changing requests with a mismatched `Origin` header are rejected with `403`. Connected-product calls are limited to 120 requests per minute per tool (`429` with `Retry-After` beyond that). Errors are JSON `{ "error": "message", "code"?: "…" }` with an appropriate status (`400`, `401`, `403`, `404`, `409`, `413`, `429`, `503`); security refusals add classification details for the signed-in owner. The full description, with all fields and limits, is in [openapi.json](openapi.json).
 
 | Method & path | Purpose |
 | --- | --- |
@@ -423,7 +423,7 @@ To roll back the code, run `npx wrangler rollback`. Migrations are written so th
 
 **Can I use it for a team?** No. There is one passcode and one owner.
 
-**Can I add an agent without code?** A custom agent can be configured from **Organization → Add an agent → Create a custom agent**, **Connect → Add a case**, or `POST /api/agents`, with its own role, approval mode, and recent signals. Built-in roles, new capabilities such as tools, and new hard-gate types still need code; see [Adding or changing an agent](../CONTRIBUTING.md#adding-or-changing-an-agent).
+**Can I add an agent without code?** A custom agent can be configured from **Organization → Add an agent → Create a custom agent**, **Settings → Connect → Add a case**, or `POST /api/agents`, with its own role, approval mode, and recent signals. Built-in roles, new capabilities such as tools, and new hard-gate types still need code; see [Adding or changing an agent](../CONTRIBUTING.md#adding-or-changing-an-agent).
 
 **Why does my refund say the currency is not known?** Neither the input nor the model named one clearly. Write it in the input, such as `€49` or `49 EUR`.
 
@@ -433,7 +433,7 @@ To roll back the code, run `npx wrangler rollback`. Migrations are written so th
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| A connected app gets `401` from `/api/connect/v1/*` | Its token was removed or is wrong, or it is calling a console route | Use the token from **Connect**, and only call the `/api/connect/v1/*` routes with it |
+| A connected app gets `401` from `/api/connect/v1/*` | Its token was removed or is wrong, or it is calling a console route | Use the token from **Settings → Connect**, and only call the `/api/connect/v1/*` routes with it |
 | A connected app gets `429` | It made more than 120 calls in a minute | Wait for `Retry-After`, then poll less often |
 | Login page says setup is not finished (`503`) | `SESSION_SECRET` missing or short, or `APP_PASSWORD` set and short | If it is missing, `npm run setup`, or `npm run init:local` on your own computer. Neither changes an existing value: replace a short one with `npx wrangler secret put <NAME>`, or edit `.dev.vars` |
 | Login page asks for a setup link | No passcode yet, and no `SETUP_CODE` | `npm run passcode:reset` |
