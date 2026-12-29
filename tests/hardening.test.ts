@@ -203,9 +203,53 @@ describe('provider credentials and address', () => {
 
     await setSetting(base, 'base_url', 'https://api.openai.com/v1');
     expect(await run()).toMatchObject({ status: 'failed', error: expect.stringContaining('302') });
-    expect(fetchMock.mock.calls[0]![1]).toMatchObject({ redirect: 'manual' });
-    expect((fetchMock.mock.calls[0]![1]!.headers as Record<string, string>).authorization).toBe(`Bearer ${apiKey}`);
+    const first = fetchMock.mock.calls[0]![1]!;
+    expect(first).toMatchObject({ redirect: 'manual' });
+    const headers = first.headers as Record<string, string>;
+    expect(headers.authorization).toBe(`Bearer ${apiKey}`);
+    expect(headers['user-agent']).toMatch(/^Headcount\//);
+    expect(headers['x-opencode-session']).toBeUndefined();
     await setSetting(base, 'base_url', '');
+  });
+
+  it('sends a stable OpenCode session header for every attempt of one run', async () => {
+    await storeProviderKey(base, apiKey);
+    await setSetting(base, 'provider', 'openai_compatible');
+    await setSetting(base, 'base_url', 'https://opencode.ai/zen/go/v1');
+    const answer = JSON.stringify({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({ summary: 'Done', output: 'Done', artifacts: [], gate: null }),
+          },
+          finish_reason: 'stop',
+        },
+      ],
+    });
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('busy', { status: 503 }))
+      .mockResolvedValueOnce(new Response(answer, { status: 200 }))
+      .mockResolvedValueOnce(new Response(answer, { status: 200 }));
+    try {
+      const { id } = await createRun(base, { agentId: 'content-idea', trigger: 'manual' });
+      await executeRun(base, id).catch(() => undefined);
+      expect(await get('SELECT status FROM runs WHERE id = ?', id)).toMatchObject({ status: 'queued' });
+      await executeRun(base, id);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const [first, second] = fetchMock.mock.calls.map((call) => call[1]!.headers as Record<string, string>);
+      expect(first!['x-opencode-session']).toMatch(/^ses_[0-9a-f]{32}$/);
+      expect(second!['x-opencode-session']).toBe(first!['x-opencode-session']);
+      expect(first!['user-agent']).toMatch(/^Headcount\//);
+
+      const secondRun = await createRun(base, { agentId: 'content-idea', trigger: 'manual' });
+      await executeRun(base, secondRun.id);
+      const third = fetchMock.mock.calls[2]![1]!.headers as Record<string, string>;
+      expect(third['x-opencode-session']).not.toBe(first!['x-opencode-session']);
+    } finally {
+      fetchMock.mockRestore();
+      await setSetting(base, 'base_url', '');
+    }
   });
 
   it('fails clearly instead of calling a provider when the saved key cannot be decrypted', async () => {

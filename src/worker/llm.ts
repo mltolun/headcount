@@ -1,7 +1,8 @@
 import { profileOf } from '@shared/agents';
+import { APP_VERSION } from '@shared/catalog';
 import type { Agent, Department, GatedAction, Run, SecurityMetadata, Settings } from '@shared/types';
 import { getProviderKey } from './credentials';
-import { PermanentError, errorMessage, parseJson } from './lib';
+import { PermanentError, errorMessage, parseJson, sha256 } from './lib';
 import { MAX_PROPOSALS, type ProductContext } from './products';
 import { evaluateGateway, isBlockedDecision, SecurityBlockedError } from './security/gateway';
 import {
@@ -313,6 +314,7 @@ async function callOpenAiCompatible(
   settings: Settings,
   messages: ChatMessage[],
   maxTokens: number,
+  sessionId: string,
 ): Promise<ModelAnswer> {
   const apiKey = await getProviderKey(env);
   if (!apiKey) throw new PermanentError('No API key is saved. Add one in Settings.');
@@ -325,9 +327,17 @@ async function callOpenAiCompatible(
   }
   const refused = providerUrlError(url);
   if (refused) throw new PermanentError(refused);
+  const headers: Record<string, string> = {
+    'content-type': 'application/json',
+    authorization: `Bearer ${apiKey}`,
+    'user-agent': `Headcount/${APP_VERSION}`,
+  };
+  // OpenCode Go routes and caches by conversation and rejects requests without this header.
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  if (host === 'opencode.ai' || host.endsWith('.opencode.ai')) headers['x-opencode-session'] = sessionId;
   const res = await fetch(url.toString(), {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+    headers,
     body: JSON.stringify({ model: settings.model, messages, max_tokens: maxTokens, temperature: 0.4 }),
     // A redirect could carry the key to a host that is not allowed.
     redirect: 'manual',
@@ -481,10 +491,14 @@ export async function callLlm(params: {
     correlationId,
     params.product ?? null,
   );
-  const call =
-    settings.provider === 'workers_ai'
-      ? await callWorkersAi(env, settings.model, messages, MAX_TOKENS)
-      : await callOpenAiCompatible(env, settings, messages, MAX_TOKENS);
+  let call: ModelAnswer;
+  if (settings.provider === 'workers_ai') {
+    call = await callWorkersAi(env, settings.model, messages, MAX_TOKENS);
+  } else {
+    // Stable for all retries of this run, and distinct for each new run/conversation.
+    const sessionId = `ses_${(await sha256(params.run.id)).slice(0, 32)}`;
+    call = await callOpenAiCompatible(env, settings, messages, MAX_TOKENS, sessionId);
+  }
 
   const estIn = call.tokensIn ?? Math.ceil(messages.reduce((s, m) => s + m.content.length, 0) / 4);
   const estOut = call.tokensOut ?? Math.ceil(call.content.length / 4);

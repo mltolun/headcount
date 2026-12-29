@@ -332,6 +332,7 @@ For live providers the Worker builds a system prompt from the agent's name, job,
 - Changing provider, model, base URL, or budget never rewrites past runs. Each run stores the provider and model that produced it.
 - The OpenAI-compatible API key is entered, replaced, or removed in **Settings → Model provider**. It is encrypted at rest with AES-GCM under a key derived from `SESSION_SECRET`, never returned by the API, and only its last four characters are shown. No CLI secret is needed.
 - The key is only sent to the saved `https` base URL. Redirects are not followed, and base URLs cannot embed credentials or point at local or private addresses. Never put API keys in source code or notes.
+- Requests identify as `Headcount/<version>`. Calls to `opencode.ai` include a stable `x-opencode-session` derived from the run id so OpenCode Go can route and cache retries of the same run together.
 
 ## API reference
 
