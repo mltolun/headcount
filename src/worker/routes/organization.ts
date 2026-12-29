@@ -1,4 +1,4 @@
-import { profileOf, type GateMode } from '@shared/agents';
+import { DEFAULT_CUSTOM_NEVER, profileOf, type GateMode } from '@shared/agents';
 import { MAX_NOTES_CHARS, SIGNAL_TYPES, type SignalType } from '@shared/catalog';
 import type { Agent, Department, OrgResponse } from '@shared/types';
 import { nextCronRun, validateCron } from '../cron';
@@ -22,7 +22,7 @@ export const organizationRoutes = router();
 
 const GATE_MODES: readonly GateMode[] = ['always', 'screened', 'advisory'];
 const MAX_CUSTOM_AGENTS = 20;
-const DEFAULT_NEVER = 'Invent facts, promise anything your notes do not say, or claim something was sent or done.';
+const DEFAULT_NEVER = DEFAULT_CUSTOM_NEVER;
 
 async function agentWithFeeds(env: Env, id: string): Promise<Agent> {
   const { schedule_enabled } = await getSettings(env);

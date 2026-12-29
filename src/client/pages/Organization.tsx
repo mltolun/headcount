@@ -80,7 +80,9 @@ export function Organization({ tick, onOpenAgent, onNavigate, onAddAgent }: Orga
         </div>
       </div>
 
-      {org.totals.agents ? null : <EmptyTeam onAdd={() => onAddAgent({})} onNavigate={onNavigate} />}
+      {org.totals.agents ? null : (
+        <EmptyTeam onAdd={() => onAddAgent({})} onCustom={() => onAddAgent({ custom: true })} onNavigate={onNavigate} />
+      )}
 
       {improvements.length > 0 ? (
         <section className="card card-pad improvement-inbox" aria-labelledby="improvements-title">

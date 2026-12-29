@@ -178,7 +178,7 @@ The `audit_log` table records sign-ins, run requests, approvals, evaluations, au
 
 ### Agents
 
-Each agent has an id, department, name, one-line job, a role, your guidance (stored as `instructions`), and an optional cron schedule with its own IANA timezone. The seven ready-made agents have fixed roles in `src/shared/agents.ts`. A **custom agent** is created and edited from **Connect → Add a case** or `POST /api/agents`; it stores its own role, never, approval mode, and which built-in signal kinds it reads. Agents get work from a connected product's event, a schedule, or a manual run. Agents can be paused from the agent drawer; paused agents cannot be run manually, scheduled, or started by an event.
+Each agent has an id, department, name, one-line job, a role, your guidance (stored as `instructions`), and an optional cron schedule with its own IANA timezone. The seven ready-made agents have fixed roles in `src/shared/agents.ts`. A **custom agent** is created and edited from **Organization → Add an agent → Create a custom agent**, **Connect → Add a case**, or `POST /api/agents`; it stores its own role, never, approval mode, and which built-in signal kinds it reads. The creation form offers a few starter templates for common jobs, and everything can be changed before adding it. Custom agents stay bound by their department's hard gate. Agents get work from a connected product's event, a schedule, or a manual run. Agents can be paused from the agent drawer; paused agents cannot be run manually, scheduled, or started by an event.
 
 What an agent is given is described in [What agents know](data-integration.md#what-a-live-agent-is-given).
 
@@ -423,7 +423,7 @@ To roll back the code, run `npx wrangler rollback`. Migrations are written so th
 
 **Can I use it for a team?** No. There is one passcode and one owner.
 
-**Can I add an agent without code?** A custom agent can be configured from **Connect → Add a case** or `POST /api/agents`, with its own role, approval mode, and recent signals. Built-in roles and new hard-gate types still need code; see [Adding or changing an agent](../CONTRIBUTING.md#adding-or-changing-an-agent).
+**Can I add an agent without code?** A custom agent can be configured from **Organization → Add an agent → Create a custom agent**, **Connect → Add a case**, or `POST /api/agents`, with its own role, approval mode, and recent signals. Built-in roles, new capabilities such as tools, and new hard-gate types still need code; see [Adding or changing an agent](../CONTRIBUTING.md#adding-or-changing-an-agent).
 
 **Why does my refund say the currency is not known?** Neither the input nor the model named one clearly. Write it in the input, such as `€49` or `49 EUR`.
 

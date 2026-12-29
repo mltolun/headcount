@@ -292,6 +292,34 @@ test('a new user configures a case and a custom agent on Connect', async ({ page
   await page.keyboard.press('Escape');
 });
 
+test('a custom agent can be created from Organization with a starter template', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/organization');
+  await page.getByRole('button', { name: 'Add an agent', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Create a custom agent' }).click();
+  await dialog.getByRole('button', { name: /Demand tracker/ }).click();
+  await expect(dialog.getByLabel('Name')).toHaveValue('Demand tracker');
+  await expect(dialog.getByLabel('One-line job')).toHaveValue('sums up what customers keep asking for');
+  await expect(dialog.getByLabel('Department')).toHaveValue('research');
+  await expect(dialog.getByRole('button', { name: /Customer question/ })).toHaveAttribute('aria-pressed', 'true');
+  await expectAccessible(page);
+
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await expect(dialog.getByRole('radio', { name: /^You/ })).toBeChecked();
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await dialog.getByLabel('Your guidance').fill('Keep it under 150 words.');
+  await dialog.getByRole('button', { name: 'Add to my team' }).click();
+
+  await dialog.getByLabel('Example').fill('Customers keep asking for SSO and CSV export.');
+  await dialog.getByRole('button', { name: 'Try it' }).click();
+  await expect(dialog.getByText(/Simulation mode is generic for custom agents/)).toBeVisible({ timeout: 15_000 });
+  await expectAccessible(page);
+  await dialog.getByRole('button', { name: 'Leave it off for now' }).click();
+  await expect(page.locator('.agent-box', { hasText: 'Demand tracker' })).toBeVisible();
+  await expectAccessible(page);
+});
+
 test('feedback becomes a reviewable guidance suggestion and can be applied', async ({ page }) => {
   await signIn(page);
   const created = await page.request.post('/api/agents/content-idea/run', {
@@ -351,6 +379,9 @@ test('the workspace can be started for real from Settings', async ({ page }) => 
   // The team starts empty, and the first agent comes from what the website sends.
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Your team is empty' })).toBeVisible();
+  await expectAccessible(page);
+  await page.goto('/organization');
+  await expect(page.getByRole('button', { name: 'Create your own' })).toBeVisible();
   await expectAccessible(page);
   const made = await (await page.request.post('/api/sources', { data: { name: 'Website' } })).json();
   const sent = await page.request.put('/api/connect/v1/manifest', {

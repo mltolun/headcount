@@ -60,12 +60,15 @@ export async function simulateAgent(params: {
   };
   const fn =
     SIMULATORS[agent.id] ||
-    (() => ({
-      summary: `${agent.name} completed its job.`,
-      output: `Completed: ${agent.job}.`,
-      gate: null,
-      artifacts: [{ kind: 'note', title: agent.name, body: `Completed: ${agent.job}.` }],
-    }));
+    (() => {
+      const body = `${agent.job}\n\nSimulation mode is generic for custom agents and does not model this role yet. Connect a live model in Settings to test the real work.`;
+      return {
+        summary: `${agent.name} returned a simulated placeholder.`,
+        output: body,
+        gate: null,
+        artifacts: [{ kind: 'note', title: agent.name, body }],
+      };
+    });
   const result = fn(ctx);
   const tokensIn = Math.max(
     140,

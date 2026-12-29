@@ -98,6 +98,10 @@ const PROFILES: Record<string, AgentProfile> = {
   },
 };
 
+/** Used when a custom agent's owner leaves "Never" blank. */
+export const DEFAULT_CUSTOM_NEVER =
+  'Invent facts, promise anything your notes do not say, or claim something was sent or done.';
+
 /** Agents without a profile were removed from the product. They stay in the database for their past work only. */
 export const AGENT_PROFILES: Record<string, AgentProfile | undefined> = PROFILES;
 
@@ -111,11 +115,11 @@ export function profileOf(
   );
   return {
     gate: agent.gate_mode ?? 'always',
-    hint: `e.g. ${agent.role || 'paste one real example for this agent'}`,
+    hint: 'e.g. paste one real example for this agent',
     reads,
     ...(agent.week ? { week: true as const } : {}),
     role: agent.role || 'Do the job described by your name and guidance.',
-    never: agent.never || 'Invent facts or promise anything your notes do not say.',
+    never: agent.never || DEFAULT_CUSTOM_NEVER,
     ask: 'How should it do its job? What should it never do?',
     needs: 'A case or schedule that gives it work',
   };

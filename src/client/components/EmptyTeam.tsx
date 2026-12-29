@@ -1,7 +1,15 @@
-import { ArrowRight, Plug, Plus } from 'lucide-react';
+import { ArrowRight, Plug, Plus, Sparkles } from 'lucide-react';
 
 /** What an owner without agents does first. */
-export function EmptyTeam({ onAdd, onNavigate }: { onAdd: () => void; onNavigate: (path: string) => void }) {
+export function EmptyTeam({
+  onAdd,
+  onCustom,
+  onNavigate,
+}: {
+  onAdd: () => void;
+  onCustom: () => void;
+  onNavigate: (path: string) => void;
+}) {
   return (
     <section className="card card-pad empty-team" aria-labelledby="empty-team-title">
       <div>
@@ -18,6 +26,9 @@ export function EmptyTeam({ onAdd, onNavigate }: { onAdd: () => void; onNavigate
         </button>
         <button type="button" className="btn" onClick={onAdd}>
           <Plus size={15} /> Add an agent
+        </button>
+        <button type="button" className="btn" onClick={onCustom}>
+          <Sparkles size={15} /> Create your own
         </button>
       </div>
     </section>
