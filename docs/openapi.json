@@ -1357,7 +1357,7 @@
                             "string",
                             "null"
                           ],
-                          "description": "Masked ending of the saved provider key, for example `\u2026abcd`."
+                          "description": "Masked ending of the saved provider key, for example `…abcd`."
                         },
                         "ai_binding": {
                           "type": "boolean"
@@ -3313,7 +3313,7 @@
       "productToken": {
         "type": "http",
         "scheme": "bearer",
-        "description": "A token made in Settings \u2192 Connect. Only the /api/connect/v1 calls accept it here."
+        "description": "A token made in Settings → Connect. Only the /api/connect/v1 calls accept it here."
       }
     },
     "responses": {
@@ -4927,7 +4927,7 @@
                   "string",
                   "null"
                 ],
-                "description": "Masked ending of the saved provider key, for example `\u2026abcd`."
+                "description": "Masked ending of the saved provider key, for example `…abcd`."
               },
               "ai_binding": {
                 "type": "boolean"

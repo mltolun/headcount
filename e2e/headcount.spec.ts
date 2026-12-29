@@ -319,7 +319,8 @@ test('a custom agent can be created from Organization with a starter template', 
   await expectAccessible(page);
 
   await dialog.getByRole('button', { name: 'Next' }).click();
-  await expect(dialog.getByRole('radio', { name: /^You/ })).toBeChecked();
+  await expect(dialog.getByRole('radio', { name: /^A schedule/ })).toBeChecked();
+  await expect(dialog.getByLabel('When it runs')).toHaveValue('0 8 * * 1');
   await dialog.getByRole('button', { name: 'Next' }).click();
   await dialog.getByLabel('Your guidance').fill('Keep it under 150 words.');
   await dialog.getByRole('button', { name: 'Add to my team' }).click();
@@ -419,6 +420,8 @@ test('the workspace can be started for real from Settings', async ({ page }) => 
   await expectAccessible(page);
   await dialog.getByRole('button', { name: /First responder/ }).click();
   await expect(dialog.getByLabel('Contact form message')).toBeChecked();
+  await expect(dialog.getByLabel('Email the answer')).not.toBeChecked();
+  await dialog.getByLabel('Email the answer').check();
   await expect(dialog.getByLabel('Email the answer')).toBeChecked();
   await expectAccessible(page);
   await dialog.getByRole('button', { name: 'Next' }).click();
