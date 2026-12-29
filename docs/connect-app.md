@@ -50,7 +50,7 @@ await headcount.putManifest({
 });
 ```
 
-In **Settings → Connect**, press **Add an agent** for the event, switch `email.reply` on, and test the agent. Re-run `putManifest` whenever the manifest changes; changed operations switch off again until the owner re-enables them.
+In **Settings → Connect**, press **Add an agent** for the event and switch `email.reply` on. Then, in **Organization**, test the agent and switch it on. Re-run `putManifest` whenever the manifest changes; changed operations switch off again until the owner re-enables them.
 
 ## 3. Send the event
 

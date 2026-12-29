@@ -22,7 +22,7 @@ In **Settings → Connect → Connected tools → Add a case**, you can configur
 - Your company name.
 - Your **company notes**, up to 4,000 characters. Every agent gets these, including those that write to customers.
 - Your **reference notes** for its department, up to 8,000 characters.
-- What you type, or the event that started it.
+- What you type, or the event that started it. A run started by a connected event gets that event, not the recent signals.
 - The 8 newest signals of the types below, each cut to 700 characters. Weekly review gets the last 7 days instead, up to 100 signals and 20,000 characters, and is told when some were left out.
 
 Nothing else. No agent can open your systems or the web, or see earlier runs. Simulation mode uses none of the notes and makes up example work.

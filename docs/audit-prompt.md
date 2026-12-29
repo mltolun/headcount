@@ -11,7 +11,7 @@ You are auditing **Headcount** (`/home/minipc/projects/headcount`) as an open-so
 Headcount lets a small company run AI agents that draft work and wait for human approval before risky actions. It runs in the user's own Cloudflare account (Workers, D1, optional Workers AI / external model key). Key surfaces:
 
 - `src/worker/` — Hono API, auth, agents/engine, approvals, scheduling/cron, Connect products, security gateway (redaction, detection, output filtering, audit), insights, repository layer.
-- `src/worker/routes/` — HTTP routes: approvals, connect, exports, insights, organization, products, public, runs, scheduling, security, settings.
+- `src/worker/routes/` — HTTP routes: approvals, connect, exports, improvements, insights, organization, products, public, runs, scheduling, security, settings.
 - `src/worker/simulation/` — simulated agent behavior for local/demo use.
 - `src/shared/` — shared types, catalog, agents, metrics, masking, CSV, money.
 - `src/client/` — React UI (pages: Dashboard, Organization, Runs, Approvals, Schedule, Settings, Login; Connect is a section in Settings).

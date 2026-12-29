@@ -38,14 +38,16 @@ CI runs the same checks, follows the README quick start without Cloudflare crede
 | `src/shared/` | Types, signal types, pure metrics + trust + recommendation functions. No I/O, no framework imports. |
 | `src/worker/index.ts` | The Worker entry point: requests, the cron trigger, and the queue. |
 | `src/worker/app.ts`, `src/worker/routes/` | HTTP routes, one file per area: validation, status codes, response shapes. Shared request parsing is in `http.ts`. |
-| `src/worker/repo.ts`, `insights.ts` | Database row types and queries. |
+| `src/worker/repo.ts`, `insights.ts` | Database row types and queries (`repo.ts`), and the dashboard and performance numbers (`insights.ts`). |
 | `src/worker/auth.ts`, `lib.ts` | Sessions and sign-in; settings, audit log, and small helpers. |
 | `src/worker/cron.ts` | Schedule parsing. |
 | `src/worker/engine.ts` | Run lifecycle, queue dispatch, approvals, evaluation, scheduler, signal ingestion. |
 | `src/worker/gates.ts` | Which runs must stop for approval, per agent. |
-| `src/worker/simulation/` | Deterministic simulators, one file per department. Each returns a summary, output, artifacts, and an optional gate request. |
+| `src/worker/simulation/` | Deterministic simulators, one file per department. `index.ts` maps each agent to its simulator. Each returns a summary, output, artifacts, and an optional gate request. |
 | `src/worker/llm.ts` | Live provider adapters and the JSON output contract. |
-| `src/client/pages/` | One file per top-level screen. The Connect section's cards are in `pages/connect/`. |
+| `src/worker/security/` | The security gateway: injection detection, redaction, output screening, and the security log and quarantine. |
+| `src/worker/products.ts`, `improvements.ts`, `credentials.ts`, `rate-limit.ts` | Connect products and their proposals, the feedback coach, the encrypted provider key, and request rate limits. |
+| `src/client/pages/` | One file per top-level screen. Parts of a screen have their own folders: `settings/` (Settings cards), `connect/` (the Connect section's cards), and `performance/` (the charts and trust report on the Dashboard). |
 | `src/client/components/` | Shared UI: drawers, org chart, autonomy dial, primitives. |
 | `src/client/styles/` | Stylesheets, imported in order by `styles.css`. Reuse existing tokens and patterns before adding new ones. |
 | `migrations/` | The database. `0001_init.sql` creates it; later changes are new numbered files. |
@@ -97,7 +99,7 @@ CI runs the same checks, follows the README quick start without Cloudflare crede
 
 ## Adding or changing an agent
 
-**An agent has to earn its place.** Seven that are fed beat twenty that are not. Before adding one, check that:
+**An agent has to earn its place.** An agent with nothing feeding it is clutter. Before adding one, check that:
 
 - **Something feeds it:** an event, a schedule with signals to read, or something the owner already has at hand.
 - **No other agent does it.** If only the wording differs, it is guidance for an existing agent.
@@ -107,9 +109,9 @@ CI runs the same checks, follows the README quick start without Cloudflare crede
 Write the role for any company. What only fits one belongs in the owner's guidance.
 
 1. Insert or update the agent in SQL, as described above.
-2. Add its profile to `src/shared/agents.ts`: the role, what it must never do, questions that help the owner write guidance, what it needs, its gate mode, and what it reads. List it in `STARTED_BY` if an event starts it. Agents missing from that list are treated as removed and cannot run. To retire one, delete its profile and simulator, and switch it off in the migration; keep its row, because past runs point to it.
-3. Add or update the simulator in `src/worker/simulation/`, including whether and when it returns a `gate`. Keep it deterministic given the same input/run.
-4. Check live behavior: the prompt in `src/worker/llm.ts` reads the agent from the database, so no prompt edit is needed unless you introduce a new gate type or output shape.
+2. Add its profile to `src/shared/agents.ts`: the role, what it must never do, questions that help the owner write guidance, what it needs, its gate mode, what it reads, and a placeholder hint. List it in `STARTED_BY` if an event starts it. An agent without a profile is treated as removed and cannot run. To retire one, delete its profile and simulator, and switch it off in the migration; keep its row, because past runs point to it.
+3. Add or update the simulator in `src/worker/simulation/`, and register it in the `SIMULATORS` map in `index.ts` (an agent without one gets a generic placeholder). Say whether and when it returns a `gate`. Keep it deterministic given the same input/run.
+4. Check live behavior: the prompt in `src/worker/llm.ts` reads the agent's job and guidance from the database and its role and never rules from `src/shared/agents.ts`, so no prompt edit is needed unless you introduce a new gate type or output shape.
 5. Add tests for any new gates or special behavior, and run `npm run typecheck && npm test`.
 
 ## Adding a way to bring in data

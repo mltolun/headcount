@@ -55,7 +55,7 @@ HEADCOUNT_TOKEN=hcs_... \
 node examples/contact-form-connector/register-manifest.mjs
 ```
 
-In Headcount, press **Add an agent** for the `Contact form message` event, give it company notes, switch the agent on, and switch the `email.reply` operation on. The manifest sets a **12-hour** reply expiry, short enough that a mail provider's 24-hour idempotency key cannot expire before the decision does. Every operation still requires the owner's approval.
+In Headcount, press **Add an agent** for the `Contact form message` event and switch the `email.reply` operation on in **Settings → Connect**. Then test the agent and switch it on in **Organization**. The manifest sets a **12-hour** reply expiry, short enough that a mail provider's 24-hour idempotency key cannot expire before the decision does. Every operation still requires the owner's approval.
 
 ## 3. Send signed contact-form submissions
 
@@ -171,12 +171,12 @@ The example uses a direct record lookup and Operation id as the idempotency key.
 | Connector answer | Cause |
 | --- | --- |
 | `401` | Signature is wrong, the body changed, or the request is more than five minutes old |
-| `413` | Request body is over 32,000 bytes, or the mapped event is over 16,000 bytes |
-| `422` | Missing or invalid field, unknown category, or subject/message is over the limit |
+| `413` | Request body is over 32,000 bytes |
+| `422` | Missing or invalid field, unknown category, subject/message is over the limit, or the mapped event is over 16,000 bytes |
 | `202` with `{"skipped":"privacy"}` | Privacy request; acknowledged and not sent to Headcount |
 | `502` | Headcount rejected the event permanently (token, manifest, or event mismatch); check the Worker logs and your manifest |
 | `503` | Connector is not configured or Headcount is temporarily unavailable; retry later |
-| `202` with `{"duplicate":true}` / `200` | Headcount already has that event id; safe to ignore |
+| `200` with `{"duplicate":true}` | Headcount already has that event id; safe to ignore |
 
 Decisions stay available until a result is reported. If `REPLY_WEBHOOK_URL` or `REPLY_WEBHOOK_SECRET` is missing, approvals wait in Headcount until you configure them. A failed scheduled sync is logged and rethrown so Cloudflare shows the failure; it is tried again on the next five-minute run.
 

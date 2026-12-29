@@ -78,7 +78,7 @@ await headcount.processDecisions({
 await headcount.deleteSubject('message', message.id);
 ```
 
-Type declarations are in [`index.d.ts`](./index.d.ts). The package has no dependencies and runs on Node 22+ and Cloudflare Workers. A complete scheduled implementation is in [`examples/contact-form-connector`](../../examples/contact-form-connector/README.md).
+Type declarations are in [`index.d.ts`](./index.d.ts). The package has no dependencies and runs on Node 22.19+ and Cloudflare Workers. A complete scheduled implementation is in [`examples/contact-form-connector`](../../examples/contact-form-connector/README.md).
 
 ## What it does
 

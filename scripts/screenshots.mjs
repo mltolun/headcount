@@ -105,6 +105,8 @@ try {
       ],
     },
   });
+  // Load the page again: a same-page #hash visit would keep the list from before the manifest.
+  await open('/');
   await open('/settings#connect');
   await page.getByRole('button', { name: /^Add an agent for/ }).click();
   await page

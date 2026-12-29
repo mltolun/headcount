@@ -107,7 +107,7 @@ Verify:
 
 ```bash
 curl https://<your-worker>.<your-subdomain>.workers.dev/api/health
-# {"ok":true,"db":true,"version":"0.3.0","auth_configured":true,"time":...}
+# {"ok":true,"db":true,"version":"0.4.0","auth_configured":true,"time":...}
 ```
 
 Then open `<your address>/#setup=<your SETUP_CODE>`, create your passcode, and go to **Settings** to rename the workspace, choose a timezone, and (optionally) switch providers.
@@ -116,7 +116,7 @@ Then open `<your address>/#setup=<your SETUP_CODE>`, create your passcode, and g
 
 `migrations/0001_init.sql` creates everything: the tables, five departments, the agents, and the default settings (`My Company`, simulation, UTC, a budget of 25). Later migrations add the security tables and `provider_credentials`, which holds the encrypted provider API key. Wrangler records which files have run in the `d1_migrations` table and runs each only once.
 
-Changes after 0.2.0 arrive as new numbered files, and `npm run db:migrate:remote` applies them ([rules](../CONTRIBUTING.md#changing-the-schema-or-seed-data)).
+Changes after 0.3.0 arrive as new numbered files, and `npm run db:migrate:remote` applies them ([rules](../CONTRIBUTING.md#changing-the-schema-or-seed-data)).
 
 New installs start blank. The demo history in `seeds/demo.sql` is optional: load it with `npm run demo:local` or `npm run demo:remote`, and remove it from **Settings**. Until you remove it, it counts toward trust scores.
 
@@ -170,7 +170,7 @@ npx wrangler d1 export headcount-db --remote --output backup-$(date +%F).sql
 
 Set **Settings → Delete finished work after (days)** to remove old finished runs, signals, and activity. The minimum is 35 days, so this month's spend stays correct; 0 keeps everything. Open runs and unreported product operations are never deleted.
 
-The in-app exports (`/api/export/runs.csv`, `/api/export/evaluations.csv`, linked from Runs, Performance, and Settings) return up to 5,000 rows as CSV and prefix text cells that start with `=`, `+`, `-`, or `@` with a quote to block spreadsheet formula injection.
+The in-app exports (`/api/export/runs.csv`, `/api/export/evaluations.csv`, linked from Runs, the Dashboard, and Settings) return up to 5,000 rows as CSV and prefix text cells that start with `=`, `+`, `-`, or `@` with a quote to block spreadsheet formula injection.
 
 The `audit_log` table records sign-ins, run requests, approvals, evaluations, autonomy changes, agent and settings edits, schedule enqueues, and failures. **Settings → Activity log** shows the latest entries.
 
@@ -339,7 +339,7 @@ For live providers the Worker builds a system prompt from the agent's name, job,
 - Answers are limited to 4,096 tokens, including any the model spends on reasoning. A cut-off answer fails the run with a clear message.
 - OpenAI-compatible calls time out after 120 seconds. Temporary failures are retried up to three times; then the run is marked `failed` with a readable error.
 - Cost is estimated from returned token usage (or text length) and the prices per million tokens in Settings. Every attempt counts, including failed ones. The defaults match the default model; update them when you change models.
-- Live runs fail with a clear message once this month's spend reaches the budget or the daily limit is used (both in UTC). A budget of 0 blocks live runs. Each run sets aside an estimated cost of 8,000 input and 4,096 output tokens before it starts, so runs that start together cannot pass a limit together.
+- Live runs fail with a clear message once this month's spend reaches the budget or the daily limit is used (both in UTC). A budget of 0 blocks live runs. Each run sets aside an estimated cost of 12,000 input and 4,096 output tokens before it starts, so runs that start together cannot pass a limit together.
 - Changing provider, model, base URL, or budget never rewrites past runs. Each run stores the provider and model that produced it.
 - The OpenAI-compatible API key is entered, replaced, or removed in **Settings → Model provider**. It is encrypted at rest with AES-GCM under a key derived from `SESSION_SECRET`, never returned by the API, and only its last four characters are shown. No CLI secret is needed.
 - The key is only sent to the saved `https` base URL. Redirects are not followed, and base URLs cannot embed credentials or point at local or private addresses. Never put API keys in source code or notes.

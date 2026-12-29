@@ -65,7 +65,7 @@ export class HeadcountConnectClient {
   }): Promise<{ duplicate: boolean }>;
   decisions(): Promise<ConnectDecision[]>;
   reportResult(operationId: string, result: OperationResult): Promise<{ ok: boolean; recorded_at: string }>;
-  deleteSubject(type: string, id: string | number): Promise<{ erased: boolean }>;
+  deleteSubject(type: string, id: string | number): Promise<{ erased: number }>;
   processDecisions(options?: {
     onOperation?: (
       decision: ConnectDecision,

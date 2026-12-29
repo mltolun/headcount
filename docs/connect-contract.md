@@ -23,7 +23,7 @@ All paths start with `/api/connect/v1`, over HTTPS, with JSON bodies.
 
 ## Key
 
-The owner creates one key per product, as a connected tool in **Settings → Connect**. The product sends it as `Authorization: Bearer <key>`. A key sees only its own product's decisions and cannot open the console. Removing it stops it at once, and also removes the manifest and the decisions not yet fetched.
+The owner creates one key per product, as a connected tool in **Settings → Connect**. The product sends it as `Authorization: Bearer <key>`. A key sees only its own product's decisions and cannot open the console. A missing, unknown, or removed key gets `401`. Removing it stops it at once, and also removes the manifest and the decisions not yet fetched.
 
 ## Manifest
 
@@ -57,6 +57,7 @@ The product declares its events and operations with `PUT /manifest`.
 - `department` is a suggestion. In **Settings → Connect**, the owner chooses which agents each event starts, and which one of them may propose operations.
 - `kind` is optional and says what an event counts as: `ticket.created`, `question.received`, `lead.added`, or `charge.created`. Agents that sum up recent signals read it as that. Without it, Headcount goes by the department: tickets for support, leads for sales, charges for finance, and questions for the rest.
 - `params` uses JSON Schema. Headcount checks a proposal against it before showing it, and the product checks again.
+- A manifest lists up to 20 events and up to 20 operations.
 - In version 1, every operation needs approval.
 
 ## Events
@@ -86,16 +87,16 @@ The product declares its events and operations with `PUT /manifest`.
 | --- | --- |
 | `id` | Unique in the product. The same `source` and `id` is accepted once |
 | `subject` | The record this is about, as `type/id`. It comes back with every decision |
-| `title`, `text` | What the agents read. Treated as untrusted text |
+| `title` (required), `text` | What the agents read. Treated as untrusted text |
 | `facts` | Figures and states the draft may rely on, so the model does not have to guess |
 | `version` | Changes when the record changes. It comes back with the decision |
 | `url` | An `https://` address where the owner can open the record. Stored and shown next to the decision. Never fetched |
 
-An event is at most 16 KB.
+An event is at most 16 KB. The event type must be in the manifest, or the product gets `400`.
 
 | Answer | What the product does |
 | --- | --- |
-| `202` accepted, `200` already received | Marks it sent |
+| `202` accepted, `200` already received | Marks it sent. A repeat gets `200` even if its agent or operation has since been switched off |
 | `429` | Waits for `Retry-After` |
 | `503` | The agent that answers is missing or off, or no operation is switched on. Keeps the event and retries |
 | `5xx` or no answer | Retries, waiting longer each time |
@@ -149,7 +150,7 @@ The product chooses how often to ask. That sets the delay. Headcount sends no ca
 | `expired` | Decided too long ago | Yes |
 | `unsupported` | The product does not know this operation | Yes |
 
-The first final result wins. Anything that is not `done` is shown to the owner.
+The first final result wins. Anything that is not `done` is shown to the owner. An unknown `operation_id` gets `404`, and one the owner has not decided yet gets `409`.
 
 ## What the product must do
 
@@ -169,7 +170,7 @@ A crash between steps 5 and 6 is why step 5 matters.
 For a tool that only sends CloudEvents, or while a product integration is still being built:
 
 1. Create the connected tool in **Settings → Connect** and keep its token.
-2. Press **Add a case** on that tool. Choose the event name, its event type (not a built-in signal type), department, and the kind of signal it counts as. Optionally let the agent propose one action, which accepts one `text` field and expires after a number of hours.
+2. Press **Add a case** on that tool. Describe what arrives, choose the event type (not a built-in signal type), department, and what it counts as. Optionally let the agent propose one action, which accepts one `text` field and expires after a number of hours.
 3. Choose a ready-made agent or **Create a custom agent** with its own role, never, approval mode, and recent signals it reads. A new or custom agent starts switched off until you test it and switch it on in **Organization**.
 4. Send events with the normal `POST /api/connect/v1/events` call. If the case has an action, poll `GET /api/connect/v1/decisions` and report results with `POST /api/connect/v1/results`.
 
@@ -195,6 +196,8 @@ A product that is only a website and a hosted database can follow the contract f
 - One agent for each event may propose operations, once each. Others can only write for the owner.
 - A key is replaced by making a new one, so decisions not yet fetched with the old key are lost.
 - Running a failed or cancelled event again from **Runs** creates a new approval; the product may receive another decision for the same event.
+- Each key may make 120 requests a minute. More get `429` with `Retry-After` in seconds.
+
 Headcount has no one-way signal endpoint and sends no outbound webhooks. The connect contract is the only integration path.
 
 ## Open questions

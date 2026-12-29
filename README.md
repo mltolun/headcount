@@ -69,7 +69,7 @@ Wrangler warns that `ai` and `secrets` are missing from `env.local`. Both are ex
 
 ![Choosing an agent that has work waiting](docs/screenshots/add-agent.jpg)
 
-| Department | Agents | Always needs your approval |
+| Department | Agents | What waits for you |
 | --- | --- | --- |
 | Support | First responder | Refunds and credits |
 | Content | Idea miner, Writer | Anything that gets posted |
@@ -103,12 +103,12 @@ New words here? See the [glossary](docs/glossary.md).
 
 | Screen | What you do there |
 | --- | --- |
-| **Dashboard** | See the week, performance trends, trust scores, what is waiting, and recent runs |
-| **Organization** | Add agents, open one to change it, manage notes, set check frequency, and review feedback |
+| **Dashboard** | See the week, trust scores and trends, what is waiting, recent runs, and export ratings and runs |
+| **Organization** | Add agents, open one to change it, set how closely each department is checked, manage notes, and review feedback suggestions |
 | **Runs** | Read and rate any piece of work |
 | **Approvals** | Approve or reject, with the whole draft in front of you |
 | **Schedule** | See when agents run next |
-| **Settings** | Choose a model and enter its API key, set limits, read the activity log, and connect tools |
+| **Settings** | Set your company, choose a model and enter its API key, set limits, read the activity log, and connect tools in the Connect section |
 
 ![The organization chart: five departments and their agents](docs/screenshots/organization.jpg)
 
@@ -119,9 +119,9 @@ New words here? See the [glossary](docs/glossary.md).
 Headcount starts with simulated work. In **Settings** you can switch to:
 
 - **Workers AI**, which is billed to your Cloudflare account. The default model is `@cf/openai/gpt-oss-120b`.
-- **Any OpenAI-compatible provider**, using your own API key entered in **Settings**. The key is stored encrypted, never shown again, and only sent to the https base URL you save.
+- **Any OpenAI-compatible provider**, using your own API key entered in **Settings**. The key is stored encrypted, only its last four characters are shown, and it is only sent to the https base URL you save.
 
-A monthly budget and a daily limit stop live runs when you reach them. Spending is an estimate, so set a limit with your provider too. You can also get [alerts in Slack or Discord](docs/configuration.md#alerts).
+A monthly budget and a daily limit stop live runs when you reach them. Spending is an estimate, so set a limit with your provider too.
 
 Models make mistakes. In our tests, two of them asked to refund $98 for a duplicate $49 charge. Headcount lists figures that were not in the original message, but always check before approving.
 

@@ -2,7 +2,11 @@
 
 Notable changes to Headcount. Versions follow [semantic versioning](https://semver.org); before 1.0, minor versions may contain breaking changes.
 
-## Unreleased
+## 0.4.0 — 2026-12-29
+
+Seven agents, a Connect contract that is the only integration path, and provider keys managed in the UI.
+
+**Before upgrading**, back up the database, then run `npm run db:migrate:remote` (migrations 0005 to 0009). Move any webhook or `POST /api/signals` integration to the Connect contract first. After deploying, enter your model provider API key in **Settings → Model provider**.
 
 - **One Dashboard and Connect inside Settings.** The Dashboard now includes the performance report (trust scores, trends, by-department numbers, and exports), so Performance is no longer a separate screen. Connect is a section inside **Settings** instead of its own screen. Old `/performance` and `/connect` links still open the merged screens.
 - **Custom agents can be created from Organization.** Add an agent now offers **Create a custom agent** with a role, never, approval mode, recent signals, and optional starter templates, without needing a connected source or the API. Custom agents still inherit their department's hard gate and render a clearly labelled placeholder in Simulation until a live model is connected.
