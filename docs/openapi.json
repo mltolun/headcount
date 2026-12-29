@@ -399,12 +399,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "department_id",
-                  "name",
-                  "job",
-                  "role"
-                ],
                 "properties": {
                   "department_id": {
                     "type": "string"
@@ -445,8 +439,45 @@
                   "instructions": {
                     "type": "string",
                     "maxLength": 6000
+                  },
+                  "template_id": {
+                    "type": "string",
+                    "description": "Starter template id from src/shared/agent-templates.ts"
+                  },
+                  "feed": {
+                    "type": "string",
+                    "enum": [
+                      "event",
+                      "schedule",
+                      "manual"
+                    ],
+                    "description": "Optional first source of work, created in the same request"
+                  },
+                  "source_id": {
+                    "type": "string",
+                    "description": "Connected tool id when feed is event"
+                  },
+                  "type": {
+                    "type": "string",
+                    "description": "Event type declared by the connected tool when feed is event"
+                  },
+                  "operations": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Operations the agent may ask the tool to do when feed is event"
+                  },
+                  "schedule_cron": {
+                    "type": "string",
+                    "description": "Cron expression when feed is schedule"
+                  },
+                  "schedule_tz": {
+                    "type": "string",
+                    "description": "IANA timezone when feed is schedule"
                   }
-                }
+                },
+                "description": "Creates a custom agent, switched off. A template_id fills any omitted role fields; an optional feed configures its first source of work in the same request."
               }
             }
           }
@@ -4436,6 +4467,19 @@
           "week": {
             "type": "boolean"
           },
+          "template_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Custom agents only: the starter template it came from, if any."
+          },
+          "template_version": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "feeds": {
             "type": "array",
             "items": {
@@ -5029,6 +5073,19 @@
                 },
                 "week": {
                   "type": "boolean"
+                },
+                "template_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Custom agents only: the starter template it came from, if any."
+                },
+                "template_version": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
                 },
                 "feeds": {
                   "type": "array",

@@ -86,12 +86,85 @@ describe('agents created from configuration', () => {
     const removed = await call('DELETE', `/api/agents/${id}`);
     expect(removed.status).toBe(200);
     const after = await call('GET', '/api/org');
-    expect(after.data.catalogue.some((a: any) => a.id === id)).toBe(true);
+    expect(after.data.catalogue.some((a: any) => a.id === id)).toBe(false);
+    const archived = await base.DB.prepare('SELECT added, enabled, archived_at FROM agents WHERE id = ?')
+      .bind(id)
+      .first<{ added: number; enabled: number; archived_at: string | null }>();
+    expect(archived).toMatchObject({ added: 0, enabled: 0 });
+    expect(archived?.archived_at).toBeTruthy();
+  });
+
+  it('fills a custom agent from a shared template and creates its event feed in one request', async () => {
+    const source = await call('POST', '/api/sources', { name: 'Template tool' });
+    const { token, source: made } = source.data as { token: string; source: { id: string } };
+    await call(
+      'PUT',
+      '/api/connect/v1/manifest',
+      {
+        product: 'example',
+        events: [
+          {
+            type: 'org.example.template.received',
+            department: 'support',
+            description: 'Template event',
+          },
+        ],
+        operations: [
+          {
+            name: 'email.reply',
+            description: 'Reply',
+            params: { type: 'object', properties: { text: { type: 'string' } } },
+          },
+        ],
+      },
+      token,
+    );
+    const created = await call('POST', '/api/agents', {
+      template_id: 'help-doc-writer',
+      feed: 'event',
+      source_id: made.id,
+      type: 'org.example.template.received',
+      operations: ['email.reply'],
+    });
+    expect(created.status).toBe(201);
+    expect(created.data.agent).toMatchObject({
+      custom: true,
+      added: true,
+      enabled: false,
+      name: 'Help doc writer',
+      department_id: 'support',
+      gate_mode: 'advisory',
+      reads: ['ticket.created'],
+      week: true,
+      template_id: 'help-doc-writer',
+      template_version: 1,
+    });
+    const assignment = await base.DB.prepare('SELECT acts FROM product_event_agents WHERE agent_id = ?')
+      .bind(created.data.agent.id)
+      .first<{ acts: number }>();
+    expect(assignment?.acts).toBe(1);
+    const operation = await base.DB.prepare(
+      "SELECT enabled FROM product_operations WHERE source_id = ? AND name = 'email.reply'",
+    )
+      .bind(made.id)
+      .first<{ enabled: number }>();
+    expect(operation?.enabled).toBe(1);
+  });
+
+  it('keeps a template in a read-only department advisory', async () => {
+    const created = await call('POST', '/api/agents', { template_id: 'review-reader' });
+    expect(created.status).toBe(201);
+    expect(created.data.agent).toMatchObject({
+      department_id: 'research',
+      gate_mode: 'advisory',
+      template_id: 'review-reader',
+    });
   });
 
   it('validates configuration and keeps built-in roles fixed', async () => {
     expect((await customAgent('X')).status).toBe(400);
     expect((await customAgent('Bad reads', { reads: ['nope'] })).status).toBe(400);
+    expect((await customAgent('Bad template', { template_id: 'missing' })).status).toBe(400);
     expect(
       (
         await customAgent('Bad mode', {
@@ -108,6 +181,7 @@ describe('agents created from configuration', () => {
       ).status,
     ).toBe(400);
     expect((await customAgent('Good clerk')).status).toBe(201);
+    expect((await customAgent('Good clerk')).status).toBe(409);
   });
 
   it('holds every run of a custom agent configured to always ask, and uses its role in a live prompt', async () => {

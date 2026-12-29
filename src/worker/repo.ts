@@ -47,6 +47,8 @@ export interface AgentRow {
   gate_mode: string | null;
   reads: string;
   week: number;
+  template_id?: string | null;
+  template_version?: number | null;
   pending_approvals?: number;
   runs_7d?: number;
   pending_improvements?: number;
@@ -115,6 +117,9 @@ export function mapAgent(row: AgentRow): Agent {
           gate_mode: (row.gate_mode || 'always') as 'always' | 'screened' | 'advisory',
           reads: parseJson<NonNullable<Agent['reads']>>(row.reads, []),
           week: row.week === 1,
+          template_id: row.template_id ?? null,
+          template_version:
+            row.template_version === null || row.template_version === undefined ? null : Number(row.template_version),
         }
       : {}),
     next_run_at: row.next_run_at ?? null,

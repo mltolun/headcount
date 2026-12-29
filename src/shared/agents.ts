@@ -1,5 +1,9 @@
+import { DEFAULT_CUSTOM_NEVER } from './agent-config';
+import { getAgentTemplate } from './agent-templates';
 import type { SignalType } from './catalog';
 import type { Agent } from './types';
+
+export { DEFAULT_CUSTOM_NEVER } from './agent-config';
 
 /**
  * What the code knows about each seeded agent. The agents themselves live in the database.
@@ -98,29 +102,26 @@ const PROFILES: Record<string, AgentProfile> = {
   },
 };
 
-/** Used when a custom agent's owner leaves "Never" blank. */
-export const DEFAULT_CUSTOM_NEVER =
-  'Invent facts, promise anything your notes do not say, or claim something was sent or done.';
-
 /** Agents without a profile were removed from the product. They stay in the database for their past work only. */
 export const AGENT_PROFILES: Record<string, AgentProfile | undefined> = PROFILES;
 
 /** The profile for any agent: a built-in one or one configured by the owner. */
 export function profileOf(
-  agent: Pick<Agent, 'id' | 'custom' | 'role' | 'never' | 'gate_mode' | 'reads' | 'week'>,
+  agent: Pick<Agent, 'id' | 'custom' | 'role' | 'never' | 'gate_mode' | 'reads' | 'week' | 'template_id'>,
 ): AgentProfile | undefined {
   if (!agent.custom) return AGENT_PROFILES[agent.id];
   const reads = (agent.reads ?? []).filter((type): type is SignalType =>
     ['ticket.created', 'question.received', 'lead.added', 'charge.created'].includes(type),
   );
+  const template = getAgentTemplate(agent.template_id);
   return {
     gate: agent.gate_mode ?? 'always',
-    hint: 'e.g. paste one real example for this agent',
+    hint: template?.exampleInput ?? 'e.g. paste one real example for this agent',
     reads,
     ...(agent.week ? { week: true as const } : {}),
     role: agent.role || 'Do the job described by your name and guidance.',
     never: agent.never || DEFAULT_CUSTOM_NEVER,
-    ask: 'How should it do its job? What should it never do?',
+    ask: template?.guidancePlaceholder ?? 'How should it do its job? What should it never do?',
     needs: 'A case or schedule that gives it work',
   };
 }

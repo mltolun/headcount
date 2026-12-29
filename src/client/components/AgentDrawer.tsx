@@ -17,6 +17,8 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { validateCustomAgentDraft, type CustomAgentDraft } from '@shared/agent-config';
+import { getAgentTemplate } from '@shared/agent-templates';
 import { profileOf, type GateMode } from '@shared/agents';
 import { CRON_PRESETS, SIGNAL_TYPES, TIMEZONES, type SignalType } from '@shared/catalog';
 import type { Agent, AgentImprovement, Department, ImprovementListResponse, ImprovementStatus } from '@shared/types';
@@ -113,6 +115,19 @@ export function AgentDrawer({
   const readList = custom ? reads : (profile?.reads ?? []);
   const zones = TIMEZONES.includes(tz) ? TIMEZONES : [tz, ...TIMEZONES];
 
+  const customDraft: CustomAgentDraft = {
+    departmentId: String(agent.department_id),
+    name,
+    job,
+    role,
+    never,
+    gateMode,
+    reads,
+    week,
+    templateId: agent.template_id ?? null,
+  };
+  const customIssues = custom ? validateCustomAgentDraft(customDraft, department) : [];
+  const template = getAgentTemplate(agent.template_id);
   const customDirty =
     custom &&
     (name.trim() !== agent.name ||
@@ -130,6 +145,7 @@ export function AgentDrawer({
     customDirty;
 
   async function save() {
+    if (custom && customIssues.length) return;
     setSaving(true);
     try {
       const config = custom
@@ -163,12 +179,10 @@ export function AgentDrawer({
   }
 
   async function remove() {
-    if (
-      !window.confirm(
-        `Remove ${agent.name} from your team? Its work and your guidance are kept, and you can add it again.`,
-      )
-    )
-      return;
+    const question = custom
+      ? `Delete ${agent.name}? Its past work is kept, but it will be removed from your team and cannot be added again.`
+      : `Remove ${agent.name} from your team? Its work and your guidance are kept, and you can add it again.`;
+    if (!window.confirm(question)) return;
     try {
       await api(`/api/agents/${agent.id}`, { method: 'DELETE' });
       toast.success(`${agent.name} removed.`);
@@ -258,6 +272,11 @@ export function AgentDrawer({
         </div>
         {custom ? (
           <div className="custom-agent-fields">
+            {template ? (
+              <p className="field-hint" style={{ marginBottom: 12 }}>
+                Started from the <strong>{template.label}</strong> template.
+              </p>
+            ) : null}
             <div className="form-row">
               <div className="field">
                 <label className="field-label" htmlFor="custom-agent-name">
@@ -345,7 +364,10 @@ export function AgentDrawer({
                       type="button"
                       className={`pill yellow ${on ? 'active' : ''}`}
                       aria-pressed={on}
-                      onClick={() => setReads(on ? reads.filter((t) => t !== type) : [...reads, type])}
+                      onClick={() => {
+                        setReads(on ? reads.filter((t) => t !== type) : [...reads, type]);
+                        if (on && reads.length === 1) setWeek(false);
+                      }}
                     >
                       {on ? <Check size={11} /> : <Activity size={11} />} {eventTypeLabel(type)}
                     </button>
@@ -359,6 +381,16 @@ export function AgentDrawer({
                 </label>
               ) : null}
             </div>
+            {customIssues.length ? (
+              <div className="callout error" role="status">
+                <strong>Finish these before saving:</strong>
+                <ul className="agent-config-list">
+                  {customIssues.map((issue) => (
+                    <li key={issue}>{issue}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
           </div>
         ) : (
           <AgentRole agent={agent} />
@@ -544,7 +576,7 @@ export function AgentDrawer({
         </details>
 
         <button type="button" className="btn btn-sm btn-ghost" onClick={() => void remove()}>
-          <UserMinus size={13} /> Remove from my team
+          <UserMinus size={13} /> {custom ? 'Delete custom agent' : 'Remove from my team'}
         </button>
       </div>
 
@@ -571,7 +603,12 @@ export function AgentDrawer({
               <Check size={13} /> Saved
             </span>
           ) : null}
-          <button type="button" className="btn btn-sm btn-primary" onClick={save} disabled={!dirty || saving}>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={save}
+            disabled={!dirty || saving || customIssues.length > 0}
+          >
             {saving ? <Spinner size={13} /> : <Save size={13} />} Save changes
           </button>
         </div>

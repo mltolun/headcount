@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Play, Plug, Power, Sparkles, X } from 'lucide-react';
-import { DEFAULT_CUSTOM_NEVER, profileOf, STARTED_BY, type GateMode } from '@shared/agents';
-import { CRON_PRESETS, SIGNAL_TYPES, TIMEZONES, type SignalType } from '@shared/catalog';
+import { blankCustomAgentDraft, validateCustomAgentDraft, type CustomAgentDraft } from '@shared/agent-config';
+import { getAgentTemplate } from '@shared/agent-templates';
+import { DEFAULT_CUSTOM_NEVER, profileOf, STARTED_BY } from '@shared/agents';
+import { CRON_PRESETS, TIMEZONES, type SignalType } from '@shared/catalog';
 import type { Agent, Artifact, ConnectResponse, OrgResponse, Run, SignalSource } from '@shared/types';
 import { api, patch, post } from '../api';
 import { eventTypeLabel } from '../labels';
 import { friendlyError, scheduleHint } from '../utils';
+import { AgentConfigFields } from './AgentConfigFields';
 import { AgentRole, Guidance } from './AgentRole';
 import { ArtifactCard } from './ArtifactCard';
 import { CompanyNotes } from './CompanyNotes';
@@ -42,81 +45,6 @@ const CUSTOM_STAGES: { id: Stage; label: string }[] = [
   { id: 'try', label: 'Try it' },
 ];
 
-interface CustomDraft {
-  departmentId: string;
-  name: string;
-  job: string;
-  role: string;
-  never: string;
-  gateMode: GateMode;
-  reads: SignalType[];
-  week: boolean;
-}
-
-interface StarterTemplate {
-  id: string;
-  label: string;
-  departmentId: string;
-  name: string;
-  job: string;
-  role: string;
-  never?: string;
-  gateMode: GateMode;
-  reads: SignalType[];
-  week: boolean;
-}
-
-const STARTER_TEMPLATES: StarterTemplate[] = [
-  {
-    id: 'tagger',
-    label: 'Ticket tagger',
-    departmentId: 'support',
-    name: 'Ticket tagger',
-    job: 'tags each new ticket by what caused it',
-    role: 'Read the message and name the one likely cause in a few words, with up to two secondary causes. Point out possible bugs for the weekly review.',
-    never: 'Invent a cause the message does not support.',
-    gateMode: 'advisory',
-    reads: [],
-    week: false,
-  },
-  {
-    id: 'failure-analyst',
-    label: 'Failure analyst',
-    departmentId: 'support',
-    name: 'Failure analyst',
-    job: 'sums up what recent tickets say broke',
-    role: 'Review the recent tickets you are shown. Name the top causes with counts, how many customers were affected, and one concrete fix for each. Keep it short.',
-    never: 'Invent causes, counts, or customers that are not in the signals.',
-    gateMode: 'advisory',
-    reads: ['ticket.created'],
-    week: true,
-  },
-  {
-    id: 'demand-tracker',
-    label: 'Demand tracker',
-    departmentId: 'research',
-    name: 'Demand tracker',
-    job: 'sums up what customers keep asking for',
-    role: 'Cluster the customer questions and tickets you are shown into themes. Rank what keeps coming up, show counts, and label each as answer, fix, or build.',
-    never: 'Count or describe anything you were not shown.',
-    gateMode: 'advisory',
-    reads: ['ticket.created', 'question.received'],
-    week: true,
-  },
-  {
-    id: 'followup',
-    label: 'Follow-up writer',
-    departmentId: 'sales',
-    name: 'Follow-up writer',
-    job: 'drafts follow-ups to unanswered threads',
-    role: 'Draft a short next message for the conversation you are given. Add one useful new point and ask one easy question.',
-    never: 'Offer a price, discount, or terms the notes do not give, or press someone who said no.',
-    gateMode: 'screened',
-    reads: ['lead.added'],
-    week: false,
-  },
-];
-
 type ProductEvent = SignalSource['events'][number] & { source: SignalSource; key: string };
 
 const eventKey = (sourceId: string, type: string) => `event:${sourceId}:${type}`;
@@ -129,10 +57,19 @@ function productEvents(sources: SignalSource[]): ProductEvent[] {
 
 /** What there already is for this agent to work on, or null. */
 function readyBecause(agent: Agent, events: ProductEvent[], readable: OrgResponse['readable']): string | null {
-  const event = events.find((e) => STARTED_BY[e.kind as SignalType]?.includes(agent.id));
+  const event = events.find((e) =>
+    agent.custom ? e.department === agent.department_id : STARTED_BY[e.kind as SignalType]?.includes(agent.id),
+  );
   if (event) return `${event.source.name} sends: ${event.description || event.type}`;
   const past = (profileOf(agent)?.reads ?? []).reduce((sum, type) => sum + (readable[type] ?? 0), 0);
   return past ? `Can read ${past} past ${past === 1 ? 'signal' : 'signals'}` : null;
+}
+
+/** The built-in role that answers an event, or any custom agent in the event's department. */
+function answersEvent(event: ProductEvent, agent: Agent): boolean {
+  return agent.custom
+    ? event.department === agent.department_id
+    : STARTED_BY[event.kind as SignalType]?.[0] === agent.id;
 }
 
 /** Choose an agent, say where its work comes from, brief it, and see it work before switching it on. */
@@ -151,7 +88,7 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
   const [tz, setTz] = useState('UTC');
   const [instructions, setInstructions] = useState('');
   const [busy, setBusy] = useState(false);
-  const [customDraft, setCustomDraft] = useState<CustomDraft | null>(null);
+  const [customDraft, setCustomDraft] = useState<CustomAgentDraft | null>(null);
 
   function pick(next: Agent, from: ConnectResponse) {
     const events = productEvents(from.sources);
@@ -179,16 +116,7 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
     setInstructions('');
     setFeed('manual');
     setOperations([]);
-    setCustomDraft({
-      departmentId: id,
-      name: '',
-      job: '',
-      role: '',
-      never: DEFAULT_CUSTOM_NEVER,
-      gateMode: dept?.gate_action ? 'always' : 'advisory',
-      reads: [],
-      week: false,
-    });
+    setCustomDraft(blankCustomAgentDraft(id, dept));
     setStage('define');
   }
 
@@ -196,7 +124,7 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
     setFeed(event.key);
     const taken = event.agents.some((a) => a.acts && a.id !== forAgent.id);
     // Suggested only to the agent whose job is to answer, and only if nobody does yet.
-    const answers = STARTED_BY[event.kind as SignalType]?.[0] === forAgent.id && !taken;
+    const answers = answersEvent(event, forAgent) && !taken;
     setOperations(answers ? event.source.operations.map((o) => o.name) : []);
   }
 
@@ -248,49 +176,12 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
         gate_mode: customDraft.gateMode,
         reads: customDraft.reads,
         week: customDraft.week,
+        template_id: customDraft.templateId,
       }
     : null;
   const current = agent ?? draftAgent;
   const customDept = org?.departments.find((d) => d.id === customDraft?.departmentId);
-  const customValid =
-    Boolean(customDraft) &&
-    customDraft!.name.trim().length >= 2 &&
-    customDraft!.name.trim().length <= 60 &&
-    customDraft!.job.trim().length >= 3 &&
-    customDraft!.job.trim().length <= 120 &&
-    customDraft!.role.trim().length >= 10 &&
-    customDraft!.role.trim().length <= 2000 &&
-    customDraft!.never.trim().length >= 3 &&
-    customDraft!.never.trim().length <= 1000;
-
-  function changeCustomDepartment(id: string) {
-    const nextDept = org?.departments.find((d) => d.id === id);
-    setDepartment(id);
-    setCustomDraft((d) =>
-      d
-        ? {
-            ...d,
-            departmentId: id,
-            gateMode: nextDept?.gate_action ? (d.gateMode === 'advisory' ? 'always' : d.gateMode) : 'advisory',
-          }
-        : d,
-    );
-  }
-
-  function applyTemplate(template: StarterTemplate) {
-    const dept = org?.departments.find((d) => d.id === template.departmentId);
-    setDepartment(template.departmentId);
-    setCustomDraft({
-      departmentId: template.departmentId,
-      name: template.name,
-      job: template.job,
-      role: template.role,
-      never: template.never ?? DEFAULT_CUSTOM_NEVER,
-      gateMode: dept?.gate_action ? template.gateMode : 'advisory',
-      reads: template.reads,
-      week: template.week,
-    });
-  }
+  const customValid = Boolean(customDraft) && validateCustomAgentDraft(customDraft!, customDept).length === 0;
 
   async function add() {
     if (!current) return;
@@ -301,8 +192,7 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
         : feed === 'schedule'
           ? { feed, schedule_cron: cron, schedule_tz: tz }
           : { feed };
-      let target = agent;
-      if (customDraft && !target) {
+      if (customDraft && !agent) {
         const created = await post<{ agent: Agent }>('/api/agents', {
           department_id: customDraft.departmentId,
           name: customDraft.name.trim(),
@@ -312,19 +202,23 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
           gate_mode: customDraft.gateMode,
           reads: customDraft.reads,
           week: customDraft.week,
+          template_id: customDraft.templateId ?? undefined,
           instructions: instructions.trim(),
+          ...work,
         });
-        target = created.agent;
-        setAgent(target);
+        setAgent(created.agent);
+        onChanged();
+        setStage('try');
+        return;
       }
-      if (!target) return;
-      const res = await post<{ agent: Agent }>(`/api/agents/${target.id}/add`, {
+      if (!agent) return;
+      const res = await post<{ agent: Agent }>(`/api/agents/${agent.id}/add`, {
         ...work,
-        ...(existing || customDraft ? {} : { instructions: instructions.trim() }),
+        ...(existing ? {} : { instructions: instructions.trim() }),
       });
       onChanged();
       if (existing) {
-        toast.success(`${target.name} has new work.`);
+        toast.success(`${agent.name} has new work.`);
         onClose();
       } else {
         setAgent(res.agent);
@@ -386,148 +280,15 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
       ) : stage === 'define' && customDraft ? (
         <>
           <div className="drawer-body">
-            <h3 className="section-label">Start from a template</h3>
-            <div className="pill-group" role="group" aria-label="Starter templates">
-              {STARTER_TEMPLATES.map((template) => (
-                <button key={template.id} type="button" className="pill yellow" onClick={() => applyTemplate(template)}>
-                  <Sparkles size={11} aria-hidden="true" /> {template.label}
-                </button>
-              ))}
-            </div>
-            <p className="field-hint" style={{ marginBottom: 14 }}>
-              Templates fill the form below. Change anything before continuing.
-            </p>
-            <div className="field">
-              <label className="field-label" htmlFor="custom-dept">
-                Department
-              </label>
-              <select
-                id="custom-dept"
-                className="select full"
-                value={customDraft.departmentId}
-                onChange={(e) => changeCustomDepartment(e.target.value)}
-              >
-                {org.departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-              <span className="field-hint">
-                {customDept?.gate_action
-                  ? `Hard gates still apply: ${customDept.gate_description}`
-                  : `${customDept?.name ?? 'This department'} is read-only, so this agent only prepares work for you.`}
-              </span>
-            </div>
-            <div className="form-row">
-              <div className="field">
-                <label className="field-label" htmlFor="custom-name">
-                  Name
-                </label>
-                <input
-                  id="custom-name"
-                  className="input"
-                  value={customDraft.name}
-                  maxLength={60}
-                  placeholder="e.g. Corrections clerk"
-                  onChange={(e) => setCustomDraft({ ...customDraft, name: e.target.value })}
-                />
-              </div>
-              <div className="field">
-                <label className="field-label" htmlFor="custom-job">
-                  One-line job
-                </label>
-                <input
-                  id="custom-job"
-                  className="input"
-                  value={customDraft.job}
-                  maxLength={120}
-                  placeholder="drafts replies to school corrections"
-                  onChange={(e) => setCustomDraft({ ...customDraft, job: e.target.value })}
-                />
-              </div>
-            </div>
-            <div className="field">
-              <label className="field-label" htmlFor="custom-role">
-                Role
-              </label>
-              <textarea
-                id="custom-role"
-                className="textarea"
-                value={customDraft.role}
-                maxLength={2000}
-                placeholder="Draft a reply to the school that sent corrections. Say what you received and what happens next. Do not claim the changes were applied."
-                onChange={(e) => setCustomDraft({ ...customDraft, role: e.target.value })}
-              />
-              <span className="field-hint">What it does, in one or two sentences. Keep it to one job.</span>
-            </div>
-            <div className="field">
-              <label className="field-label" htmlFor="custom-never">
-                Never
-              </label>
-              <textarea
-                id="custom-never"
-                className="textarea"
-                style={{ minHeight: 70 }}
-                value={customDraft.never}
-                maxLength={1000}
-                onChange={(e) => setCustomDraft({ ...customDraft, never: e.target.value })}
-              />
-            </div>
-            <div className="field">
-              <label className="field-label" htmlFor="custom-gate">
-                When it needs your approval
-              </label>
-              <select
-                id="custom-gate"
-                className="select full"
-                value={customDraft.gateMode}
-                onChange={(e) => setCustomDraft({ ...customDraft, gateMode: e.target.value as GateMode })}
-              >
-                <option value="always">Every run waits for me</option>
-                {customDept?.gate_action ? (
-                  <option value="screened">When it asks, or its text mentions the approval subject</option>
-                ) : null}
-                <option value="advisory">When it asks, or a spot check picks it</option>
-              </select>
-            </div>
-            <div className="field">
-              <span className="field-label" id="custom-reads">
-                Recent signals it reads
-              </span>
-              <div className="pill-group" role="group" aria-labelledby="custom-reads">
-                {SIGNAL_TYPES.map((type) => {
-                  const on = customDraft.reads.includes(type);
-                  return (
-                    <button
-                      key={type}
-                      type="button"
-                      className={`pill yellow ${on ? 'active' : ''}`}
-                      aria-pressed={on}
-                      onClick={() =>
-                        setCustomDraft({
-                          ...customDraft,
-                          reads: on ? customDraft.reads.filter((t) => t !== type) : [...customDraft.reads, type],
-                          week: on ? customDraft.week : false,
-                        })
-                      }
-                    >
-                      {on ? <Check size={11} /> : <Sparkles size={11} />} {eventTypeLabel(type)}
-                    </button>
-                  );
-                })}
-              </div>
-              {customDraft.reads.length ? (
-                <label className="check-label" style={{ marginTop: 8 }}>
-                  <input
-                    type="checkbox"
-                    checked={customDraft.week}
-                    onChange={(e) => setCustomDraft({ ...customDraft, week: e.target.checked })}
-                  />
-                  Read the last 7 days (up to 100 signals) instead of the 8 newest
-                </label>
-              ) : null}
-            </div>
+            <AgentConfigFields
+              org={org}
+              draft={customDraft}
+              onChange={(next) => {
+                setCustomDraft(next);
+                setDepartment(next.departmentId);
+              }}
+              idPrefix="custom"
+            />
           </div>
           <div className="drawer-footer">
             <button
@@ -651,6 +412,23 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
           <div className="drawer-body">
             <h3 className="section-label">Its role</h3>
             <AgentRole agent={current} />
+            {customDraft ? (
+              <div className="callout template-details">
+                <strong>How it is set up:</strong>{' '}
+                {customDraft.gateMode === 'always'
+                  ? 'every run waits for your approval'
+                  : customDraft.gateMode === 'screened'
+                    ? 'risky text waits for your approval'
+                    : 'spot checks only'}
+                .{' '}
+                {customDraft.reads.length
+                  ? `It reads ${customDraft.reads.map(eventTypeLabel).join(', ')}${customDraft.week ? ' from the last 7 days' : ' (8 newest)'}.`
+                  : 'It reads no other signals.'}
+                {customDraft.templateId
+                  ? ` Started from the ${getAgentTemplate(customDraft.templateId)?.label ?? customDraft.templateId} template.`
+                  : ''}
+              </div>
+            ) : null}
             <h3 className="section-label">Your guidance</h3>
             <Guidance
               id="add-guidance"

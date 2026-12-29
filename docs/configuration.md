@@ -178,7 +178,7 @@ The `audit_log` table records sign-ins, run requests, approvals, evaluations, au
 
 ### Agents
 
-Each agent has an id, department, name, one-line job, a role, your guidance (stored as `instructions`), and an optional cron schedule with its own IANA timezone. The seven ready-made agents have fixed roles in `src/shared/agents.ts`. A **custom agent** is created and edited from **Organization → Add an agent → Create a custom agent**, **Settings → Connect → Add a case**, or `POST /api/agents`; it stores its own role, never, approval mode, and which built-in signal kinds it reads. The creation form offers a few starter templates for common jobs, and everything can be changed before adding it. Custom agents stay bound by their department's hard gate. Agents get work from a connected product's event, a schedule, or a manual run. Agents can be paused from the agent drawer; paused agents cannot be run manually, scheduled, or started by an event.
+Each agent has an id, department, name, one-line job, a role, your guidance (stored as `instructions`), and an optional cron schedule with its own IANA timezone. The seven ready-made agents have fixed roles in `src/shared/agents.ts`. A **custom agent** is created and edited from **Organization → Add an agent → Create a custom agent**, **Settings → Connect → Add a case**, or `POST /api/agents`; it stores its own role, never, approval mode, and which built-in signal kinds it reads. Both creation screens share the same starter templates from `src/shared/agent-templates.ts` (covering every department), and everything can be changed before adding it. Templates follow the same best practices as built-in agents: one clear job, explicit limits, a safe approval default, and only the signals the work needs. The server also fills omitted fields from `template_id`, and an optional first feed can be created in the same request. Custom agents stay bound by their department's hard gate. Removing a custom agent archives it (its past work is kept, and it leaves the catalogue); it no longer counts toward the custom-agent limit and its name can be used again. Agents get work from a connected product's event, a schedule, or a manual run. Agents can be paused from the agent drawer; paused agents cannot be run manually, scheduled, or started by an event.
 
 What an agent is given is described in [What agents know](data-integration.md#what-a-live-agent-is-given).
 
@@ -360,10 +360,10 @@ All `/api/*` routes require a valid `hc_session` cookie, except `/api/health`, `
 | `GET /api/overview?window=7\|30\|90` | KPIs, departments with metrics, pending approvals, recent runs, upcoming runs, activity, meta flags |
 | `GET /api/org` | Departments with their agents and totals |
 | `PATCH /api/departments/:id` | Body `{ autonomy: 0–100, notes }`, either or both |
-| `POST /api/agents` | Body `{ department_id, name, job, role, never?, gate_mode?, reads?, week?, instructions? }`; creates a custom agent, switched off |
+| `POST /api/agents` | Body `{ template_id?, department_id?, name?, job?, role?, never?, gate_mode?, reads?, week?, instructions?, feed?, source_id?, type?, operations?, schedule_cron?, schedule_tz? }`; `template_id` fills omitted fields, an optional feed is created in the same request, and the agent starts switched off |
 | `PATCH /api/agents/:id` | Body subset of `{ instructions, schedule_cron, schedule_tz, enabled }`; custom agents also accept `{ name, job, role, never, gate_mode, reads, week }` |
-| `POST /api/agents/:id/add` | Body `{ feed, … }`; adds an agent to the team, switched off, or gives it more work |
-| `DELETE /api/agents/:id` | Takes an agent off the team; its work is kept |
+| `POST /api/agents/:id/add` | Body `{ feed, … }`; adds an agent to the team or gives an existing agent more work |
+| `DELETE /api/agents/:id` | Takes a built-in agent off the team, or archives a custom agent; its work is kept |
 | `POST /api/agents/:id/run` | Body `{ input?, test? }`; creates and dispatches a manual run (`202`) |
 | `POST /api/agents/:id/improve` | Queues a feedback review for one agent now and returns `{ review }` (`409` when there is no new feedback) |
 | `GET /api/improvements?status=pending\|all&agent=&limit=&offset=` | Pending suggestions or review history, with the feedback each read and the proposed guidance |
@@ -423,7 +423,7 @@ To roll back the code, run `npx wrangler rollback`. Migrations are written so th
 
 **Can I use it for a team?** No. There is one passcode and one owner.
 
-**Can I add an agent without code?** A custom agent can be configured from **Organization → Add an agent → Create a custom agent**, **Settings → Connect → Add a case**, or `POST /api/agents`, with its own role, approval mode, and recent signals. Built-in roles, new capabilities such as tools, and new hard-gate types still need code; see [Adding or changing an agent](../CONTRIBUTING.md#adding-or-changing-an-agent).
+**Can I add an agent without code?** A custom agent can be configured from **Organization → Add an agent → Create a custom agent**, **Settings → Connect → Add a case**, or `POST /api/agents`, with its own role, approval mode, and recent signals. Starter templates fill in proven defaults, and both creation screens use the same form and checks. Built-in roles, new capabilities such as tools, and new hard-gate types still need code; see [Adding or changing an agent](../CONTRIBUTING.md#adding-or-changing-an-agent).
 
 **Why does my refund say the currency is not known?** Neither the input nor the model named one clearly. Write it in the input, such as `€49` or `49 EUR`.
 

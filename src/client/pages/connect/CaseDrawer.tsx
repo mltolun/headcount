@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Plus, X } from 'lucide-react';
-import { STARTED_BY, type GateMode } from '@shared/agents';
+import { ArrowLeft, ArrowRight, Check, X } from 'lucide-react';
+import { blankCustomAgentDraft, validateCustomAgentDraft, type CustomAgentDraft } from '@shared/agent-config';
+import { AGENT_TEMPLATES, getAgentTemplate } from '@shared/agent-templates';
+import { STARTED_BY } from '@shared/agents';
 import { SIGNAL_TYPES, type SignalType } from '@shared/catalog';
 import type { Agent, OrgResponse } from '@shared/types';
 import { api, post } from '../../api';
 import { eventTypeDescription, eventTypeLabel } from '../../labels';
+import { AgentConfigFields } from '../../components/AgentConfigFields';
 import { DeptChip, Drawer, PageError, PageLoading, Spinner, useToast } from '../../components/ui';
 import { friendlyError } from '../../utils';
 
@@ -52,13 +55,7 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
 
   const [agentMode, setAgentMode] = useState<'existing' | 'custom'>('existing');
   const [agentId, setAgentId] = useState('');
-  const [customName, setCustomName] = useState('');
-  const [customJob, setCustomJob] = useState('');
-  const [customRole, setCustomRole] = useState('');
-  const [customNever, setCustomNever] = useState('Invent facts or promise anything your notes do not say.');
-  const [gateMode, setGateMode] = useState<GateMode>('always');
-  const [reads, setReads] = useState<SignalType[]>([]);
-  const [week, setWeek] = useState(false);
+  const [customDraft, setCustomDraft] = useState<CustomAgentDraft>(() => blankCustomAgentDraft('support'));
   const [instructions, setInstructions] = useState('');
 
   const [withAction, setWithAction] = useState(false);
@@ -73,6 +70,12 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
         if (!alive) return;
         setOrg(next);
         setError(null);
+        const dept = next.departments.find((d) => d.id === department) ?? next.departments[0];
+        setCustomDraft((current) => ({
+          ...current,
+          departmentId: department,
+          gateMode: dept?.gate_action ? (current.gateMode === 'advisory' ? 'always' : current.gateMode) : 'advisory',
+        }));
         const team = next.departments.flatMap((d) => d.agents);
         const all = [...team, ...next.catalogue];
         const suggested = STARTED_BY[kind]?.[0];
@@ -99,14 +102,21 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
   }, [org]);
   const selectedAgent = agents.find((a) => a.id === agentId);
   const dept = org?.departments.find((d) => d.id === department);
-  const gateAction = dept?.gate_action ?? null;
 
   function changeDepartment(next: string) {
     setDepartment(next);
     const nextDept = org?.departments.find((d) => d.id === next);
     setKind(DEFAULT_KIND[next] ?? 'question.received');
-    setGateMode(nextDept?.gate_action ? 'always' : 'advisory');
-    setWeek(false);
+    setCustomDraft((current) => {
+      const template = getAgentTemplate(current.templateId);
+      return {
+        ...current,
+        departmentId: next,
+        templateId: template && template.departmentId === next ? current.templateId : null,
+        gateMode: nextDept?.gate_action ? (current.gateMode === 'advisory' ? 'always' : current.gateMode) : 'advisory',
+        week: current.reads.length ? current.week : false,
+      };
+    });
   }
 
   useEffect(() => {
@@ -120,9 +130,7 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
     !SIGNAL_TYPES.includes(type.trim() as SignalType) &&
     Boolean(dept);
   const agentValid =
-    agentMode === 'existing'
-      ? Boolean(agentId)
-      : customName.trim().length >= 2 && customJob.trim().length >= 3 && customRole.trim().length >= 10;
+    agentMode === 'existing' ? Boolean(agentId) : validateCustomAgentDraft(customDraft, dept).length === 0;
   const actionValid =
     !withAction ||
     (/^[a-z][a-z0-9_.]{0,39}$/.test(opName.trim()) &&
@@ -150,27 +158,30 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
         kind,
         ...(operation ? { operation } : {}),
       });
-      let chosenId = agentId;
-      if (agentMode === 'custom') {
-        const created = await post<{ agent: Agent }>('/api/agents', {
-          department_id: department,
-          name: customName.trim(),
-          job: customJob.trim(),
-          role: customRole.trim(),
-          never: customNever.trim(),
-          gate_mode: gateMode,
-          reads,
-          week,
-          instructions: instructions.trim(),
-        });
-        chosenId = created.agent.id;
-      }
-      const added = await post<{ agent: Agent }>(`/api/agents/${chosenId}/add`, {
-        feed: 'event',
-        source_id: source.id,
-        type: type.trim(),
-        operations: operation ? [operation.name] : [],
-      });
+      const added =
+        agentMode === 'custom'
+          ? await post<{ agent: Agent }>('/api/agents', {
+              department_id: customDraft.departmentId,
+              name: customDraft.name.trim(),
+              job: customDraft.job.trim(),
+              role: customDraft.role.trim(),
+              never: customDraft.never.trim(),
+              gate_mode: customDraft.gateMode,
+              reads: customDraft.reads,
+              week: customDraft.week,
+              template_id: customDraft.templateId ?? undefined,
+              instructions: instructions.trim(),
+              feed: 'event',
+              source_id: source.id,
+              type: type.trim(),
+              operations: operation ? [operation.name] : [],
+            })
+          : await post<{ agent: Agent }>(`/api/agents/${agentId}/add`, {
+              feed: 'event',
+              source_id: source.id,
+              type: type.trim(),
+              operations: operation ? [operation.name] : [],
+            });
       toast.success(
         added.agent.enabled
           ? `Case created. ${added.agent.name} is already on and will answer it.`
@@ -187,7 +198,7 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
 
   const step = STAGES.findIndex((s) => s.id === stage);
   const agentLabel =
-    agentMode === 'custom' ? customName.trim() || 'New custom agent' : (selectedAgent?.name ?? 'No agent chosen');
+    agentMode === 'custom' ? customDraft.name.trim() || 'New custom agent' : (selectedAgent?.name ?? 'No agent chosen');
 
   return (
     <Drawer onClose={onClose} labelledBy="case-drawer-title">
@@ -386,109 +397,14 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
                 </label>
                 {agentMode === 'custom' ? (
                   <div className="choice-more">
-                    <div className="form-row">
-                      <div className="field">
-                        <label className="field-label" htmlFor="case-agent-name">
-                          Name
-                        </label>
-                        <input
-                          id="case-agent-name"
-                          className="input"
-                          value={customName}
-                          maxLength={60}
-                          placeholder="e.g. Corrections clerk"
-                          onChange={(e) => setCustomName(e.target.value)}
-                        />
-                      </div>
-                      <div className="field">
-                        <label className="field-label" htmlFor="case-agent-job">
-                          One-line job
-                        </label>
-                        <input
-                          id="case-agent-job"
-                          className="input"
-                          value={customJob}
-                          maxLength={120}
-                          placeholder="drafts replies to school corrections"
-                          onChange={(e) => setCustomJob(e.target.value)}
-                        />
-                      </div>
-                    </div>
-                    <div className="field">
-                      <label className="field-label" htmlFor="case-agent-role">
-                        Role
-                      </label>
-                      <textarea
-                        id="case-agent-role"
-                        className="textarea"
-                        value={customRole}
-                        maxLength={2000}
-                        placeholder="Draft a reply to the school that sent corrections. Say what you received and what happens next. Do not claim the changes were applied."
-                        onChange={(e) => setCustomRole(e.target.value)}
-                      />
-                    </div>
-                    <div className="field">
-                      <label className="field-label" htmlFor="case-agent-never">
-                        Never
-                      </label>
-                      <input
-                        id="case-agent-never"
-                        className="input"
-                        value={customNever}
-                        maxLength={1000}
-                        onChange={(e) => setCustomNever(e.target.value)}
-                      />
-                    </div>
-                    <div className="field">
-                      <label className="field-label" htmlFor="case-agent-gate">
-                        When it needs your approval
-                      </label>
-                      <select
-                        id="case-agent-gate"
-                        className="select full"
-                        value={gateAction ? gateMode : 'advisory'}
-                        disabled={!gateAction}
-                        onChange={(e) => setGateMode(e.target.value as GateMode)}
-                      >
-                        <option value="always">Every run waits for me</option>
-                        {gateAction ? (
-                          <option value="screened">When it asks, or its text mentions the approval subject</option>
-                        ) : null}
-                        <option value="advisory">When it asks, or a spot check picks it</option>
-                      </select>
-                      <span className="field-hint">
-                        {gateAction
-                          ? `Hard gates still apply: ${dept?.gate_description}`
-                          : `${dept?.name} is read-only, so this agent only prepares work for you.`}
-                      </span>
-                    </div>
-                    <div className="field">
-                      <span className="field-label" id="case-agent-reads">
-                        Recent signals it reads
-                      </span>
-                      <div className="pill-group" role="group" aria-labelledby="case-agent-reads">
-                        {SIGNAL_TYPES.map((t) => {
-                          const on = reads.includes(t);
-                          return (
-                            <button
-                              key={t}
-                              type="button"
-                              className={`pill yellow ${on ? 'active' : ''}`}
-                              aria-pressed={on}
-                              onClick={() => setReads(on ? reads.filter((x) => x !== t) : [...reads, t])}
-                            >
-                              {on ? <Check size={11} /> : <Plus size={11} />} {eventTypeLabel(t)}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      {reads.length ? (
-                        <label className="check-label" style={{ marginTop: 8 }}>
-                          <input type="checkbox" checked={week} onChange={(e) => setWeek(e.target.checked)} />
-                          Read the last 7 days (up to 100 signals) instead of the 8 newest
-                        </label>
-                      ) : null}
-                    </div>
+                    <AgentConfigFields
+                      org={org}
+                      draft={customDraft}
+                      onChange={setCustomDraft}
+                      idPrefix="case-agent"
+                      showDepartment={false}
+                      templates={AGENT_TEMPLATES.filter((template) => template.departmentId === department)}
+                    />
                     <div className="field">
                       <label className="field-label" htmlFor="case-agent-instructions">
                         Guidance (optional)
@@ -499,7 +415,10 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
                         style={{ minHeight: 80 }}
                         value={instructions}
                         maxLength={6000}
-                        placeholder="How should it sound? What must it never promise?"
+                        placeholder={
+                          getAgentTemplate(customDraft.templateId)?.guidancePlaceholder ??
+                          'How should it sound? What must it never promise?'
+                        }
                         onChange={(e) => setInstructions(e.target.value)}
                       />
                     </div>

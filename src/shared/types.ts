@@ -118,6 +118,9 @@ export interface Agent {
   gate_mode?: 'always' | 'screened' | 'advisory';
   reads?: SignalType[];
   week?: boolean;
+  /** Custom agents only: the starter template it came from, if any. */
+  template_id?: string | null;
+  template_version?: number | null;
   /** Where its work comes from. */
   feeds?: { kind: 'event' | 'schedule' | 'manual'; label: string }[];
   /** Why it has nothing to do, if so. */
