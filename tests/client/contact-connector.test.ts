@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  CONTACT_CATEGORIES,
+  CONTACT_EVENT_TYPE,
   CONTACT_MANIFEST,
+  CONTACT_MAX_EVENT_BYTES,
+  CONTACT_MAX_MESSAGE_CHARS,
+  CONTACT_SOURCE,
+  CONTACT_SUBJECT_TYPE,
   ContactInputError,
   createReplyHandler,
   signContactPayload,
@@ -46,9 +52,9 @@ describe('contact-form connector', () => {
     const event = toContactEvent(base);
     expect(event).toEqual({
       id: 'contact-msg-42-v3-received',
-      source: 'urn:product:contact-form',
-      type: 'org.example.contact.received',
-      subject: 'contact_message/msg-42',
+      source: CONTACT_SOURCE,
+      type: CONTACT_EVENT_TYPE,
+      subject: `${CONTACT_SUBJECT_TYPE}/msg-42`,
       data: {
         title: 'Admisión',
         text: 'Hola, quisiera información.',
@@ -71,15 +77,20 @@ describe('contact-form connector', () => {
     expect(() => toContactEvent({ ...base, category: 'other' })).toThrow(ContactInputError);
     expect(() => toContactEvent({ ...base, id: 'a/b' })).toThrow(/id must be/);
     expect(() => toContactEvent({ ...base, subject: 'x'.repeat(241) })).toThrow(/subject must be at most 240/);
-    expect(() => toContactEvent({ ...base, message: 'x'.repeat(4001) })).toThrow(/message must be at most 4000/);
+    expect(() => toContactEvent({ ...base, message: 'x'.repeat(CONTACT_MAX_MESSAGE_CHARS + 1) })).toThrow(
+      /message must be at most 4000/,
+    );
     expect(() => toContactEvent({ ...base, url: 'http://site.example' })).toThrow(/https/);
     expect(ContactInputError.name).toBe('ContactInputError');
+    expect(CONTACT_MAX_MESSAGE_CHARS).toBe(4000);
+    expect(CONTACT_MAX_EVENT_BYTES).toBe(16_000);
+    expect([...CONTACT_CATEGORIES]).toEqual(['admision', 'correccion', 'reclamo', 'colaboracion', 'otro']);
   });
 
   it('uses a 12-hour reply expiry, under the provider idempotency window', () => {
     expect(CONTACT_MANIFEST.operations[0]?.name).toBe('email.reply');
     expect(CONTACT_MANIFEST.operations[0]?.expires_after_hours).toBeLessThan(24);
-    expect(CONTACT_MANIFEST.events[0]?.type).toBe('org.example.contact.received');
+    expect(CONTACT_MANIFEST.events[0]?.type).toBe(CONTACT_EVENT_TYPE);
   });
 
   it('verifies signed contact webhooks and rejects tampered or stale requests', async () => {

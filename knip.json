@@ -1,0 +1,7 @@
+{
+  "entry": [
+    "examples/connect-client.mjs",
+    "examples/contact-form-connector/register-manifest.mjs",
+    "sdk/headcount-connect/index.d.ts"
+  ]
+}

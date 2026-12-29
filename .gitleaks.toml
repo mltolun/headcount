@@ -1,0 +1,11 @@
+# Use the default Gitleaks rules, plus a narrow allowlist for obvious synthetic test fixtures.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic connector webhook secrets in unit tests"
+paths = ['''tests/client/contact-connector\.test\.ts$''']
+regexTarget = "line"
+regexes = [
+  '''(?:reply|form)-secret-0123456789''',
+]
