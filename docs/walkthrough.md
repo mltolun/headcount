@@ -7,7 +7,7 @@ The **Settings → Connect** section shows what is left to set up, makes a token
 No accounts or API keys are needed.
 
 1. Follow [Try it](../README.md#try-it) in the README, and leave `npm run dev` running.
-2. On **Organization**, press **Add an agent** and add **First responder**. Choose **You** as its source of work, finish the steps, and switch it on. If you loaded the example work, it is already there.
+2. On **Organization**, press **Add an agent** and add **First responder**. Under **What gives it work?**, choose **You**, finish the steps, and switch it on. If you loaded the example work, it is already there.
 3. Open **First responder** and type `I was charged twice for the annual plan. Can I get a refund?`, then press **Run now**.
 4. **Check:** **Runs** has the new run, and **Approvals** has a refund request. Approve or reject it.
 
@@ -41,5 +41,5 @@ The [Connect SDK](../sdk/headcount-connect/README.md) wraps those calls. There i
 | `429` from a contract route | More than 120 contract calls for that tool in a minute. Wait for `Retry-After` and poll less often |
 | `503` from `POST /api/connect/v1/events` | No active agent handles that event, or no operation is switched on. Add an agent or switch the operation on in **Settings → Connect**; the app keeps the event and retries |
 | `400` saying the type is not in the manifest | Send the manifest again with that event, or add a case in **Settings → Connect** |
-| Refused with `503` about authentication | Run `npm run init:local`, or replace a short value in `.dev.vars`, then restart `npm run dev` |
+| `503` saying "Authentication is not configured" | Local `.dev.vars` has a short secret. Set `SESSION_SECRET` to at least 32 characters (`openssl rand -hex 32`), or give `APP_PASSWORD` at least 12, then restart `npm run dev`. `npm run init:local` never changes an existing file |
 | Runs stay `queued` | See [troubleshooting](configuration.md#troubleshooting) |
