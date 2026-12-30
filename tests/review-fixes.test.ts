@@ -16,6 +16,8 @@ import { storeProviderKey } from '../src/worker/credentials';
 import worker from '../src/worker/index';
 import type { Env, QueueMessage } from '../src/worker/types';
 import type { ProductContext } from '../src/worker/products';
+import { flushSecurityEvents } from '../src/worker/security/audit';
+import { evaluateGateway } from '../src/worker/security/gateway';
 
 const base: Env = { ...(testEnv as unknown as Env), RUN_QUEUE: undefined };
 const SECRET = 'sk-proj-abcdefghijklmnopqrstuvwx';
@@ -423,5 +425,43 @@ describe('product terminal decisions after assignment changes', () => {
     expect(decisions.data.decisions[0].decision).toBe('approved');
     expect(decisions.data.decisions[0].operations[0].name).toBe('none');
     await request(`/api/sources/${sourceId}`, 'DELETE');
+  });
+});
+
+describe('batched security event writes', () => {
+  it('buffers gateway events and flushes them in chunks', async () => {
+    await base.DB.prepare("DELETE FROM security_events WHERE source = 'batch-test'").run();
+    const pending: Parameters<typeof flushSecurityEvents>[1] = [];
+    for (let i = 0; i < 3; i++) {
+      await evaluateGateway(
+        base,
+        { source: 'batch-test', kind: 'batch', stage: 'ingest', trust: 'untrusted', content: `Batch ${i}` },
+        pending,
+      );
+    }
+    expect(pending).toHaveLength(3);
+    const count = () =>
+      base.DB.prepare("SELECT COUNT(*) AS n FROM security_events WHERE source = 'batch-test'")
+        .first<{ n: number }>()
+        .then((row) => row!.n);
+    expect(await count()).toBe(0);
+    await flushSecurityEvents(base, pending);
+    expect(await count()).toBe(3);
+
+    const many = Array.from({ length: 105 }, (_, i) => ({
+      correlationId: `corr-batch-${i}`,
+      eventType: 'ingest.gateway',
+      stage: 'ingest',
+      source: 'batch-test',
+      classification: 'UNTRUSTED' as const,
+      decision: 'ALLOW' as const,
+      riskScore: 0,
+      reasons: [],
+      transformations: [],
+      metadata: { index: i },
+    }));
+    await flushSecurityEvents(base, many);
+    expect(await count()).toBe(108);
+    await base.DB.prepare("DELETE FROM security_events WHERE source = 'batch-test'").run();
   });
 });

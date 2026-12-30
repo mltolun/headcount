@@ -19,31 +19,61 @@ export interface SecurityEventInput {
   transformations: string[];
   contentHash?: string | null;
   metadata?: Record<string, unknown>;
+  createdAt?: string;
 }
 
-/** Structured security audit record. Callers pass hashes and metadata only, never raw confidential content. */
-export async function recordSecurityEvent(env: Env, event: SecurityEventInput): Promise<void> {
-  await env.DB.prepare(
+function securityEventStatement(env: Env, event: SecurityEventInput): D1PreparedStatement {
+  return env.DB.prepare(
     `INSERT INTO security_events
       (correlation_id, event_type, stage, source, classification, decision, risk_score,
        reasons, transformations, content_hash, metadata, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  )
-    .bind(
-      event.correlationId,
-      event.eventType,
-      event.stage,
-      event.source,
-      event.classification,
-      event.decision,
-      event.riskScore,
-      JSON.stringify(event.reasons),
-      JSON.stringify(event.transformations),
-      event.contentHash ?? null,
-      JSON.stringify(event.metadata ?? {}),
-      new Date().toISOString(),
-    )
-    .run();
+  ).bind(
+    event.correlationId,
+    event.eventType,
+    event.stage,
+    event.source,
+    event.classification,
+    event.decision,
+    event.riskScore,
+    JSON.stringify(event.reasons),
+    JSON.stringify(event.transformations),
+    event.contentHash ?? null,
+    JSON.stringify(event.metadata ?? {}),
+    event.createdAt ?? new Date().toISOString(),
+  );
+}
+
+/** Structured security audit record. Callers pass hashes and metadata only, never raw confidential content. */
+async function recordSecurityEvent(env: Env, event: SecurityEventInput): Promise<void> {
+  await securityEventStatement(env, event).run();
+}
+
+/** Queue a security event for one batched write, or write it now when no buffer was supplied. */
+export async function recordOrQueueSecurityEvent(
+  env: Env,
+  event: SecurityEventInput,
+  pending?: SecurityEventInput[],
+): Promise<void> {
+  if (pending) {
+    pending.push(event);
+    return;
+  }
+  await recordSecurityEvent(env, event);
+}
+
+const SECURITY_EVENT_BATCH = 100;
+
+/** Write buffered security events in chunks, so one run does O(1) D1 batch calls instead of one per field/signal. */
+export async function flushSecurityEvents(env: Env, events: SecurityEventInput[]): Promise<void> {
+  if (!events.length) return;
+  const now = new Date().toISOString();
+  for (let i = 0; i < events.length; i += SECURITY_EVENT_BATCH) {
+    const chunk = events.slice(i, i + SECURITY_EVENT_BATCH);
+    await env.DB.batch(
+      chunk.map((event) => securityEventStatement(env, { ...event, createdAt: event.createdAt ?? now })),
+    );
+  }
 }
 
 export interface QuarantineInput {

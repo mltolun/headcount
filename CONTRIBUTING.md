@@ -43,7 +43,11 @@ CI runs the same checks, follows the README quick start without Cloudflare crede
 | `src/worker/repo.ts`, `insights.ts` | Database row types and queries (`repo.ts`), and the dashboard and performance numbers (`insights.ts`). |
 | `src/worker/auth.ts`, `lib.ts` | Sessions and sign-in; settings, audit log, and small helpers. |
 | `src/worker/cron.ts` | Schedule parsing. |
-| `src/worker/engine.ts` | Run lifecycle, queue dispatch, approvals, evaluation, scheduler, signal ingestion. |
+| `src/worker/runs.ts` | Run lifecycle, queue dispatch, approvals, evaluation, and stale-run recovery. `engine.ts` is a re-export facade. |
+| `src/worker/scheduler.ts` | Cron scheduling for agents and product cases, plus feedback review scheduling. |
+| `src/worker/signals.ts` | Signal ingestion, idempotency, imports, and per-source quotas. |
+| `src/worker/retention.ts` | Batched retention and session/limit cleanup. |
+| `src/worker/workspace.ts` | Demo reset, start-for-real cleanup, and record erasure. |
 | `src/worker/gates.ts` | Which runs must stop for approval, per agent. |
 | `src/worker/simulation/` | Deterministic simulators, one file per department. `index.ts` maps each agent to its simulator. Each returns a summary, output, artifacts, and an optional gate request. |
 | `src/worker/llm.ts` | Live provider adapters and the JSON output contract. |

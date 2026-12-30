@@ -1,6 +1,6 @@
 import { PermanentError, sha256 } from '../lib';
 import type { Env } from '../types';
-import { newCorrelationId, recordQuarantine, recordSecurityEvent } from './audit';
+import { newCorrelationId, recordOrQueueSecurityEvent, recordQuarantine, type SecurityEventInput } from './audit';
 import { analyzeInjection } from './detect';
 import { redactSecrets, redactSensitive } from './redact';
 import type {
@@ -82,7 +82,11 @@ export function inspectContent(input: Pick<GatewayInput, 'content' | 'trust' | '
 }
 
 /** Runs the mandatory gateway stage, records a safe audit event, and quarantines held content. */
-export async function evaluateGateway(env: Env, input: GatewayInput): Promise<GatewayResult> {
+export async function evaluateGateway(
+  env: Env,
+  input: GatewayInput,
+  pendingEvents?: SecurityEventInput[],
+): Promise<GatewayResult> {
   const correlationId = input.correlationId || newCorrelationId();
   const stage = input.stage || 'gateway';
   const inspection = inspectContent(input);
@@ -108,26 +112,30 @@ export async function evaluateGateway(env: Env, input: GatewayInput): Promise<Ga
     codeCounts[`${finding.category}:${finding.code}`] = (codeCounts[`${finding.category}:${finding.code}`] ?? 0) + 1;
   }
 
-  await recordSecurityEvent(env, {
-    correlationId,
-    eventType: `${stage}.gateway`,
-    stage,
-    source: input.source,
-    classification: inspection.classification,
-    decision: inspection.decision,
-    riskScore: inspection.riskScore,
-    reasons: inspection.reasons,
-    transformations: inspection.transformations,
-    contentHash,
-    metadata: {
-      kind: input.kind,
-      trust: input.trust ?? 'untrusted',
-      content_length: (input.content || '').length,
-      finding_counts: codeCounts,
-      data_classes: inspection.dataClasses,
-      quarantined: held,
+  await recordOrQueueSecurityEvent(
+    env,
+    {
+      correlationId,
+      eventType: `${stage}.gateway`,
+      stage,
+      source: input.source,
+      classification: inspection.classification,
+      decision: inspection.decision,
+      riskScore: inspection.riskScore,
+      reasons: inspection.reasons,
+      transformations: inspection.transformations,
+      contentHash,
+      metadata: {
+        kind: input.kind,
+        trust: input.trust ?? 'untrusted',
+        content_length: (input.content || '').length,
+        finding_counts: codeCounts,
+        data_classes: inspection.dataClasses,
+        quarantined: held,
+      },
     },
-  });
+    pendingEvents,
+  );
 
   if (held) {
     await recordQuarantine(env, {

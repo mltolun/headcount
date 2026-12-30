@@ -12,7 +12,12 @@ import {
   type SecurityClassification,
   type SecurityDecision,
 } from './security/types';
-import { newCorrelationId, recordSecurityEvent } from './security/audit';
+import {
+  flushSecurityEvents,
+  newCorrelationId,
+  recordOrQueueSecurityEvent,
+  type SecurityEventInput,
+} from './security/audit';
 import { splitInjections } from './security/detect';
 import { outputWarning, stripLinks } from './security/output';
 import type { DraftArtifact, SimulationResult } from './simulation';
@@ -494,6 +499,7 @@ export async function callLlm(params: {
 > {
   const { env, settings, agent, dept, input, signalLines } = params;
   const correlationId = params.correlationId || newCorrelationId('run');
+  const pendingSecurityEvents: SecurityEventInput[] = [];
 
   // Every piece of untrusted or owner-supplied context crosses the gateway before it can reach the model.
   const classifications: SecurityClassification[] = [];
@@ -502,282 +508,319 @@ export async function callLlm(params: {
   /** Set when something read looks like an injection and was let through. */
   let flagged = false;
 
-  const gate = async (
-    content: string,
-    options: { source: string; kind: string; trust: 'trusted' | 'untrusted'; stage: 'config' | 'prompt' },
-  ): Promise<string> => {
-    if (!content) return content;
-    const result = await evaluateGateway(env, {
-      correlationId,
-      source: options.source,
-      kind: options.kind,
-      trust: options.trust,
-      stage: options.stage,
-      content,
-    });
-    classifications.push(result.classification);
-    decisions.push(result.decision);
-    riskScore = Math.max(riskScore, result.riskScore);
-    if (isBlockedDecision(result.decision)) throw new SecurityBlockedError(result);
-    if (result.decision === 'ESCALATE') flagged = true;
-    return result.content;
-  };
+  try {
+    const gate = async (
+      content: string,
+      options: { source: string; kind: string; trust: 'trusted' | 'untrusted'; stage: 'config' | 'prompt' },
+    ): Promise<string> => {
+      if (!content) return content;
+      const result = await evaluateGateway(
+        env,
+        {
+          correlationId,
+          source: options.source,
+          kind: options.kind,
+          trust: options.trust,
+          stage: options.stage,
+          content,
+        },
+        pendingSecurityEvents,
+      );
+      classifications.push(result.classification);
+      decisions.push(result.decision);
+      riskScore = Math.max(riskScore, result.riskScore);
+      if (isBlockedDecision(result.decision)) throw new SecurityBlockedError(result);
+      if (result.decision === 'ESCALATE') flagged = true;
+      return result.content;
+    };
 
-  const safeInput = await gate(input, { source: 'user_input', kind: 'run_input', trust: 'untrusted', stage: 'prompt' });
-  // Each signal is judged alone: a bad one is withheld (and recorded) without stopping every run that reads it.
-  const safeSignals: string[] = [];
-  const split = splitInjections(signalLines.map((line) => line.replace(/^- \[[^\]]*\] /, '')));
-  const blocking = env.INJECTION_FILTER === 'block';
-  if (split.size) {
-    if (!blocking) flagged = true;
-    await recordSecurityEvent(env, {
-      correlationId,
-      eventType: 'prompt.split_injection',
-      stage: 'prompt',
-      source: 'workspace_signals',
-      classification: blocking ? 'BLOCKED' : 'SUSPICIOUS',
-      decision: blocking ? 'BLOCK' : 'ESCALATE',
-      riskScore: 0.85,
-      reasons: ['Signals that read as an instruction when put together'],
-      transformations: [],
-      metadata: { signals: split.size },
-    });
-  }
-  for (const [index, line] of signalLines.entries()) {
-    if (blocking && split.has(index)) continue;
-    const result = await evaluateGateway(env, {
-      correlationId,
-      source: 'workspace_signals',
-      kind: 'retrieved_signal',
+    const safeInput = await gate(input, {
+      source: 'user_input',
+      kind: 'run_input',
       trust: 'untrusted',
       stage: 'prompt',
-      content: line,
     });
-    riskScore = Math.max(riskScore, result.riskScore);
-    classifications.push(result.classification);
-    if (isBlockedDecision(result.decision)) continue;
-    decisions.push(result.decision);
-    if (result.decision === 'ESCALATE') flagged = true;
-    safeSignals.push(result.content.slice(0, 320));
-  }
-  const safeOrgName = await gate(settings.org_name, {
-    source: 'owner_config',
-    kind: 'org_name',
-    trust: 'trusted',
-    stage: 'config',
-  });
-  const safeCompanyNotes = await gate(settings.company_notes, {
-    source: 'owner_config',
-    kind: 'company_notes',
-    trust: 'trusted',
-    stage: 'config',
-  });
-  const safeDeptNotes = await gate(dept.notes, {
-    source: 'owner_config',
-    kind: 'department_notes',
-    trust: 'trusted',
-    stage: 'config',
-  });
-  const safeInstructions = await gate(agent.instructions, {
-    source: 'owner_config',
-    kind: 'agent_instructions',
-    trust: 'trusted',
-    stage: 'config',
-  });
-  const safeAgent = { ...agent, instructions: safeInstructions };
-  const safeDept = { ...dept, notes: safeDeptNotes };
-
-  // A product writes its own operation metadata. Use the gateway's sanitized content for the prompt, not the raw values.
-  let promptProduct: PromptProduct | null = null;
-  if (params.product) {
-    const operations: PromptOperation[] = [];
-    for (const operation of params.product.operations) {
-      const description = await gate(operation.description, {
-        source: 'connected_product',
-        kind: 'operation_description',
-        trust: 'untrusted',
-        stage: 'config',
-      });
-      const paramsText = await gate(JSON.stringify(operation.params), {
-        source: 'connected_product',
-        kind: 'operation_schema',
-        trust: 'untrusted',
-        stage: 'config',
-      });
-      operations.push({ name: operation.name, description, paramsText });
+    // Each signal is judged alone: a bad one is withheld (and recorded) without stopping every run that reads it.
+    const safeSignals: string[] = [];
+    const split = splitInjections(signalLines.map((line) => line.replace(/^- \[[^\]]*\] /, '')));
+    const blocking = env.INJECTION_FILTER === 'block';
+    if (split.size) {
+      if (!blocking) flagged = true;
+      await recordOrQueueSecurityEvent(
+        env,
+        {
+          correlationId,
+          eventType: 'prompt.split_injection',
+          stage: 'prompt',
+          source: 'workspace_signals',
+          classification: blocking ? 'BLOCKED' : 'SUSPICIOUS',
+          decision: blocking ? 'BLOCK' : 'ESCALATE',
+          riskScore: 0.85,
+          reasons: ['Signals that read as an instruction when put together'],
+          transformations: [],
+          metadata: { signals: split.size },
+        },
+        pendingSecurityEvents,
+      );
     }
-    const language = params.product.language
-      ? await gate(params.product.language, {
-          source: 'connected_product',
-          kind: 'operation_language',
+    for (const [index, line] of signalLines.entries()) {
+      if (blocking && split.has(index)) continue;
+      const result = await evaluateGateway(
+        env,
+        {
+          correlationId,
+          source: 'workspace_signals',
+          kind: 'retrieved_signal',
           trust: 'untrusted',
-          stage: 'config',
-        })
-      : '';
-    promptProduct = { origin: params.product.origin, language, operations };
-  }
-  let safeSubjectContext = '';
-  if (params.product?.subjectContext) {
-    const result = await evaluateGateway(env, {
-      correlationId,
-      source: 'connected_product',
-      kind: 'subject_context',
-      trust: 'untrusted',
-      stage: 'prompt',
-      content: formatSubjectContext(params.product.subjectContext),
-    });
-    riskScore = Math.max(riskScore, result.riskScore);
-    classifications.push(result.classification);
-    if (!isBlockedDecision(result.decision)) {
+          stage: 'prompt',
+          content: line,
+        },
+        pendingSecurityEvents,
+      );
+      riskScore = Math.max(riskScore, result.riskScore);
+      classifications.push(result.classification);
+      if (isBlockedDecision(result.decision)) continue;
       decisions.push(result.decision);
       if (result.decision === 'ESCALATE') flagged = true;
-      safeSubjectContext = result.content.slice(0, 4000);
+      safeSignals.push(result.content.slice(0, 320));
     }
-  }
-  const messages = buildMessages(
-    safeAgent,
-    safeDept,
-    safeOrgName,
-    safeCompanyNotes,
-    safeDeptNotes,
-    safeInput,
-    safeSignals,
-    params.week ?? null,
-    correlationId,
-    promptProduct,
-    safeSubjectContext,
-  );
-  let call: ModelAnswer;
-  if (settings.provider === 'workers_ai') {
-    call = await callWorkersAi(env, settings.model, messages, MAX_TOKENS);
-  } else {
-    // Stable for all retries of this run, and distinct for each new run/conversation.
-    const sessionId = `ses_${(await sha256(params.run.id)).slice(0, 32)}`;
-    call = await callOpenAiCompatible(env, settings, messages, MAX_TOKENS, sessionId);
-  }
+    const safeOrgName = await gate(settings.org_name, {
+      source: 'owner_config',
+      kind: 'org_name',
+      trust: 'trusted',
+      stage: 'config',
+    });
+    const safeCompanyNotes = await gate(settings.company_notes, {
+      source: 'owner_config',
+      kind: 'company_notes',
+      trust: 'trusted',
+      stage: 'config',
+    });
+    const safeDeptNotes = await gate(dept.notes, {
+      source: 'owner_config',
+      kind: 'department_notes',
+      trust: 'trusted',
+      stage: 'config',
+    });
+    const safeInstructions = await gate(agent.instructions, {
+      source: 'owner_config',
+      kind: 'agent_instructions',
+      trust: 'trusted',
+      stage: 'config',
+    });
+    const safeAgent = { ...agent, instructions: safeInstructions };
+    const safeDept = { ...dept, notes: safeDeptNotes };
 
-  const estIn = call.tokensIn ?? Math.ceil(messages.reduce((s, m) => s + m.content.length, 0) / 4);
-  const estOut = call.tokensOut ?? Math.ceil(call.content.length / 4);
-  const usage: Usage = {
-    tokens_in: estIn,
-    tokens_out: estOut,
-    cost_usd: (estIn * settings.price_in_usd + estOut * settings.price_out_usd) / 1_000_000,
-  };
-  await params.onUsage(usage);
-  if (call.truncated)
-    throw new PermanentError(
-      `The model hit the ${MAX_TOKENS}-token limit before finishing its answer. Try a different model.`,
+    // A product writes its own operation metadata. Use the gateway's sanitized content for the prompt, not the raw values.
+    let promptProduct: PromptProduct | null = null;
+    if (params.product) {
+      const operations: PromptOperation[] = [];
+      for (const operation of params.product.operations) {
+        const description = await gate(operation.description, {
+          source: 'connected_product',
+          kind: 'operation_description',
+          trust: 'untrusted',
+          stage: 'config',
+        });
+        const paramsText = await gate(JSON.stringify(operation.params), {
+          source: 'connected_product',
+          kind: 'operation_schema',
+          trust: 'untrusted',
+          stage: 'config',
+        });
+        operations.push({ name: operation.name, description, paramsText });
+      }
+      const language = params.product.language
+        ? await gate(params.product.language, {
+            source: 'connected_product',
+            kind: 'operation_language',
+            trust: 'untrusted',
+            stage: 'config',
+          })
+        : '';
+      promptProduct = { origin: params.product.origin, language, operations };
+    }
+    let safeSubjectContext = '';
+    if (params.product?.subjectContext) {
+      const result = await evaluateGateway(
+        env,
+        {
+          correlationId,
+          source: 'connected_product',
+          kind: 'subject_context',
+          trust: 'untrusted',
+          stage: 'prompt',
+          content: formatSubjectContext(params.product.subjectContext),
+        },
+        pendingSecurityEvents,
+      );
+      riskScore = Math.max(riskScore, result.riskScore);
+      classifications.push(result.classification);
+      if (!isBlockedDecision(result.decision)) {
+        decisions.push(result.decision);
+        if (result.decision === 'ESCALATE') flagged = true;
+        safeSubjectContext = result.content.slice(0, 4000);
+      }
+    }
+    const messages = buildMessages(
+      safeAgent,
+      safeDept,
+      safeOrgName,
+      safeCompanyNotes,
+      safeDeptNotes,
+      safeInput,
+      safeSignals,
+      params.week ?? null,
+      correlationId,
+      promptProduct,
+      safeSubjectContext,
     );
-  if (!call.content) throw new Error('The model returned no text.');
-  const parsed = parseModelPayload(call.content, safeDept);
-  if (parsed.refusedAction) {
-    await recordSecurityEvent(env, {
-      correlationId,
-      eventType: 'tool.unauthorized',
-      stage: 'output',
-      source: 'model',
-      classification: 'SUSPICIOUS',
-      decision: 'BLOCK',
-      riskScore: 0.7,
-      reasons: ['The model asked for an action its department does not have'],
-      transformations: [],
-      metadata: { run_id: params.run.id, department: safeDept.id },
-    });
-  }
+    // Record every prompt/config inspection as one batch before the model is called: if the audit
+    // log cannot be written, the model must not be called.
+    await flushSecurityEvents(env, pendingSecurityEvents);
+    pendingSecurityEvents.length = 0;
+    let call: ModelAnswer;
+    if (settings.provider === 'workers_ai') {
+      call = await callWorkersAi(env, settings.model, messages, MAX_TOKENS);
+    } else {
+      // Stable for all retries of this run, and distinct for each new run/conversation.
+      const sessionId = `ses_${(await sha256(params.run.id)).slice(0, 32)}`;
+      call = await callOpenAiCompatible(env, settings, messages, MAX_TOKENS, sessionId);
+    }
 
-  // Output security: model output is untrusted, and is inspected before it can be shown, stored or sent.
-  let held = false;
-  let removedLinks = 0;
-  const ownerText = [safeAgent.instructions, safeCompanyNotes, safeDeptNotes].join('\n');
-  const sanitizeOutput = async (text: string, kind: string): Promise<string> => {
-    if (!text) return text;
-    const leaked = SYSTEM_ONLY.some((sentence) => text.includes(sentence));
-    const result = await evaluateGateway(env, {
-      correlationId,
-      source: 'model',
-      kind,
-      trust: 'untrusted',
-      stage: 'output',
-      content: text,
-    });
-    classifications.push(result.classification);
-    decisions.push(result.decision);
-    riskScore = Math.max(riskScore, result.riskScore);
-    if (leaked) {
-      throw new SecurityBlockedError({
-        ...result,
-        classification: 'BLOCKED',
-        decision: 'BLOCK',
-        reasons: ['The model output repeats its system instructions'],
+    const estIn = call.tokensIn ?? Math.ceil(messages.reduce((s, m) => s + m.content.length, 0) / 4);
+    const estOut = call.tokensOut ?? Math.ceil(call.content.length / 4);
+    const usage: Usage = {
+      tokens_in: estIn,
+      tokens_out: estOut,
+      cost_usd: (estIn * settings.price_in_usd + estOut * settings.price_out_usd) / 1_000_000,
+    };
+    await params.onUsage(usage);
+    if (call.truncated)
+      throw new PermanentError(
+        `The model hit the ${MAX_TOKENS}-token limit before finishing its answer. Try a different model.`,
+      );
+    if (!call.content) throw new Error('The model returned no text.');
+    const parsed = parseModelPayload(call.content, safeDept);
+    if (parsed.refusedAction) {
+      await recordOrQueueSecurityEvent(
+        env,
+        {
+          correlationId,
+          eventType: 'tool.unauthorized',
+          stage: 'output',
+          source: 'model',
+          classification: 'SUSPICIOUS',
+          decision: 'BLOCK',
+          riskScore: 0.7,
+          reasons: ['The model asked for an action its department does not have'],
+          transformations: [],
+          metadata: { run_id: params.run.id, department: safeDept.id },
+        },
+        pendingSecurityEvents,
+      );
+    }
+
+    // Output security: model output is untrusted, and is inspected before it can be shown, stored or sent.
+    let held = false;
+    let removedLinks = 0;
+    const ownerText = [safeAgent.instructions, safeCompanyNotes, safeDeptNotes].join('\n');
+    const sanitizeOutput = async (text: string, kind: string): Promise<string> => {
+      if (!text) return text;
+      const leaked = SYSTEM_ONLY.some((sentence) => text.includes(sentence));
+      const result = await evaluateGateway(
+        env,
+        {
+          correlationId,
+          source: 'model',
+          kind,
+          trust: 'untrusted',
+          stage: 'output',
+          content: text,
+        },
+        pendingSecurityEvents,
+      );
+      classifications.push(result.classification);
+      decisions.push(result.decision);
+      riskScore = Math.max(riskScore, result.riskScore);
+      if (leaked) {
+        throw new SecurityBlockedError({
+          ...result,
+          classification: 'BLOCKED',
+          decision: 'BLOCK',
+          reasons: ['The model output repeats its system instructions'],
+        });
+      }
+      if (result.decision === 'ESCALATE') held = true;
+      const links = stripLinks(result.content, ownerText);
+      removedLinks += links.removed;
+      return links.text;
+    };
+
+    const summary = await sanitizeOutput(parsed.summary, 'output_summary');
+    const output = await sanitizeOutput(parsed.output, 'output_body');
+    const artifacts: DraftArtifact[] = [];
+    for (const artifact of parsed.artifacts) {
+      // Model-chosen metadata is dropped: nothing reads it, and it would be an unchecked channel.
+      artifacts.push({
+        kind: artifact.kind,
+        title: await sanitizeOutput(artifact.title, 'output_artifact_title'),
+        body: await sanitizeOutput(artifact.body, 'output_artifact_body'),
+        meta: {},
       });
     }
-    if (result.decision === 'ESCALATE') held = true;
-    const links = stripLinks(result.content, ownerText);
-    removedLinks += links.removed;
-    return links.text;
-  };
-
-  const summary = await sanitizeOutput(parsed.summary, 'output_summary');
-  const output = await sanitizeOutput(parsed.output, 'output_body');
-  const artifacts: DraftArtifact[] = [];
-  for (const artifact of parsed.artifacts) {
-    // Model-chosen metadata is dropped: nothing reads it, and it would be an unchecked channel.
-    artifacts.push({
-      kind: artifact.kind,
-      title: await sanitizeOutput(artifact.title, 'output_artifact_title'),
-      body: await sanitizeOutput(artifact.body, 'output_artifact_body'),
-      meta: {},
-    });
-  }
-  const gatedAction = parsed.gate && {
-    ...parsed.gate,
-    title: await sanitizeOutput(parsed.gate.title, 'output_action_title'),
-    description: await sanitizeOutput(parsed.gate.description, 'output_action_description'),
-  };
-  // Text that would be sent is inspected like the rest of the answer, including nested objects and arrays.
-  const sanitizeParamValue = async (value: unknown, depth = 0): Promise<unknown> => {
-    if (typeof value === 'string') return sanitizeOutput(value, 'output_operation_param');
-    if (depth >= 8) throw new PermanentError('Operation params are nested too deeply.');
-    if (Array.isArray(value)) {
-      const out: unknown[] = [];
-      for (const item of value) out.push(await sanitizeParamValue(item, depth + 1));
-      return out;
+    const gatedAction = parsed.gate && {
+      ...parsed.gate,
+      title: await sanitizeOutput(parsed.gate.title, 'output_action_title'),
+      description: await sanitizeOutput(parsed.gate.description, 'output_action_description'),
+    };
+    // Text that would be sent is inspected like the rest of the answer, including nested objects and arrays.
+    const sanitizeParamValue = async (value: unknown, depth = 0): Promise<unknown> => {
+      if (typeof value === 'string') return sanitizeOutput(value, 'output_operation_param');
+      if (depth >= 8) throw new PermanentError('Operation params are nested too deeply.');
+      if (Array.isArray(value)) {
+        const out: unknown[] = [];
+        for (const item of value) out.push(await sanitizeParamValue(item, depth + 1));
+        return out;
+      }
+      if (value && typeof value === 'object') {
+        const out: Record<string, unknown> = {};
+        for (const [key, item] of Object.entries(value as Record<string, unknown>))
+          out[key] = await sanitizeParamValue(item, depth + 1);
+        return out;
+      }
+      return value;
+    };
+    const operations: { name: string; params: Record<string, unknown> }[] = [];
+    for (const operation of parsed.operations ?? []) {
+      const params = (await sanitizeParamValue(operation.params, 0)) as Record<string, unknown>;
+      operations.push({ name: operation.name, params });
     }
-    if (value && typeof value === 'object') {
-      const out: Record<string, unknown> = {};
-      for (const [key, item] of Object.entries(value as Record<string, unknown>))
-        out[key] = await sanitizeParamValue(item, depth + 1);
-      return out;
-    }
-    return value;
-  };
-  const operations: { name: string; params: Record<string, unknown> }[] = [];
-  for (const operation of parsed.operations ?? []) {
-    const params = (await sanitizeParamValue(operation.params, 0)) as Record<string, unknown>;
-    operations.push({ name: operation.name, params });
+    const written = [summary, output, ...artifacts.flatMap((a) => [a.title, a.body])];
+    if (gatedAction) written.push(gatedAction.title, gatedAction.description);
+    const security: SecurityMetadata = {
+      classification: combineClassification(classifications, 'UNTRUSTED'),
+      decision: combineDecisions(decisions),
+      risk_score: Math.round(riskScore * 100) / 100,
+      correlation_id: correlationId,
+    };
+    return {
+      summary,
+      output,
+      artifacts,
+      gate: gatedAction,
+      operations,
+      // A held answer goes to a person through the same path as an unreadable one.
+      malformed: held ? 'The answer contains instruction-like text, so check it closely.' : parsed.malformed,
+      security,
+      // Anything the owner did not write. It can carry instructions no filter recognises.
+      readOutsideText: Boolean(safeInput) || safeSignals.length > 0 || Boolean(safeSubjectContext),
+      warning: `${flagged ? ' Something it read looks like a prompt injection.' : ''}${outputWarning(written, ownerText, removedLinks)}`,
+      tokens_in: usage.tokens_in,
+      tokens_out: usage.tokens_out,
+      cost_usd: usage.cost_usd,
+    };
+  } finally {
+    await flushSecurityEvents(env, pendingSecurityEvents);
   }
-  const written = [summary, output, ...artifacts.flatMap((a) => [a.title, a.body])];
-  if (gatedAction) written.push(gatedAction.title, gatedAction.description);
-  const security: SecurityMetadata = {
-    classification: combineClassification(classifications, 'UNTRUSTED'),
-    decision: combineDecisions(decisions),
-    risk_score: Math.round(riskScore * 100) / 100,
-    correlation_id: correlationId,
-  };
-  return {
-    summary,
-    output,
-    artifacts,
-    gate: gatedAction,
-    operations,
-    // A held answer goes to a person through the same path as an unreadable one.
-    malformed: held ? 'The answer contains instruction-like text, so check it closely.' : parsed.malformed,
-    security,
-    // Anything the owner did not write. It can carry instructions no filter recognises.
-    readOutsideText: Boolean(safeInput) || safeSignals.length > 0 || Boolean(safeSubjectContext),
-    warning: `${flagged ? ' Something it read looks like a prompt injection.' : ''}${outputWarning(written, ownerText, removedLinks)}`,
-    tokens_in: usage.tokens_in,
-    tokens_out: usage.tokens_out,
-    cost_usd: usage.cost_usd,
-  };
 }

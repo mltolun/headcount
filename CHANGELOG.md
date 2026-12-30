@@ -10,7 +10,8 @@ Notable changes to Headcount. Versions follow [semantic versioning](https://semv
 - **Deployment hardening:** `/api/health` returns only `{ ok, db }` and `503` when D1 is unavailable; public responses no longer expose version, config names, or server time. `check:deploy` verifies minimal health.
 - **Provider and signals:** stronger reserved IPv4/IPv6 and hostname validation for provider base URLs; provider error text is redacted before storage; signal rate limiting is per source (60/min) with a 600/min global safety cap so one tool cannot starve others.
 - **Operations:** structured JSON operational logs and `X-Request-Id`; dead-letter queue consumer records `queue.dead_lettered` in the audit log; `npm run backup` plus restore runbook; retention cleanups include expired sessions; expression indexes for signal lookups.
-- **Remediates audit items:** SEC-01 through SEC-11, REL-01, PERF-01 groundwork, OPS-01; ARCH-01 multi-tenant conversion deliberately deferred per the single-owner product model (see `docs/remediation-roadmap.md`).
+- **Code organization and performance:** `engine.ts` is now a compatibility facade over focused `runs`, `scheduler`, `signals`, `retention` and `workspace` modules; security gateway events from live runs, signal ingestion and imports are buffered and flushed in D1 batches of 100.
+- **Remediates audit items:** SEC-01 through SEC-11, REL-01, PERF-01, QUAL-01, OPS-01. ARCH-01 (shared multi-tenant SaaS/RBAC) is closed as not applicable to the supported one-deployment-per-customer model; see `docs/remediation-roadmap.md` for the architecture decision and future SaaS checklist.
 
 **Before upgrading from 0.4.0:** back up the database with `npm run backup` (or `wrangler d1 export`), then run `npm run db:migrate:remote` for migration `0014_owner_sessions` before deploying. Existing browser sessions must sign in once after the upgrade because tokens now carry a server-side session id.
 
