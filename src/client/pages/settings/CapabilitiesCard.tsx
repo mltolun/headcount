@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
 import type { AgentHandoff, DataTableSummary, KnowledgeDocument, OrgResponse, OutcomeSummary } from '@shared/types';
 import { api, post } from '../../api';
+import { Badge, Spinner, useToast } from '../../components/ui';
 import { friendlyError } from '../../utils';
-import { useToast } from '../../components/ui';
 
 interface Props {
   tick: number;
@@ -138,260 +139,359 @@ export function CapabilitiesCard({ tick, onChanged }: Props) {
     }
   }
 
+  const deptName = (id: string | null) => org?.departments.find((dept) => dept.id === id)?.name ?? id;
+
   return (
-    <div className="card" style={{ marginTop: 18 }}>
-      <div className="card-head">
-        <div>
-          <h2 className="card-title">Agent capabilities &amp; handoffs</h2>
-          <p className="card-sub">
-            Read-only knowledge, web research, imported data, and the next agent to start after a run.
+    <section className="settings-section" id="capabilities" aria-labelledby="capabilities-title">
+      <div className="page-head">
+        <div className="page-head-main">
+          <div className="card-kicker">Settings</div>
+          <h2 className="section-title" id="capabilities-title">
+            Capabilities &amp; handoffs
+          </h2>
+          <p className="page-sub">
+            Opt agents into read-only knowledge, web research, and imported data. Set one-step handoffs and see what
+            happened after approval.
           </p>
         </div>
       </div>
+
       {loading ? (
         <p className="muted">Loading…</p>
       ) : (
-        <div style={{ display: 'grid', gap: 22 }}>
-          <section aria-labelledby="knowledge-title">
-            <h3 id="knowledge-title" className="section-label">
-              Company knowledge
-            </h3>
-            <div className="form-row">
+        <div className="settings-grid">
+          <div className="settings-col">
+            <section className="card setting-card" aria-labelledby="knowledge-title">
+              <div className="setting-card-head">
+                <div>
+                  <h3 className="card-title" id="knowledge-title">
+                    Company knowledge
+                  </h3>
+                  <p className="field-hint">
+                    Help articles, policies, and facts agents can search. Company-wide, or limited to one department.
+                  </p>
+                </div>
+              </div>
+              <div className="form-row">
+                <div className="field">
+                  <label className="field-label" htmlFor="knowledge-title-input">
+                    Title
+                  </label>
+                  <input
+                    id="knowledge-title-input"
+                    className="input"
+                    value={docTitle}
+                    maxLength={120}
+                    onChange={(e) => setDocTitle(e.target.value)}
+                    placeholder="Refund policy"
+                  />
+                </div>
+                <div className="field">
+                  <label className="field-label" htmlFor="knowledge-dept">
+                    Who can search it
+                  </label>
+                  <select
+                    id="knowledge-dept"
+                    className="select full"
+                    value={docDept}
+                    onChange={(e) => setDocDept(e.target.value)}
+                  >
+                    <option value="">Every department</option>
+                    {org?.departments.map((dept) => (
+                      <option key={dept.id} value={dept.id}>
+                        {dept.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
               <div className="field">
-                <label className="field-label" htmlFor="knowledge-title-input">
-                  Title
+                <label className="field-label" htmlFor="knowledge-body">
+                  Text
                 </label>
-                <input
-                  id="knowledge-title-input"
-                  className="input"
-                  value={docTitle}
-                  maxLength={120}
-                  onChange={(e) => setDocTitle(e.target.value)}
-                  placeholder="Refund policy"
+                <textarea
+                  id="knowledge-body"
+                  className="textarea"
+                  rows={4}
+                  value={docBody}
+                  maxLength={20_000}
+                  onChange={(e) => setDocBody(e.target.value)}
+                  placeholder="Paste help articles, policies, or product facts…"
                 />
               </div>
-              <div className="field">
-                <label className="field-label" htmlFor="knowledge-dept">
-                  Who can search it
-                </label>
-                <select
-                  id="knowledge-dept"
-                  className="select full"
-                  value={docDept}
-                  onChange={(e) => setDocDept(e.target.value)}
-                >
-                  <option value="">Every department</option>
-                  {org?.departments.map((dept) => (
-                    <option key={dept.id} value={dept.id}>
-                      {dept.name}
-                    </option>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={busy || !docTitle.trim() || !docBody.trim()}
+                onClick={() => void addDocument()}
+              >
+                {busy ? <Spinner size={13} /> : <Plus size={13} />} Add document
+              </button>
+              {documents.length ? (
+                <ul className="source-list">
+                  {documents.map((doc) => (
+                    <li key={doc.id}>
+                      <span className="check-body">
+                        <strong>{doc.title}</strong>
+                        <span>
+                          {doc.department_id ? deptName(doc.department_id) : 'Every department'} · {doc.chunk_count}{' '}
+                          chunk
+                          {doc.chunk_count === 1 ? '' : 's'}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label={`Remove ${doc.title}`}
+                        onClick={() => void deleteDocument(doc.id)}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </li>
                   ))}
-                </select>
-              </div>
-            </div>
-            <div className="field">
-              <label className="field-label" htmlFor="knowledge-body">
-                Text
-              </label>
-              <textarea
-                id="knowledge-body"
-                className="textarea"
-                rows={3}
-                value={docBody}
-                maxLength={20_000}
-                onChange={(e) => setDocBody(e.target.value)}
-                placeholder="Paste help articles, policies, or product facts…"
-              />
-            </div>
-            <button
-              type="button"
-              className="btn btn-sm btn-primary"
-              disabled={busy || !docTitle.trim() || !docBody.trim()}
-              onClick={() => void addDocument()}
-            >
-              Add document
-            </button>
-            {documents.length ? (
-              <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 12.5 }}>
-                {documents.map((doc) => (
-                  <li key={doc.id}>
-                    <strong>{doc.title}</strong> · {doc.department_id || 'every department'} · {doc.chunk_count} chunk
-                    {doc.chunk_count === 1 ? '' : 's'}{' '}
-                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => void deleteDocument(doc.id)}>
-                      Remove
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>
-                No documents yet.
-              </p>
-            )}
-          </section>
-
-          <section aria-labelledby="tables-title">
-            <h3 id="tables-title" className="section-label">
-              Imported data tables
-            </h3>
-            <div className="form-row">
-              <div className="field">
-                <label className="field-label" htmlFor="table-name-input">
-                  Table name
-                </label>
-                <input
-                  id="table-name-input"
-                  className="input"
-                  value={tableName}
-                  maxLength={40}
-                  onChange={(e) => setTableName(e.target.value)}
-                  placeholder="Orders"
-                />
-              </div>
-              <div className="field">
-                <label className="field-label" htmlFor="table-dept">
-                  Who can query it
-                </label>
-                <select
-                  id="table-dept"
-                  className="select full"
-                  value={tableDept}
-                  onChange={(e) => setTableDept(e.target.value)}
-                >
-                  <option value="">Every department</option>
-                  {org?.departments.map((dept) => (
-                    <option key={dept.id} value={dept.id}>
-                      {dept.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div className="field">
-              <label className="field-label" htmlFor="table-csv">
-                CSV
-              </label>
-              <textarea
-                id="table-csv"
-                className="textarea"
-                rows={3}
-                value={tableCsv}
-                onChange={(e) => setTableCsv(e.target.value)}
-                placeholder={'customer,amount\nMaya,49'}
-              />
-            </div>
-            <button
-              type="button"
-              className="btn btn-sm btn-primary"
-              disabled={busy || !tableName.trim() || !tableCsv.trim()}
-              onClick={() => void addTable()}
-            >
-              Import table
-            </button>
-            {tables.length ? (
-              <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 12.5 }}>
-                {tables.map((table) => (
-                  <li key={table.id}>
-                    <strong>{table.name}</strong> · {table.department_id || 'every department'} · {table.row_count} row
-                    {table.row_count === 1 ? '' : 's'}{' '}
-                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => void deleteTable(table.id)}>
-                      Remove
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>
-                No tables yet.
-              </p>
-            )}
-          </section>
-
-          <section aria-labelledby="handoffs-title">
-            <h3 id="handoffs-title" className="section-label">
-              Agent handoffs
-            </h3>
-            <div className="form-row">
-              <div className="field">
-                <label className="field-label" htmlFor="handoff-from">
-                  After this agent finishes
-                </label>
-                <select
-                  id="handoff-from"
-                  className="select full"
-                  value={fromAgent}
-                  onChange={(e) => setFromAgent(e.target.value)}
-                >
-                  <option value="">Choose an agent</option>
-                  {agents.map((agent) => (
-                    <option key={agent.id} value={agent.id}>
-                      {agent.department_name} / {agent.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label className="field-label" htmlFor="handoff-to">
-                  Start this agent next
-                </label>
-                <select
-                  id="handoff-to"
-                  className="select full"
-                  value={toAgent}
-                  onChange={(e) => setToAgent(e.target.value)}
-                >
-                  <option value="">Choose an agent</option>
-                  {agents.map((agent) => (
-                    <option key={agent.id} value={agent.id}>
-                      {agent.department_name} / {agent.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <button
-              type="button"
-              className="btn btn-sm btn-primary"
-              disabled={busy || !fromAgent || !toAgent}
-              onClick={() => void addHandoff()}
-            >
-              Add handoff
-            </button>
-            {handoffs.length ? (
-              <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 12.5 }}>
-                {handoffs.map((handoff) => (
-                  <li key={handoff.id}>
-                    <strong>{handoff.from_agent_name}</strong> → {handoff.to_agent_name}{' '}
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-ghost"
-                      onClick={() => void deleteHandoff(handoff.id)}
-                    >
-                      Remove
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>
-                No handoffs yet. Handoffs run one step only, so they cannot loop.
-              </p>
-            )}
-          </section>
-
-          {outcomes ? (
-            <section aria-labelledby="outcomes-title">
-              <h3 id="outcomes-title" className="section-label">
-                Outcomes after approval
-              </h3>
-              <p className="muted" style={{ fontSize: 12.5 }}>
-                Pending {outcomes.pending} · Executed {outcomes.executed} · Failed {outcomes.failed} · Rejected{' '}
-                {outcomes.rejected} · Edited drafts {outcomes.edited}
-              </p>
+                </ul>
+              ) : (
+                <div className="empty-mini">No knowledge documents yet.</div>
+              )}
             </section>
-          ) : null}
+
+            <section className="card setting-card" aria-labelledby="tables-title">
+              <div className="setting-card-head">
+                <div>
+                  <h3 className="card-title" id="tables-title">
+                    Imported data tables
+                  </h3>
+                  <p className="field-hint">
+                    Small CSV tables agents can query with safe filters. Nothing is written back to your tools.
+                  </p>
+                </div>
+              </div>
+              <div className="form-row">
+                <div className="field">
+                  <label className="field-label" htmlFor="table-name-input">
+                    Table name
+                  </label>
+                  <input
+                    id="table-name-input"
+                    className="input"
+                    value={tableName}
+                    maxLength={40}
+                    onChange={(e) => setTableName(e.target.value)}
+                    placeholder="Orders"
+                  />
+                </div>
+                <div className="field">
+                  <label className="field-label" htmlFor="table-dept">
+                    Who can query it
+                  </label>
+                  <select
+                    id="table-dept"
+                    className="select full"
+                    value={tableDept}
+                    onChange={(e) => setTableDept(e.target.value)}
+                  >
+                    <option value="">Every department</option>
+                    {org?.departments.map((dept) => (
+                      <option key={dept.id} value={dept.id}>
+                        {dept.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="table-csv">
+                  CSV
+                </label>
+                <textarea
+                  id="table-csv"
+                  className="textarea"
+                  rows={4}
+                  value={tableCsv}
+                  onChange={(e) => setTableCsv(e.target.value)}
+                  placeholder={'customer,amount\nMaya,49'}
+                />
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={busy || !tableName.trim() || !tableCsv.trim()}
+                onClick={() => void addTable()}
+              >
+                {busy ? <Spinner size={13} /> : <Plus size={13} />} Import table
+              </button>
+              {tables.length ? (
+                <ul className="source-list">
+                  {tables.map((table) => (
+                    <li key={table.id}>
+                      <span className="check-body">
+                        <strong>{table.name}</strong>
+                        <span>
+                          {table.department_id ? deptName(table.department_id) : 'Every department'} · {table.row_count}{' '}
+                          row{table.row_count === 1 ? '' : 's'} · {table.columns.length} column
+                          {table.columns.length === 1 ? '' : 's'}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label={`Remove ${table.name}`}
+                        onClick={() => void deleteTable(table.id)}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="empty-mini">No imported tables yet.</div>
+              )}
+            </section>
+          </div>
+
+          <div className="settings-col">
+            <section className="card setting-card" aria-labelledby="handoffs-title">
+              <div className="setting-card-head">
+                <div>
+                  <h3 className="card-title" id="handoffs-title">
+                    Agent handoffs
+                  </h3>
+                  <p className="field-hint">
+                    Start one next agent after a run finishes or is approved. Handoffs run one step only, so they cannot
+                    loop.
+                  </p>
+                </div>
+              </div>
+              <div className="form-row">
+                <div className="field">
+                  <label className="field-label" htmlFor="handoff-from">
+                    After this agent
+                  </label>
+                  <select
+                    id="handoff-from"
+                    className="select full"
+                    value={fromAgent}
+                    onChange={(e) => setFromAgent(e.target.value)}
+                  >
+                    <option value="">Choose an agent</option>
+                    {agents.map((agent) => (
+                      <option key={agent.id} value={agent.id}>
+                        {agent.department_name} / {agent.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label className="field-label" htmlFor="handoff-to">
+                    Start next agent
+                  </label>
+                  <select
+                    id="handoff-to"
+                    className="select full"
+                    value={toAgent}
+                    onChange={(e) => setToAgent(e.target.value)}
+                  >
+                    <option value="">Choose an agent</option>
+                    {agents.map((agent) => (
+                      <option key={agent.id} value={agent.id}>
+                        {agent.department_name} / {agent.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={busy || !fromAgent || !toAgent}
+                onClick={() => void addHandoff()}
+              >
+                {busy ? <Spinner size={13} /> : <Plus size={13} />} Add handoff
+              </button>
+              {handoffs.length ? (
+                <ul className="source-list">
+                  {handoffs.map((handoff) => (
+                    <li key={handoff.id}>
+                      <span className="check-body">
+                        <strong>
+                          {handoff.from_agent_name} → {handoff.to_agent_name}
+                        </strong>
+                        <span>
+                          {handoff.from_department_id} → {handoff.to_department_id}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label={`Remove handoff from ${handoff.from_agent_name} to ${handoff.to_agent_name}`}
+                        onClick={() => void deleteHandoff(handoff.id)}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="empty-mini">No handoffs yet.</div>
+              )}
+            </section>
+
+            <section className="card setting-card" aria-labelledby="outcomes-title">
+              <div className="setting-card-head">
+                <div>
+                  <h3 className="card-title" id="outcomes-title">
+                    Outcomes after approval
+                  </h3>
+                  <p className="field-hint">
+                    Approved work stays pending until a connected app reports back, or you record executed or failed.
+                  </p>
+                </div>
+              </div>
+              {outcomes ? (
+                <ul className="source-list">
+                  <li>
+                    <span className="check-body">
+                      <strong>Pending</strong>
+                      <span>Waiting for the connected app or owner</span>
+                    </span>
+                    <Badge tone={outcomes.pending ? 'yellow' : 'neutral'}>{outcomes.pending}</Badge>
+                  </li>
+                  <li>
+                    <span className="check-body">
+                      <strong>Executed</strong>
+                      <span>Reported as completed</span>
+                    </span>
+                    <Badge tone="green">{outcomes.executed}</Badge>
+                  </li>
+                  <li>
+                    <span className="check-body">
+                      <strong>Failed</strong>
+                      <span>Reported as not completed</span>
+                    </span>
+                    <Badge tone={outcomes.failed ? 'red' : 'neutral'}>{outcomes.failed}</Badge>
+                  </li>
+                  <li>
+                    <span className="check-body">
+                      <strong>Rejected</strong>
+                      <span>Stopped by your decision</span>
+                    </span>
+                    <Badge tone="neutral">{outcomes.rejected}</Badge>
+                  </li>
+                  <li>
+                    <span className="check-body">
+                      <strong>Edited drafts</strong>
+                      <span>Approved after you changed the draft</span>
+                    </span>
+                    <Badge tone={outcomes.edited ? 'yellow' : 'neutral'}>{outcomes.edited}</Badge>
+                  </li>
+                </ul>
+              ) : (
+                <div className="empty-mini">No outcomes recorded yet.</div>
+              )}
+            </section>
+          </div>
         </div>
       )}
-    </div>
+    </section>
   );
 }
