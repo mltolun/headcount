@@ -2,10 +2,10 @@ import { validateCron } from './cron';
 import { ApiError, validTimezone } from './lib';
 
 /** The generated record type used in decisions for a scheduled output, e.g. `post`. */
-export const RECORD_TYPE = /^[A-Za-z0-9_.-]{1,60}$/;
+const RECORD_TYPE = /^[A-Za-z0-9_.-]{1,60}$/;
 
 /** The trigger_ref prefix for a run started by a scheduled connected case. */
-export const CASE_REF_PREFIX = 'case:';
+const CASE_REF_PREFIX = 'case:';
 
 /** Compact, stable id for one schedule window, safe inside a record id. */
 export function scheduleWindow(iso: string): string {
