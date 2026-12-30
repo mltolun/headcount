@@ -25,6 +25,8 @@ npm run unused       # finds unused files, exports, and dependencies
 npm run openapi:schemas   # after changing a response type in src/shared
 npm run test:coverage
 npm run test:e2e     # needs `npx playwright install chromium` once
+npm run verify       # runs the CI checks before pushing
+npm run hooks:install  # installs the pre-push hook that runs npm run verify
 ```
 
 CI runs the same checks, follows the README quick start without Cloudflare credentials, and scans for vulnerable code, leaked secrets, and disallowed licences. Known gaps, many of them good contributions, are in [docs/not-implemented.md](docs/not-implemented.md).

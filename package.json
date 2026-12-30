@@ -44,6 +44,9 @@
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "check:openapi": "node scripts/check-openapi.mjs",
+    "verify": "npm run format:check && npm run lint -- --max-warnings 0 && npm run typecheck && npm run unused && npm run test:coverage && npm run check:openapi && npm run build && npm run check:config",
+    "hooks:install": "git config core.hooksPath .githooks",
     "e2e:server": "node scripts/e2e-server.mjs",
     "screenshots": "npm run build && node scripts/screenshots.mjs"
   },

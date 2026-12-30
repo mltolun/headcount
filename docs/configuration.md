@@ -143,6 +143,8 @@ Other scripts:
 | `npm run setup` | First deployment. Add `-- --dry-run` to preview |
 | `npm run format`, `npm run format:check` | Prettier |
 | `npm run test:e2e` | Browser and accessibility tests (needs `npx playwright install chromium` once) |
+| `npm run verify` | Runs the CI checks locally before pushing |
+| `npm run hooks:install` | Sets `.githooks` as the git hooks path so pre-push runs `npm run verify` |
 | `npm run lint` | ESLint |
 | `npm run check:deploy -- <url>` | Checks health, locked routes, and security headers on a running instance |
 | `npm run typecheck` | Type-checks client, shared code, worker, and tests |
