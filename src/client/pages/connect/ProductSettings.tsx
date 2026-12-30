@@ -28,20 +28,31 @@ export function ProductSettings({
 
   return (
     <div className="product">
-      <h3 className="section-label">It sends</h3>
+      <h3 className="section-label">Cases</h3>
       {source.events.map((event) => (
         <div key={event.type} className="product-event">
           <strong>{event.description || event.type}</strong>
           <span className="field-hint">
             <code>{event.type}</code>
             {event.origin === 'owner' ? ' · configured here' : ''}
+            {event.trigger === 'schedule'
+              ? ` · ${event.schedule_cron ? `runs ${event.schedule_label ?? event.schedule_cron}` : 'no schedule yet'}`
+              : ' · accepts events'}
           </span>
           {event.agents.some((a) => a.enabled) ? null : (
             <span className="field-hint">
-              {event.agents.length ? 'Its agent is off' : 'No agent yet'}, so {source.name} keeps these until there is
-              one.
+              {event.trigger === 'schedule'
+                ? event.agents.length
+                  ? 'Its agent is off, so its schedule will not run.'
+                  : 'No agent yet, so its schedule will not run.'
+                : `${event.agents.length ? 'Its agent is off' : 'No agent yet'}, so ${source.name} keeps these until there is one.`}
             </span>
           )}
+          {event.trigger === 'schedule' && event.schedule_cron && event.agents.some((a) => a.enabled) ? (
+            <span className="field-hint">
+              The tool polls <code>GET /api/connect/v1/decisions</code> for approved output.
+            </span>
+          ) : null}
           <div className="chip-list">
             {event.agents.map((a) => (
               <Badge key={a.id} tone={a.enabled ? 'green' : 'neutral'}>
@@ -65,7 +76,12 @@ export function ProductSettings({
               aria-label={`Add an agent for ${event.description || event.type}`}
               onClick={() => onAddAgent({ event: { sourceId: source.id, type: event.type } })}
             >
-              <Plus size={13} /> {event.agents.length ? 'Add another' : 'Add an agent'}
+              <Plus size={13} />{' '}
+              {event.trigger === 'schedule' && !event.agents.length
+                ? 'Schedule and choose agent'
+                : event.agents.length
+                  ? 'Add another'
+                  : 'Add an agent'}
             </button>
           </div>
           {event.agents.some((a) => a.acts) ? (

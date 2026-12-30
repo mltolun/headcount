@@ -23,7 +23,7 @@ Simulation, the starting mode, ignores your facts and makes up example work. Bef
 
 ## Part 3: connect your app or website
 
-Headcount accepts outside events only through the [connect contract](connect-contract.md). The app starts every call; Headcount never calls your app and holds no credentials for it.
+Headcount accepts outside events only through the [connect contract](connect-contract.md). The app starts every call; Headcount never calls your app and holds no credentials for it. For proactive work such as a weekly post or digest, the owner can configure a scheduled case: Headcount starts the agent from recent signals, and the app polls for the approved decision.
 
 1. In **Settings → Connect**, create a tool and copy its token. It is shown once.
 2. Follow [Connect an app](connect-app.md) to declare a manifest, send an event, poll for the owner's decision, carry out the approved operation with your own credentials, and report the result.

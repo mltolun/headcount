@@ -72,6 +72,39 @@ await headcount.processDecisions({
 });
 ```
 
+### Scheduled outputs
+
+Declare an output with `trigger: 'schedule'` and a `record_type`; the owner sets its schedule in Connect. The app does not send an event for it and polls decisions the same way:
+
+```js
+await headcount.putManifest({
+  product: 'my-app',
+  events: [
+    {
+      type: 'org.example.content.weekly',
+      department: 'content',
+      description: 'Weekly post draft',
+      trigger: 'schedule',
+      record_type: 'post',
+    },
+  ],
+  operations: [
+    {
+      name: 'post.publish',
+      description: 'Publish the approved post',
+      params: {
+        type: 'object',
+        required: ['text'],
+        additionalProperties: false,
+        properties: { text: { type: 'string', maxLength: 4000 } },
+      },
+    },
+  ],
+});
+```
+
+For these decisions, `event_id` is `<type>@<window>`, `subject` is `<record_type>/<window>`, and `version` is the compact UTC window timestamp.
+
 ### Erase a deleted record
 
 ```js

@@ -1,6 +1,7 @@
 import { Validator, type Schema } from '@cfworker/json-schema';
 import type { Proposal, ProposalStatus } from '@shared/types';
 import { ApiError, audit, newId, nowIso, parseJson } from './lib';
+import { parseCaseTriggerRef } from './product-schedules';
 import type { Env } from './types';
 
 export const MAX_PROPOSALS = 5;
@@ -17,7 +18,7 @@ export interface Operation {
   expires_after_hours: number;
 }
 
-/** What a run needs to know when a product's event started it. */
+/** What a run needs to know when it works for a connected product, from an event or a scheduled case. */
 export interface ProductContext {
   sourceId: string;
   eventId: string;
@@ -26,6 +27,20 @@ export interface ProductContext {
   version: string | null;
   language: string | null;
   operations: Operation[];
+  origin: 'event' | 'schedule';
+}
+
+async function productOperations(env: Env, sourceId: string, type: string, agentId: string): Promise<Operation[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT o.name, o.description, o.params, o.expires_after_hours FROM product_operations o
+     JOIN product_event_agent_operations eo
+       ON eo.source_id = o.source_id AND eo.operation_name = o.name
+     WHERE eo.source_id = ? AND eo.type = ? AND eo.agent_id = ? AND o.enabled = 1
+     ORDER BY o.name`,
+  )
+    .bind(sourceId, type, agentId)
+    .all<{ name: string; description: string; params: string; expires_after_hours: number }>();
+  return results.map((o) => ({ ...o, params: parseJson<Schema>(o.params, {}) }));
 }
 
 export function paramsError(schema: Schema, params: unknown): string | null {
@@ -46,40 +61,55 @@ export async function productContext(
   triggerRef: string | null,
   agentId: string,
 ): Promise<ProductContext | null> {
-  if (!triggerRef?.startsWith('signal:')) return null;
-  const signal = await env.DB.prepare(
-    `SELECT s.source_id, s.type, s.external_id, s.record, s.record_url, s.record_version, s.language FROM signals s
-     JOIN product_event_agents ea ON ea.source_id = s.source_id AND ea.type = s.type AND ea.agent_id = ? AND ea.acts = 1
-     WHERE s.id = ?`,
+  if (triggerRef?.startsWith('signal:')) {
+    const signal = await env.DB.prepare(
+      `SELECT s.source_id, s.type, s.external_id, s.record, s.record_url, s.record_version, s.language FROM signals s
+       JOIN product_event_agents ea ON ea.source_id = s.source_id AND ea.type = s.type AND ea.agent_id = ? AND ea.acts = 1
+       WHERE s.id = ?`,
+    )
+      .bind(agentId, triggerRef.slice('signal:'.length))
+      .first<{
+        source_id: string;
+        type: string;
+        external_id: string;
+        record: string;
+        record_url: string | null;
+        record_version: string | null;
+        language: string | null;
+      }>();
+    if (!signal) return null;
+    return {
+      sourceId: signal.source_id,
+      eventId: signal.external_id,
+      record: signal.record,
+      recordUrl: signal.record_url,
+      version: signal.record_version,
+      language: signal.language,
+      operations: await productOperations(env, signal.source_id, signal.type, agentId),
+      origin: 'event',
+    };
+  }
+
+  const target = parseCaseTriggerRef(triggerRef);
+  if (!target) return null;
+  const scheduled = await env.DB.prepare(
+    `SELECT e.source_id, e.type, e.record_type FROM product_events e
+     JOIN product_event_agents ea
+       ON ea.source_id = e.source_id AND ea.type = e.type AND ea.agent_id = ? AND ea.acts = 1
+     WHERE e.source_id = ? AND e.type = ? AND e.trigger = 'schedule'`,
   )
-    .bind(agentId, triggerRef.slice('signal:'.length))
-    .first<{
-      source_id: string;
-      type: string;
-      external_id: string;
-      record: string;
-      record_url: string | null;
-      record_version: string | null;
-      language: string | null;
-    }>();
-  if (!signal) return null;
-  const { results } = await env.DB.prepare(
-    `SELECT o.name, o.description, o.params, o.expires_after_hours FROM product_operations o
-     JOIN product_event_agent_operations eo
-       ON eo.source_id = o.source_id AND eo.operation_name = o.name
-     WHERE eo.source_id = ? AND eo.type = ? AND eo.agent_id = ? AND o.enabled = 1
-     ORDER BY o.name`,
-  )
-    .bind(signal.source_id, signal.type, agentId)
-    .all<{ name: string; description: string; params: string; expires_after_hours: number }>();
+    .bind(agentId, target.sourceId, target.type)
+    .first<{ source_id: string; type: string; record_type: string | null }>();
+  if (!scheduled) return null;
   return {
-    sourceId: signal.source_id,
-    eventId: signal.external_id,
-    record: signal.record,
-    recordUrl: signal.record_url,
-    version: signal.record_version,
-    language: signal.language,
-    operations: results.map((o) => ({ ...o, params: parseJson<Schema>(o.params, {}) })),
+    sourceId: scheduled.source_id,
+    eventId: `${scheduled.type}@${target.window}`,
+    record: `${scheduled.record_type || 'output'}/${target.window}`,
+    recordUrl: null,
+    version: target.window,
+    language: null,
+    operations: await productOperations(env, scheduled.source_id, scheduled.type, agentId),
+    origin: 'schedule',
   };
 }
 
@@ -188,34 +218,66 @@ export async function closeProductRun(
   outcome: 'failed' | 'cancelled',
   reason: string,
 ): Promise<string | null> {
-  const run = await env.DB.prepare(
-    `SELECT r.id, r.agent_id, r.department_id, s.source_id, s.external_id, s.record, s.record_url, s.record_version
-     FROM runs r
-     JOIN signals s ON r.trigger_ref = 'signal:' || s.id
-     JOIN product_event_agents ea
-       ON ea.source_id = s.source_id AND ea.type = s.type AND ea.agent_id = r.agent_id AND ea.acts = 1
-     WHERE r.id = ? AND s.source_id IS NOT NULL`,
-  )
+  const run = await env.DB.prepare('SELECT id, agent_id, department_id, trigger_ref FROM runs WHERE id = ?')
     .bind(runId)
-    .first<{
-      id: string;
-      agent_id: string;
-      department_id: string;
-      source_id: string;
-      external_id: string;
-      record: string;
-      record_url: string | null;
-      record_version: string | null;
-    }>();
+    .first<{ id: string; agent_id: string; department_id: string; trigger_ref: string | null }>();
   if (!run) return null;
+
+  let target: {
+    source_id: string;
+    external_id: string;
+    record: string;
+    record_url: string | null;
+    version: string | null;
+  } | null = null;
+  if (run.trigger_ref?.startsWith('signal:')) {
+    target =
+      (await env.DB.prepare(
+        `SELECT s.source_id, s.external_id, s.record, s.record_url, s.record_version AS version
+         FROM signals s
+         JOIN product_event_agents ea
+           ON ea.source_id = s.source_id AND ea.type = s.type AND ea.agent_id = ? AND ea.acts = 1
+         WHERE s.id = ? AND s.source_id IS NOT NULL`,
+      )
+        .bind(run.agent_id, run.trigger_ref.slice('signal:'.length))
+        .first<{
+          source_id: string;
+          external_id: string;
+          record: string;
+          record_url: string | null;
+          version: string | null;
+        }>()) ?? null;
+  } else {
+    const parsed = parseCaseTriggerRef(run.trigger_ref);
+    if (parsed) {
+      const scheduled = await env.DB.prepare(
+        `SELECT e.source_id, e.type, e.record_type FROM product_events e
+         JOIN product_event_agents ea
+           ON ea.source_id = e.source_id AND ea.type = e.type AND ea.agent_id = ? AND ea.acts = 1
+         WHERE e.source_id = ? AND e.type = ? AND e.trigger = 'schedule'`,
+      )
+        .bind(run.agent_id, parsed.sourceId, parsed.type)
+        .first<{ source_id: string; type: string; record_type: string | null }>();
+      if (scheduled)
+        target = {
+          source_id: scheduled.source_id,
+          external_id: `${scheduled.type}@${parsed.window}`,
+          record: `${scheduled.record_type || 'output'}/${parsed.window}`,
+          record_url: null,
+          version: parsed.window,
+        };
+    }
+  }
+  if (!target) return null;
+
   const approvalId = newId('apr');
   const proposalId = newId('op');
   const now = nowIso();
   const note = (reason.trim() || 'The run ended before an action could be proposed.').slice(0, 600);
   const title =
     outcome === 'failed'
-      ? `Could not prepare an action for ${run.record}`
-      : `Cancelled before preparing an action for ${run.record}`;
+      ? `Could not prepare an action for ${target.record}`
+      : `Cancelled before preparing an action for ${target.record}`;
   const saved = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO approvals (id, run_id, department_id, agent_id, kind, title, description, action_type, status,
@@ -243,17 +305,17 @@ export async function closeProductRun(
     ).bind(
       proposalId,
       approvalId,
-      run.source_id,
-      run.external_id,
-      run.record,
-      run.record_url,
-      run.record_version,
+      target.source_id,
+      target.external_id,
+      target.record,
+      target.record_url,
+      target.version,
       approvalId,
       run.id,
     ),
   ]);
   if (!saved[0]!.meta.changes) return null;
-  await audit(env, 'system', `product.${outcome}`, 'approval', approvalId, `${run.record}: ${note}`.slice(0, 300));
+  await audit(env, 'system', `product.${outcome}`, 'approval', approvalId, `${target.record}: ${note}`.slice(0, 300));
   return approvalId;
 }
 

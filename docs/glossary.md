@@ -10,7 +10,7 @@
 | **Notes** | Facts you give to all agents (company notes) or to one department (reference notes) |
 | **Department** | A group of agents that share notes, an autonomy setting, and an approval rule |
 | **Run** | One piece of work by one agent |
-| **Signal** | A stored report that something happened, created by a connected app's event, CSV import, or demo data. Agents read recent signals, and a connected event starts the agent assigned to it |
+| **Signal** | A stored report that something happened, created by a connected app's event, CSV import, or demo data. Agents read recent signals, and a connected event starts the agent assigned to it. A scheduled case reads these signals without an incoming event and delivers its approved output as a decision the app polls for |
 | **Approval** | A run waiting for your yes or no |
 | **Gate** (hard gate) | The rule that holds risky work, such as a refund, at every setting. Shown as **Needs approval** |
 | **Spot check** | Ordinary work picked for you to look at |

@@ -1,6 +1,6 @@
 # Connect an app or website
 
-This is the complete loop for a product you control. The app sends a record event, Headcount agents draft what to do, the owner edits and approves it, the app fetches the decision, carries out the operation with its own credentials, and reports the result. Headcount never receives the app's credentials.
+This is the complete loop for a product you control. The app sends a record event, or a scheduled case starts itself from recent signals. Headcount agents draft what to do, the owner edits and approves it, the app fetches the decision, carries out the operation with its own credentials, and reports the result. Headcount never receives the app's credentials.
 
 For the protocol details, see the [connect contract](connect-contract.md). The [`@headcount/connect` SDK](../sdk/headcount-connect/README.md) is a small dependency-free client that wraps the calls. For a complete contact-form implementation, see the [scoped connector template](connect-contact-form.md).
 
@@ -103,7 +103,57 @@ await headcount.processDecisions({
 - A rejection or a failed/cancelled event arrives with one `none` operation. Acknowledge it with `status: 'done'`, which `processDecisions` does for you.
 - Check `decision.expires_at` and `decision.version` against your current record before carrying out an operation. The SDK does not know your data model.
 
-## 5. Delete a record
+## 5. Scheduled outputs
+
+For proactive work that reads recent signals, such as a weekly post or demand digest, declare a scheduled output instead of an incoming event:
+
+```js
+await headcount.putManifest({
+  product: 'my-app',
+  events: [
+    {
+      type: 'org.example.content.weekly',
+      department: 'content',
+      description: 'Weekly post draft',
+      trigger: 'schedule',
+      record_type: 'post',
+    },
+  ],
+  operations: [
+    {
+      name: 'post.publish',
+      description: 'Publish the approved post',
+      params: {
+        type: 'object',
+        required: ['text'],
+        additionalProperties: false,
+        properties: { text: { type: 'string', maxLength: 4000 } },
+      },
+    },
+  ],
+});
+```
+
+In **Settings → Connect**, choose **Add a case** for the tool (or use the declared output), pick **On a schedule**, and choose its schedule, timezone, agent, and `post.publish` action. The tool sends no event for it. Headcount starts the agent on that schedule, the owner approves or edits the output, and the tool receives a normal decision:
+
+```js
+await headcount.processDecisions({
+  onOperation: async (decision, operation) => {
+    if (operation.name !== 'post.publish') {
+      return { status: 'unsupported', detail: 'This app cannot do that.' };
+    }
+    const published = await publishPost(String(operation.params.text), {
+      // Stable across retries: the window is the subject id.
+      idempotencyKey: `${decision.subject}:${operation.id}`,
+    });
+    return { status: 'done', url: published.url };
+  },
+});
+```
+
+Scheduled decisions use `event_id = <type>@<window>`, `subject = <record_type>/<window>`, and `version = <window>`, where the window is a UTC timestamp such as `20261231T080000Z`. Polling is still the only delivery path; there are no webhooks. If the agent or operation is switched off, or schedules are paused, the window is skipped.
+
+## 6. Delete a record
 
 When your app deletes a record, ask Headcount to erase its copy and related state:
 

@@ -47,8 +47,12 @@ function operationRules(product: ProductContext): string {
   const listed = product.operations
     .map((o) => `- ${o.name}: ${o.description} Params JSON Schema: ${JSON.stringify(o.params)}`)
     .join('\n');
+  const intro =
+    product.origin === 'schedule'
+      ? 'This is a scheduled output for a connected product. Use the recent workspace signals and your role to prepare it. Add an "operations" list to your JSON to propose what the product should publish or deliver. The owner reads and may edit each one before anything happens. Use only these operations, with exactly the params they declare:'
+      : 'A connected product sent this input. Add an "operations" list to your JSON to propose what it should do. The owner reads and may edit each one before anything happens. Use only these operations, with exactly the params they declare:';
   return [
-    'A connected product sent this input. Add an "operations" list to your JSON to propose what it should do. The owner reads and may edit each one before anything happens. Use only these operations, with exactly the params they declare:',
+    intro,
     listed,
     'Shape: "operations":[{"name":"…","params":{…}}]. Use [] if none applies.',
     product.language ? `Write any text in the params in this language: ${product.language}.` : '',

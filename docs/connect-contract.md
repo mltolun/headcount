@@ -14,6 +14,7 @@ How any product and Headcount talk to each other. The calls below are built, wit
 product                                                   Headcount
    │ PUT  /manifest   what I send and what I can do   ──►      │  owner switches it on
    │ POST /events     something happened              ──►      │  agents draft
+   │                                                           │  or a scheduled case starts itself
    │                                                           │  owner edits and decides
    │ GET  /decisions  what was decided?               ──►      │
    │ POST /results    done, or why not                ──►      │
@@ -55,6 +56,7 @@ The product declares its events and operations with `PUT /manifest`.
 - **A new or changed operation is off until the owner switches it on.** Switching it on makes it available only where it is assigned to an agent for an event. A key cannot widen what agents may propose.
 - The owner can also configure an event, an optional action, and its agent in **Settings → Connect** without sending a manifest. The case, action, and agent assignment are saved in one transaction, so a failed agent setup leaves no half-created case. Owner-configured events and operations are marked `origin: "owner"` and are kept when a manifest arrives; they are not removed or overwritten by the product.
 - `department` decides who can act. Only an agent in that department can propose the event's operations. Agents in other departments may be assigned to read the event and write only. Each acting agent gets only the operations selected for it on that event.
+- `trigger` is optional: `"event"` (default) accepts `POST /events`; `"schedule"` declares a scheduled output that Headcount starts itself. A scheduled event needs `record_type`, the first part of each decision's `subject`, such as `"post"` or `"digest"`. Its schedule is configured by the owner in **Settings → Connect** or with the owner API; a product token cannot set a schedule.
 - `kind` is optional and says what an event counts as: `ticket.created`, `question.received`, `lead.added`, or `charge.created`. Agents that sum up recent signals read it as that. Without it, Headcount goes by the department: tickets for support, leads for sales, charges for finance, and questions for the rest.
 - `params` uses JSON Schema. Headcount checks a proposal against it before showing it, and the product checks again.
 - A manifest lists up to 20 events and up to 20 operations.
@@ -92,7 +94,7 @@ The product declares its events and operations with `PUT /manifest`.
 | `version` | Changes when the record changes. It comes back with the decision |
 | `url` | An `https://` address where the owner can open the record. Stored and shown next to the decision. Never fetched |
 
-An event is at most 16 KB. The event type must be in the manifest, or the product gets `400`.
+An event is at most 16 KB. The event type must be in the manifest, or the product gets `400`. Sending an event to a type declared with `"trigger": "schedule"` gets `400`; scheduled outputs are never started by an event.
 
 | Answer | What the product does |
 | --- | --- |
@@ -128,10 +130,61 @@ An event is at most 16 KB. The event type must be in the manifest, or the produc
 - `params` hold the text **as approved, including the owner's edits**.
 - A rejection has `"decision": "rejected"` and one entry with the name `none`, so the product can reopen the item.
 - Every accepted event gets a terminal decision. If the acting run fails or is cancelled before it can propose an action, the decision is `"failed"` or `"cancelled"` with a `reason`, and one `none` operation to acknowledge. The console shows these as a failed or cancelled run, not as an owner rejection.
-- `subject` and `version` are copied from the event by Headcount. A model never writes them.
-- In version 1, only work that an event started can propose an operation.
+- `subject` and `version` are copied from the event by Headcount, or generated from the schedule window for a scheduled case. A model never writes them.
+- In version 1, only work that an event or a scheduled case started can propose an operation.
 
 The product chooses how often to ask. That sets the delay. Headcount sends no callback or webhook, so polling is the only way a product learns about a decision. A decision stays on the polling list until the product reports a final result.
+
+## Scheduled outputs
+
+A scheduled case is for proactive work that uses recent signals, such as a Content post or a Research digest. The product does not send an event; Headcount starts it on the owner's schedule and the product polls the same `/decisions` list.
+
+Declare the output type and operation in the manifest, or let the owner create the case in **Settings → Connect**:
+
+```json
+{
+  "product": "example",
+  "events": [
+    {
+      "type": "com.example.content.weekly",
+      "department": "content",
+      "description": "Weekly post draft",
+      "trigger": "schedule",
+      "record_type": "post"
+    }
+  ],
+  "operations": [
+    {
+      "name": "post.publish",
+      "description": "Publish the approved post",
+      "expires_after_hours": 72,
+      "params": {
+        "type": "object",
+        "required": ["text"],
+        "additionalProperties": false,
+        "properties": { "text": { "type": "string", "maxLength": 4000 } }
+      }
+    }
+  ]
+}
+```
+
+The owner configures the schedule, chooses an acting agent from that department, assigns `post.publish`, and switches the operation on. A scheduled case needs an agent and at least one assigned operation to run; the schedule is evaluated with the same tick and paused-workspace switch as other schedules.
+
+```text
+02 08 * * 1  →  agent reads recent signals  →  owner edits and approves  →  decision → GET /decisions
+```
+
+Each due window produces at most one run and one terminal decision:
+
+| Field | Value for a scheduled decision |
+| --- | --- |
+| `event_id` | `<type>@<window>`, for example `com.example.content.weekly@20261231T080000Z` |
+| `subject` | `<record_type>/<window>`, for example `post/20261231T080000Z` |
+| `version` | `<window>`, the compact UTC schedule time |
+| `operations` | Normally the proposed action, or one `none` operation if nothing was proposed, rejected, failed, or cancelled |
+
+A skipped window (the agent or operation is switched off, or the workspace schedules are paused) creates no run and no decision. Missed windows coalesce to one run on the next tick, and a stable window id stops overlapping ticks from creating two decisions. The product treats operations exactly as it does event decisions: check idempotency, `expires_at`, and `version`, carry out the action with its own credentials, and report `POST /results`. The agent's recent signals are workspace-wide; only the approved text leaves Headcount.
 
 ## Results
 
@@ -170,9 +223,9 @@ A crash between steps 5 and 6 is why step 5 matters.
 For a tool that only sends CloudEvents, or while a product integration is still being built:
 
 1. Create the connected tool in **Settings → Connect** and keep its token.
-2. Press **Add a case** on that tool. Describe what arrives, choose the event type (not a built-in signal type), department, and what it counts as. Optionally let the agent propose one action, which accepts one `text` field and expires after a number of hours.
+2. Press **Add a case** on that tool. Choose **When the tool sends an event** or **On a schedule**. Describe the event or output, choose the event/output type (not a built-in signal type), department, and what it counts as. A scheduled case also needs a schedule and timezone, and lets you optionally set the decision record type. Optionally let the agent propose one action, which accepts one `text` field and expires after a number of hours; a scheduled case always needs an action.
 3. Choose a ready-made agent or **Create a custom agent** with its own role, never, approval mode, and recent signals it reads. Starter templates match the department and keep their approval floor, readable signals, and base limits in place; a new or custom agent starts switched off until you test it and switch it on in **Organization**.
-4. Send events with the normal `POST /api/connect/v1/events` call. If the case has an action, poll `GET /api/connect/v1/decisions` and report results with `POST /api/connect/v1/results`.
+4. For an incoming case, send events with the normal `POST /api/connect/v1/events` call. A scheduled case starts itself. For either, poll `GET /api/connect/v1/decisions` and report results with `POST /api/connect/v1/results`.
 
 An action created with a case is on because the owner created it; every proposal still waits for approval. A custom agent is still bound by its department's hard gate and the server's approval rules.
 
@@ -189,13 +242,13 @@ New optional fields may be added to version 1, and both sides ignore fields they
 
 ## Products without a server
 
-A product that is only a website and a hosted database can follow the contract from a scheduled job. The job reads new records, sends events, asks for decisions, and runs the operations. It needs no public address. Operations that today run in the visitor's browser have to move into the job.
+A product that is only a website and a hosted database can follow the contract from a scheduled job. The job reads new records, sends events, asks for decisions (including for scheduled outputs), and runs the operations. It needs no public address. Operations that today run in the visitor's browser have to move into the job.
 
 ## Limits in version 1
 
-- One agent for each event may propose operations, once each, and only the operations assigned to it for that event. Others can only write for the owner.
+- One agent for each event or scheduled case may propose operations, once each, and only the operations assigned to it for that case. Others can only write for the owner for incoming events.
 - A key is replaced by making a new one, so decisions not yet fetched with the old key are lost.
-- Running a failed or cancelled event again from **Runs** creates a new approval; the product may receive another decision for the same event.
+- Running a failed or cancelled event again from **Runs** creates a new approval; the product may receive another decision for the same event. Running a failed or cancelled scheduled run again from **Runs** is a manual internal run, not a new scheduled window.
 - Each key may make 120 requests a minute. More get `429` with `Retry-After` in seconds.
 
 Headcount has no one-way signal endpoint and sends no outbound webhooks. The connect contract is the only integration path.
@@ -203,5 +256,5 @@ Headcount has no one-way signal endpoint and sends no outbound webhooks. The con
 ## Open questions
 
 - Should a low-risk operation, such as adding a tag, ever run without approval? Version 1 says no.
-- Should periodic figures, such as weekly statistics, be events or notes? An event that starts a research agent is the simplest first try.
+- Should periodic figures, such as weekly statistics, use the same scheduled-case record format or a separate one? The current format (`<record_type>/<window>`) is the simplest first try.
 - Should the Connect SDK be published to npm as well as copied from this repository?

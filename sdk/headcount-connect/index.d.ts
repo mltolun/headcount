@@ -33,6 +33,10 @@ export interface ConnectManifest {
     department: string;
     description?: string;
     kind?: 'ticket.created' | 'question.received' | 'lead.added' | 'charge.created';
+    /** `event` (default) accepts POST /events; `schedule` is a scheduled output the owner configures. */
+    trigger?: 'event' | 'schedule';
+    /** Required for a scheduled event: decisions use `<record_type>/<window>` as their subject. */
+    record_type?: string;
   }[];
   operations: {
     name: string;

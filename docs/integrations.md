@@ -1,6 +1,6 @@
 # Integration definition
 
-How an event in your app or website reaches an agent, and how your decision gets back to the app that has to act. There is one way: the [connect contract](connect-contract.md). The app sends a record event, waits for the owner’s edited decision, carries it out with its own credentials, and reports the result.
+How an event in your app or website reaches an agent, and how your decision gets back to the app that has to act. There is one way: the [connect contract](connect-contract.md). The app sends a record event, or the owner configures a scheduled case for proactive work from recent signals. The app waits for the owner’s edited decision by polling, carries it out with its own credentials, and reports the result. Headcount still never calls the app.
 
 ## The connect contract
 
@@ -14,7 +14,7 @@ your app ──► manifest, events ──► Headcount ──► agent drafts �
 2. For each record, the app sends a CloudEvent with `subject: type/id`, plus an optional `url` back to the record.
 3. Agents draft an operation. The owner edits the parameters and approves or rejects it in Headcount.
 4. The app fetches the decision from `GET /api/connect/v1/decisions`, carries out the approved operation with its own credentials, and reports what happened with `POST /api/connect/v1/results`.
-5. Headcount shows the result and result link in the approval. Every accepted event ends in a decision, including `failed` or `cancelled` when the agent run ends before proposing an action.
+5. Headcount shows the result and result link in the approval. Every accepted event or started scheduled window ends in a decision, including `failed` or `cancelled` when the agent run ends before proposing an action.
 
 The product starts every call, so Headcount needs no password or database access for it, and Headcount never carries out the action itself. Headcount sends no webhooks or callbacks; the app learns decisions by polling `GET /decisions`.
 

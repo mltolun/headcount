@@ -4,6 +4,7 @@ import type { ProposalStatus } from '@shared/types';
 import { eraseRecord, findSignalByKey, ingestSignal, signalKey } from '../engine';
 import { body, numberIn, router } from '../http';
 import { ApiError, audit, nowIso, sha256 } from '../lib';
+import { parseRecordType } from '../product-schedules';
 import { openDecisions, paramsError, recordResult } from '../products';
 import { redactSecrets } from '../security/redact';
 
@@ -58,7 +59,13 @@ productRoutes.put(`${BASE}/manifest`, async (c) => {
     const kind = e.kind ?? KIND_OF[department] ?? 'question.received';
     if (!SIGNAL_TYPES.includes(kind as SignalType))
       throw new ApiError(400, `The kind of ${type} must be one of: ${SIGNAL_TYPES.join(', ')}.`);
-    return { type, department, description, kind: kind as SignalType };
+    const trigger = e.trigger === undefined ? 'event' : e.trigger;
+    if (trigger !== 'event' && trigger !== 'schedule')
+      throw new ApiError(400, `The trigger of ${type} must be "event" or "schedule".`);
+    if (trigger === 'schedule' && e.record_type === undefined)
+      throw new ApiError(400, `The scheduled event ${type} needs a record_type, such as post.`);
+    const recordType = trigger === 'schedule' ? parseRecordType(e.record_type) : null;
+    return { type, department, description, kind: kind as SignalType, trigger, recordType };
   });
   const operations = list(data.operations, 'operations').map((o) => {
     const name = string(o.name, 'An operation name', 40, /^[a-z][a-z0-9_.]*$/);
@@ -88,11 +95,15 @@ productRoutes.put(`${BASE}/manifest`, async (c) => {
     ).bind(source.id, JSON.stringify(operations.map((o) => o.name))),
     ...events.map((e) =>
       c.env.DB.prepare(
-        `INSERT INTO product_events (source_id, type, department, description, kind, origin) VALUES (?, ?, ?, ?, ?, 'manifest')
+        `INSERT INTO product_events (source_id, type, department, description, kind, origin, trigger, record_type)
+         VALUES (?, ?, ?, ?, ?, 'manifest', ?, ?)
          ON CONFLICT(source_id, type) DO UPDATE SET department = excluded.department,
-           description = excluded.description, kind = excluded.kind
+           description = excluded.description, kind = excluded.kind, trigger = excluded.trigger,
+           record_type = CASE WHEN excluded.trigger = 'schedule' THEN excluded.record_type ELSE NULL END,
+           schedule_cron = CASE WHEN excluded.trigger = 'schedule' THEN product_events.schedule_cron ELSE NULL END,
+           next_run_at = CASE WHEN excluded.trigger = 'schedule' THEN product_events.next_run_at ELSE NULL END
          WHERE product_events.origin != 'owner'`,
-      ).bind(source.id, e.type, e.department, e.description, e.kind),
+      ).bind(source.id, e.type, e.department, e.description, e.kind, e.trigger, e.recordType),
     ),
     // Anything that changed is switched off again, so a token cannot widen what agents may propose.
     ...operations.map((o) =>
@@ -139,10 +150,12 @@ productRoutes.post(`${BASE}/events`, async (c) => {
   const lines = Object.entries(facts).map(([key, value]) => `${key}: ${String(value).slice(0, 200)}`);
   const text = [data.text ?? '', lines.length ? `Facts — ${lines.join('; ')}` : ''].filter(Boolean).join('\n');
 
-  const declared = await c.env.DB.prepare('SELECT kind FROM product_events WHERE source_id = ? AND type = ?')
+  const declared = await c.env.DB.prepare('SELECT kind, trigger FROM product_events WHERE source_id = ? AND type = ?')
     .bind(source.id, type)
-    .first<{ kind: string }>();
+    .first<{ kind: string; trigger: 'event' | 'schedule' }>();
   if (!declared) throw new ApiError(400, `${type} is not in the manifest.`);
+  if (declared.trigger === 'schedule')
+    throw new ApiError(400, `${type} runs on a schedule and does not accept incoming events.`);
   const idempotencyKey = await sha256(JSON.stringify([origin, id]));
   // A repeat must get its earlier answer even if the owner has since switched the agent or operation off.
   if (await findSignalByKey(c.env, signalKey(source.id, idempotencyKey))) return c.json({ duplicate: true }, 200);

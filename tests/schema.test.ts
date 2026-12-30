@@ -170,6 +170,25 @@ it('answers every JSON endpoint as described', async () => {
     type: 'org.example.case.received',
     operations: ['email.reply'],
   });
+  await call('POST /api/sources/{id}/cases', caseSource.source.id, {
+    type: 'org.example.case.scheduled',
+    description: 'Scheduled digest',
+    department: 'research',
+    operation: { name: 'digest.deliver', description: 'Deliver the digest' },
+    agent: { mode: 'existing', id: 'research-brief' },
+    trigger: 'schedule',
+    schedule_cron: '0 8 * * 1',
+    schedule_tz: 'UTC',
+    record_type: 'digest',
+  });
+  await call(
+    'PATCH /api/sources/{id}/events/{type}/schedule',
+    caseSource.source.id,
+    { schedule_cron: '0 9 * * 1' },
+    '',
+    env,
+    'org.example.case.scheduled',
+  );
   await call('GET /api/security/events');
   await env.DB.prepare(
     "INSERT INTO security_quarantine (id, correlation_id, source, content_kind, classification, risk_score, content) VALUES ('quar-schema', 'corr-schema', 'test', 'signal', 'SUSPICIOUS', 0.5, 'redacted')",

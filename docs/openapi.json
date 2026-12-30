@@ -1962,7 +1962,7 @@
     },
     "/api/sources/{id}/cases": {
       "post": {
-        "summary": "Configure an event case (and optional action) on a connected tool",
+        "summary": "Configure an event or scheduled case (and optional action) on a connected tool",
         "parameters": [
           {
             "name": "id",
@@ -2004,6 +2004,25 @@
                       "lead.added",
                       "charge.created"
                     ]
+                  },
+                  "trigger": {
+                    "type": "string",
+                    "enum": [
+                      "event",
+                      "schedule"
+                    ]
+                  },
+                  "schedule_cron": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "schedule_tz": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "record_type": {
+                    "type": "string",
+                    "maxLength": 60
                   },
                   "operation": {
                     "type": "object",
@@ -2151,6 +2170,90 @@
             "$ref": "#/components/responses/Error"
           },
           "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/sources/{id}/events/{type}/schedule": {
+      "patch": {
+        "summary": "Set or clear the schedule of a scheduled case",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "schedule_cron": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 100
+                  },
+                  "schedule_tz": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "record_type": {
+                    "type": "string",
+                    "maxLength": 60
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -5570,6 +5673,42 @@
                   ],
                   "description": "`owner` when created as a case here; `manifest` when the product declared it."
                 },
+                "trigger": {
+                  "type": "string",
+                  "enum": [
+                    "event",
+                    "schedule"
+                  ],
+                  "description": "`event` accepts incoming events; `schedule` starts itself and produces decisions to poll."
+                },
+                "schedule_cron": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "schedule_tz": {
+                  "type": "string"
+                },
+                "next_run_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "record_type": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "For a scheduled case: decisions use `<record_type>/<window>` as their subject."
+                },
+                "schedule_label": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "agents": {
                   "type": "array",
                   "items": {
@@ -5611,6 +5750,12 @@
                 "description",
                 "kind",
                 "origin",
+                "trigger",
+                "schedule_cron",
+                "schedule_tz",
+                "next_run_at",
+                "record_type",
+                "schedule_label",
                 "agents"
               ],
               "additionalProperties": false
@@ -5687,6 +5832,42 @@
                 ],
                 "description": "`owner` when created as a case here; `manifest` when the product declared it."
               },
+              "trigger": {
+                "type": "string",
+                "enum": [
+                  "event",
+                  "schedule"
+                ],
+                "description": "`event` accepts incoming events; `schedule` starts itself and produces decisions to poll."
+              },
+              "schedule_cron": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "schedule_tz": {
+                "type": "string"
+              },
+              "next_run_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "record_type": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For a scheduled case: decisions use `<record_type>/<window>` as their subject."
+              },
+              "schedule_label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "agents": {
                 "type": "array",
                 "items": {
@@ -5728,6 +5909,12 @@
               "description",
               "kind",
               "origin",
+              "trigger",
+              "schedule_cron",
+              "schedule_tz",
+              "next_run_at",
+              "record_type",
+              "schedule_label",
               "agents"
             ],
             "additionalProperties": false

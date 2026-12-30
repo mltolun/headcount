@@ -476,6 +476,14 @@ export interface SignalSource {
     kind: string;
     /** `owner` when created as a case here; `manifest` when the product declared it. */
     origin: 'manifest' | 'owner';
+    /** `event` accepts incoming events; `schedule` starts itself and produces decisions to poll. */
+    trigger: 'event' | 'schedule';
+    schedule_cron: string | null;
+    schedule_tz: string;
+    next_run_at: string | null;
+    /** For a scheduled case: decisions use `<record_type>/<window>` as their subject. */
+    record_type: string | null;
+    schedule_label: string | null;
     agents: { id: string; name: string; enabled: boolean; acts: boolean; operations: string[] }[];
   }[];
   operations: { name: string; description: string; enabled: boolean; origin: 'manifest' | 'owner' }[];

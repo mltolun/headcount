@@ -190,6 +190,7 @@ What an agent is given is described in [What agents know](data-integration.md#wh
 - The scheduler can be paused workspace-wide via **Settings → Scheduled runs** (`schedule_enabled`). Manual runs and Connect events still work.
 - `POST /api/scheduler/tick` (the **Start due agents now** button) runs the same logic on demand.
 - Editing an agent's schedule or timezone in the drawer recomputes its next run time; clearing the cron removes it from the scheduler. Cron expressions are standard 5-field (`minute hour day-of-month month day-of-week`); choose a preset in the agent's panel or write your own.
+- A connected tool can also have **scheduled cases** (`product_events.trigger = 'schedule'`). Each has its own cron, timezone, acting agent, and enabled operation, and uses the same tick and paused-workspace switch. A due window runs the acting agent once with the same recent-signal context as an ordinary scheduled run, and creates a normal decision for the tool to fetch by polling. If its agent or operation is off, the window is skipped and moved forward instead of running. One window has one stable `trigger_ref = case:<sourceId>:<type>:<window>`; overlapping ticks cannot create it twice.
 
 Default schedules (UTC until you change an agent's timezone):
 
@@ -206,7 +207,7 @@ These are suggestions: an agent you add starts only with the work you choose for
 
 Headcount accepts work from outside only through the [connect contract](connect-contract.md). A connected app or website creates a token in **Settings → Connect**, declares its events and operations with `PUT /api/connect/v1/manifest` (or the owner configures a case in Settings → Connect), and sends CloudEvents with `POST /api/connect/v1/events`. Each accepted event is stored as a signal and starts the agents the owner assigned to that event.
 
-The owner can create a case and its agent together; if either part fails, neither is saved. A connected tool's event can only propose operations assigned to its acting agent for that event. The product fetches decisions with `GET /api/connect/v1/decisions`, carries out approved operations with its own credentials, and reports what happened with `POST /api/connect/v1/results`. Headcount makes no outbound webhook calls: it never posts approved actions, alerts, or decision notices anywhere. Polling is the only way a product learns about a decision, and a decision stays on the list until the product reports a final result.
+The owner can create a case and its agent together; if either part fails, neither is saved. A connected tool's event can only propose operations assigned to its acting agent for that event. A case can also run on a schedule: Headcount starts it, the agent reads recent signals, and its approved output becomes a decision the tool fetches by polling. The product fetches decisions with `GET /api/connect/v1/decisions`, carries out approved operations with its own credentials, and reports what happened with `POST /api/connect/v1/results`. Headcount makes no outbound webhook calls: it never posts approved actions, alerts, or decision notices anywhere. Polling is the only way a product learns about a decision, and a decision stays on the list until the product reports a final result.
 
 - Connected-product contract calls are limited to 120 requests per minute per tool (`429` with `Retry-After`).
 - An event is at most 16 KB. Every accepted event ends in a terminal decision, including `failed` or `cancelled` when the agent run ends before proposing an action.
@@ -378,6 +379,7 @@ All `/api/*` routes require a valid `hc_session` cookie, except `/api/health`, `
 | `POST /api/approvals/:id/decide` | Body `{ decision: approved\|rejected, note? }` |
 | `DELETE /api/demo` | Removes the demo data and keeps your own work |
 | `PATCH /api/sources/{id}/operations/{name}` | Body `{ enabled }`; switches a product's operation on or off for the whole tool. Each agent also needs the operation assigned for a specific event |
+| `PATCH /api/sources/{id}/events/{type}/schedule` | Body `{ schedule_cron?, schedule_tz?, record_type? }`; sets, changes, or clears the schedule of a scheduled case (`schedule_cron: null` clears it) |
 | `DELETE /api/sources/:id/events/:type/agents/:agent` | Removes an agent from a product's event |
 | `/api/connect/v1/…` | The [connect contract](connect-contract.md), with a product's token |
 | `POST /api/start` | Body `{ org_name, owner_name, timezone }`; removes demo/simulated work and returns agents to the catalogue switched off |
@@ -389,7 +391,7 @@ All `/api/*` routes require a valid `hc_session` cookie, except `/api/health`, `
 | `POST /api/signals/import` | Body `{ type, items: [{ title, body?, subject?, n? }], mask? }`, up to 100 items; starts no runs. `n` tells identical rows apart |
 | `GET /api/connect` | Setup checklist, connected tools, and the newest signals |
 | `POST /api/sources` | Body `{ name, mask? }`; returns the tool's token once (`201`) |
-| `POST /api/sources/:id/cases` | Body `{ type, description, department, kind?, operation? }`; configures an event and optional action on a tool (`201`) |
+| `POST /api/sources/:id/cases` | Body `{ type, description, department, kind?, operation?, agent?, trigger?, schedule_cron?, schedule_tz?, record_type? }`; configures an event or scheduled output case on a tool (`201`). A scheduled case needs `operation`, `agent`, `schedule_cron`, and `schedule_tz` |
 | `DELETE /api/sources/:id` | Removes a tool and its token |
 | `GET /api/export/runs.csv?window=` | CSV of runs (optional window in days, up to 5,000 rows) |
 | `GET /api/export/evaluations.csv` | CSV of evaluations (up to 5,000 rows) |

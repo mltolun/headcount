@@ -60,7 +60,10 @@ function readyBecause(agent: Agent, events: ProductEvent[], readable: OrgRespons
   const event = events.find((e) =>
     agent.custom ? e.department === agent.department_id : STARTED_BY[e.kind as SignalType]?.includes(agent.id),
   );
-  if (event) return `${event.source.name} sends: ${event.description || event.type}`;
+  if (event)
+    return event.trigger === 'schedule'
+      ? `${event.source.name} schedules: ${event.description || event.type}`
+      : `${event.source.name} sends: ${event.description || event.type}`;
   const past = (profileOf(agent)?.reads ?? []).reduce((sum, type) => sum + (readable[type] ?? 0), 0);
   return past ? `Can read ${past} past ${past === 1 ? 'signal' : 'signals'}` : null;
 }
@@ -155,6 +158,10 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
     setFeed(event.key);
     setWorkFallback(null);
     setSaveError(null);
+    if (event.trigger === 'schedule') {
+      setCron(event.schedule_cron ?? CRON_PRESETS[2]!.cron);
+      setTz(event.schedule_tz || 'UTC');
+    }
     setOperations(
       event.department === forAgent.department_id
         ? (event.agents.find((a) => a.id === forAgent.id)?.operations ?? [])
@@ -262,7 +269,13 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
     setSaveError(null);
     try {
       const work = event
-        ? { feed: 'event', source_id: event.source.id, type: event.type, operations }
+        ? {
+            feed: 'event',
+            source_id: event.source.id,
+            type: event.type,
+            operations,
+            ...(event.trigger === 'schedule' ? { schedule_cron: cron, schedule_tz: tz } : {}),
+          }
         : feed === 'schedule'
           ? { feed, schedule_cron: cron, schedule_tz: tz }
           : { feed };
@@ -408,12 +421,52 @@ export function AddAgent({ start, onClose, onChanged, onNavigate }: AddAgentProp
                   checked={feed === e.key}
                   onChoose={() => chooseEvent(e, current)}
                   title={e.description || e.type}
-                  detail={`Each time ${e.source.name} sends one.${
-                    e.department !== current.department_id
-                      ? ` ${org.departments.find((d) => d.id === e.department)?.name ?? e.department} department; this agent can only read it.`
-                      : ''
-                  }`}
-                />
+                  detail={
+                    e.trigger === 'schedule'
+                      ? `Headcount starts it on a schedule; ${e.source.name} polls for the approved output.${
+                          e.department !== current.department_id
+                            ? ` It belongs to the ${org.departments.find((d) => d.id === e.department)?.name ?? e.department} department.`
+                            : ''
+                        }`
+                      : `Each time ${e.source.name} sends one.${
+                          e.department !== current.department_id
+                            ? ` ${org.departments.find((d) => d.id === e.department)?.name ?? e.department} department; this agent can only read it.`
+                            : ''
+                        }`
+                  }
+                >
+                  {e.trigger === 'schedule' ? (
+                    <div className="form-row">
+                      <select
+                        className="select full"
+                        aria-label="When the scheduled case runs"
+                        value={cron}
+                        onChange={(ev) => setCron(ev.target.value)}
+                      >
+                        {CRON_PRESETS.some((p) => p.cron === cron) ? null : (
+                          <option value={cron}>{e.schedule_label ?? cron}</option>
+                        )}
+                        {CRON_PRESETS.map((p) => (
+                          <option key={p.cron} value={p.cron}>
+                            {p.label}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        className="select full"
+                        aria-label="Scheduled case timezone"
+                        value={tz}
+                        onChange={(ev) => setTz(ev.target.value)}
+                      >
+                        {zones.map((z) => (
+                          <option key={z} value={z}>
+                            {z}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : null}
+                </Choice>
               ))}
               <Choice
                 checked={feed === 'schedule'}
@@ -609,6 +662,14 @@ function Outcome({
   const other = event.agents.find((a) => a.acts && a.id !== agent.id);
   if (event.department !== agent.department_id) {
     const deptName = event.department.charAt(0).toUpperCase() + event.department.slice(1);
+    if (event.trigger === 'schedule') {
+      return (
+        <div className="callout">
+          <strong>Choose an agent from {deptName}.</strong> A scheduled case needs an agent in {deptName} because its
+          output goes to {event.source.name} through an action.
+        </div>
+      );
+    }
     return (
       <div className="callout">
         <strong>Read-only assignment.</strong> This event belongs to {deptName} and this agent works in another

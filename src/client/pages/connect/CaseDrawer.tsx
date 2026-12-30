@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, Check, X } from 'lucide-react';
 import { blankCustomAgentDraft, validateCustomAgentDraft, type CustomAgentDraft } from '@shared/agent-config';
 import { AGENT_TEMPLATES, getAgentTemplate } from '@shared/agent-templates';
 import { STARTED_BY } from '@shared/agents';
-import { SIGNAL_TYPES, type SignalType } from '@shared/catalog';
+import { CRON_PRESETS, SIGNAL_TYPES, TIMEZONES, type SignalType } from '@shared/catalog';
 import type { Agent, CaseCreationResponse, OrgResponse } from '@shared/types';
 import { api, post } from '../../api';
 import { eventTypeDescription, eventTypeLabel } from '../../labels';
@@ -27,6 +27,13 @@ const DEFAULT_KIND: Record<string, SignalType> = {
   support: 'ticket.created',
   sales: 'lead.added',
   finance: 'charge.created',
+};
+const DEFAULT_SCHEDULE_ACTION: Record<string, { name: string; description: string }> = {
+  content: { name: 'post.publish', description: 'Publish the approved post' },
+  research: { name: 'digest.deliver', description: 'Deliver the approved report' },
+  sales: { name: 'message.send', description: 'Send the approved message' },
+  finance: { name: 'document.deliver', description: 'Deliver the approved document' },
+  support: { name: 'message.send', description: 'Send the approved answer' },
 };
 const slug = (text: string) =>
   text
@@ -62,10 +69,14 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
+  const [role, setRole] = useState<'event' | 'schedule'>('event');
   const [description, setDescription] = useState('');
   const [type, setType] = useState(`org.${slug(source.name)}.event`);
   const [department, setDepartment] = useState('support');
   const [kind, setKind] = useState<SignalType>('ticket.created');
+  const [cron, setCron] = useState(CRON_PRESETS[2]!.cron);
+  const [tz, setTz] = useState('UTC');
+  const [recordType, setRecordType] = useState('');
 
   const [agentMode, setAgentMode] = useState<'existing' | 'custom'>('existing');
   const [agentId, setAgentId] = useState('');
@@ -108,10 +119,26 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
   const selectedAgent = agents.find((a) => a.id === agentId);
   const dept = org?.departments.find((d) => d.id === department);
 
+  function changeTrigger(next: 'event' | 'schedule') {
+    setRole(next);
+    setSaveError(null);
+    if (next === 'schedule') {
+      setWithAction(true);
+      const action = DEFAULT_SCHEDULE_ACTION[department] ?? DEFAULT_SCHEDULE_ACTION.support!;
+      setOpName(action.name);
+      setOpDescription(action.description);
+    }
+  }
+
   function changeDepartment(next: string) {
     const nextKind = DEFAULT_KIND[next] ?? 'question.received';
     setDepartment(next);
     setKind(nextKind);
+    if (role === 'schedule') {
+      const action = DEFAULT_SCHEDULE_ACTION[next] ?? DEFAULT_SCHEDULE_ACTION.support!;
+      setOpName(action.name);
+      setOpDescription(action.description);
+    }
     if (org) setAgentId(suggestedAgentId(org, next, nextKind));
     setSaveError(null);
     const nextDept = org?.departments.find((d) => d.id === next);
@@ -138,23 +165,28 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
     if (!agents.some((a) => a.id === agentId) && agents.length) setAgentId(agents[0]!.id);
   }, [agentMode, agentId, agents]);
 
+  const zones = [...new Set([tz, ...TIMEZONES])];
+  const recordTypeValid = !recordType.trim() || /^[A-Za-z0-9_.-]{1,60}$/.test(recordType.trim());
+  const scheduleValid =
+    role === 'event' || (CRON_PRESETS.some((p) => p.cron === cron) && Boolean(tz) && recordTypeValid);
   const caseValid =
     description.trim().length >= 2 &&
     /^[A-Za-z0-9._-]{3,100}$/.test(type.trim()) &&
     !SIGNAL_TYPES.includes(type.trim() as SignalType) &&
-    Boolean(dept);
+    Boolean(dept) &&
+    scheduleValid;
   const agentValid =
     agentMode === 'existing'
       ? Boolean(agentId)
       : validateCustomAgentDraft(customDraft, dept, getAgentTemplate(customDraft.templateId)).length === 0;
-  const actionValid =
-    !withAction ||
-    (/^[a-z][a-z0-9_.]{0,39}$/.test(opName.trim()) &&
-      opName.trim() !== 'none' &&
-      opDescription.trim().length > 0 &&
-      Number.isInteger(Number(expires)) &&
-      Number(expires) >= 1 &&
-      Number(expires) <= 720);
+  const actionCore =
+    /^[a-z][a-z0-9_.]{0,39}$/.test(opName.trim()) &&
+    opName.trim() !== 'none' &&
+    opDescription.trim().length > 0 &&
+    Number.isInteger(Number(expires)) &&
+    Number(expires) >= 1 &&
+    Number(expires) <= 720;
+  const actionValid = role === 'schedule' ? withAction && actionCore : !withAction || actionCore;
 
   async function create() {
     if (!caseValid || !agentValid || !actionValid) return;
@@ -190,6 +222,14 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
         description: description.trim(),
         department,
         kind,
+        trigger: role,
+        ...(role === 'schedule'
+          ? {
+              schedule_cron: cron,
+              schedule_tz: tz,
+              ...(recordType.trim() ? { record_type: recordType.trim() } : {}),
+            }
+          : {}),
         ...(operation ? { operation } : {}),
         agent,
       });
@@ -246,22 +286,41 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
         <>
           <div className="drawer-body">
             <div className="field">
+              <label className="field-label" htmlFor="case-trigger">
+                When does it run?
+              </label>
+              <select
+                id="case-trigger"
+                className="select full"
+                value={role}
+                onChange={(e) => changeTrigger(e.target.value as 'event' | 'schedule')}
+              >
+                <option value="event">When the tool sends an event</option>
+                <option value="schedule">On a schedule</option>
+              </select>
+              <span className="field-hint">
+                {role === 'schedule'
+                  ? 'Headcount starts this case. The tool does not send anything; it polls GET /api/connect/v1/decisions for the approved output.'
+                  : 'Each time the tool sends a CloudEvent, Headcount starts an agent to handle it.'}
+              </span>
+            </div>
+            <div className="field">
               <label className="field-label" htmlFor="case-description">
-                What arrives?
+                {role === 'schedule' ? 'What does it produce?' : 'What arrives?'}
               </label>
               <input
                 id="case-description"
                 className="input"
                 value={description}
                 maxLength={200}
-                placeholder="e.g. Contact form message"
+                placeholder={role === 'schedule' ? 'e.g. Weekly post draft' : 'e.g. Contact form message'}
                 onChange={(e) => setDescription(e.target.value)}
               />
               <span className="field-hint">A short name the owner recognises in Connect and Runs.</span>
             </div>
             <div className="field">
               <label className="field-label" htmlFor="case-type">
-                Event type
+                {role === 'schedule' ? 'Output type' : 'Event type'}
               </label>
               <input
                 id="case-type"
@@ -273,8 +332,16 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
                 onChange={(e) => setType(e.target.value)}
               />
               <span className="field-hint">
-                The tool sends this as <code>type</code> in its CloudEvent. Use your own name, not a built-in signal
-                type.
+                {role === 'schedule' ? (
+                  <>
+                    Used in the decision’s <code>event_id</code>. The tool does not send it as an incoming event.
+                  </>
+                ) : (
+                  <>
+                    The tool sends this as <code>type</code> in its CloudEvent. Use your own name, not a built-in signal
+                    type.
+                  </>
+                )}
               </span>
             </div>
             <div className="form-row">
@@ -295,28 +362,64 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
                   ))}
                 </select>
               </div>
-              <div className="field">
-                <label className="field-label" htmlFor="case-kind">
-                  Counts as
-                </label>
-                <select
-                  id="case-kind"
-                  className="select full"
-                  value={kind}
-                  onChange={(e) => changeKind(e.target.value as SignalType)}
-                >
-                  {SIGNAL_TYPES.map((t) => (
-                    <option key={t} value={t}>
-                      {eventTypeLabel(t)}
-                    </option>
-                  ))}
-                </select>
-                <span className="field-hint">{eventTypeDescription(kind)}</span>
-              </div>
+              {role === 'event' ? (
+                <div className="field">
+                  <label className="field-label" htmlFor="case-kind">
+                    Counts as
+                  </label>
+                  <select
+                    id="case-kind"
+                    className="select full"
+                    value={kind}
+                    onChange={(e) => changeKind(e.target.value as SignalType)}
+                  >
+                    {SIGNAL_TYPES.map((t) => (
+                      <option key={t} value={t}>
+                        {eventTypeLabel(t)}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="field-hint">{eventTypeDescription(kind)}</span>
+                </div>
+              ) : null}
             </div>
+            {role === 'schedule' ? (
+              <div className="form-row">
+                <div className="field">
+                  <label className="field-label" htmlFor="case-schedule">
+                    Schedule
+                  </label>
+                  <select
+                    id="case-schedule"
+                    className="select full"
+                    value={cron}
+                    onChange={(e) => setCron(e.target.value)}
+                  >
+                    {CRON_PRESETS.map((p) => (
+                      <option key={p.cron} value={p.cron}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label className="field-label" htmlFor="case-tz">
+                    Timezone
+                  </label>
+                  <select id="case-tz" className="select full" value={tz} onChange={(e) => setTz(e.target.value)}>
+                    {zones.map((z) => (
+                      <option key={z} value={z}>
+                        {z}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            ) : null}
             <div className="callout">
-              Your tool sends cases to Headcount; Headcount never calls the tool. A case can also be created by a
-              product manifest later, and this configuration stays.
+              {role === 'schedule'
+                ? 'Headcount starts this case on its schedule and reads recent signals. The approved output waits for you, then the tool fetches it from GET /api/connect/v1/decisions. Headcount never calls the tool.'
+                : 'Your tool sends cases to Headcount; Headcount never calls the tool. A case can also be created by a product manifest later, and this configuration stays.'}
             </div>
           </div>
           <div className="drawer-footer">
@@ -501,15 +604,22 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
                 </div>
               </div>
             ) : null}
-            <label className="check-label">
-              <input type="checkbox" checked={withAction} onChange={(e) => setWithAction(e.target.checked)} />
-              <span>
-                <strong>Let this agent ask the tool to do something</strong>
-                <span className="field-hint">
-                  Headcount never carries it out. The tool fetches the approved action and executes it.
+            {role === 'schedule' ? (
+              <p className="field-hint">
+                A scheduled case delivers its work through this action. Every result waits for your approval, and the
+                tool fetches it with <code>GET /api/connect/v1/decisions</code>.
+              </p>
+            ) : (
+              <label className="check-label">
+                <input type="checkbox" checked={withAction} onChange={(e) => setWithAction(e.target.checked)} />
+                <span>
+                  <strong>Let this agent ask the tool to do something</strong>
+                  <span className="field-hint">
+                    Headcount never carries it out. The tool fetches the approved action and executes it.
+                  </span>
                 </span>
-              </span>
-            </label>
+              </label>
+            )}
             {withAction ? (
               <div className="choice-more" style={{ paddingLeft: 0, marginTop: 8 }}>
                 <div className="form-row">
@@ -554,6 +664,26 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
                     onChange={(e) => setOpDescription(e.target.value)}
                   />
                 </div>
+                {role === 'schedule' ? (
+                  <div className="field">
+                    <label className="field-label" htmlFor="case-record-type">
+                      Record type (optional)
+                    </label>
+                    <input
+                      id="case-record-type"
+                      className="input mono"
+                      value={recordType}
+                      maxLength={60}
+                      spellCheck={false}
+                      placeholder={opName.split('.')[0] || 'output'}
+                      onChange={(e) => setRecordType(e.target.value)}
+                    />
+                    <span className="field-hint">
+                      Decisions use <code>{recordType.trim() || opName.split('.')[0] || 'output'}/&lt;window&gt;</code>{' '}
+                      as their subject, such as <code>post/20261231T080000Z</code>.
+                    </span>
+                  </div>
+                ) : null}
                 <p className="field-hint">
                   The action carries one <code>text</code> field (up to 4,000 characters). Every action waits for your
                   approval, and approvals are fetched with <code>GET /api/connect/v1/decisions</code>.
@@ -564,11 +694,16 @@ export function CaseDrawer({ source, onClose, onChanged }: CaseDrawerProps) {
             <div className="callout">
               <strong>Review</strong>
               <div>
-                Event: {description.trim() || '—'} <code>{type.trim()}</code>
+                {role === 'schedule' ? 'Output' : 'Event'}: {description.trim() || '—'} <code>{type.trim()}</code>
               </div>
+              {role === 'schedule' ? (
+                <div>
+                  Runs on a schedule: {CRON_PRESETS.find((p) => p.cron === cron)?.label ?? cron} ({tz}).
+                </div>
+              ) : null}
               <div>
-                Starts <strong>{agentLabel}</strong> in <DeptChip id={department} name={dept?.name} />, counted as{' '}
-                {eventTypeLabel(kind)}.
+                Starts <strong>{agentLabel}</strong> in <DeptChip id={department} name={dept?.name} />
+                {role === 'schedule' ? '' : `, counted as ${eventTypeLabel(kind)}`}.
               </div>
               <div>Action: {withAction ? opName.trim() : 'None — it writes for you to read.'}</div>
               {agentMode === 'existing' && selectedAgent && !selectedAgent.added ? (

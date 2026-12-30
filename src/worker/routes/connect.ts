@@ -6,10 +6,12 @@ import { mask } from '@shared/mask';
 import type { Agent, CaseCreationResponse, ConnectResponse, SignalSource } from '@shared/types';
 import { eventFeedStatementsFor } from '../agent-feeds';
 import { newSourceToken } from '../auth';
+import { humanCron, nextCronRun } from '../cron';
 import { insertCustomAgentStatement, prepareCustomAgent, rethrowNameConflict } from '../custom-agents';
 import { importSignals } from '../engine';
 import { body, boolean, router } from '../http';
 import { ApiError, audit, getSettings, newId, nowIso } from '../lib';
+import { parseRecordType, parseScheduleCron, parseScheduleTimezone } from '../product-schedules';
 import { paramsError } from '../products';
 import { getAgent } from '../repo';
 import type { Env } from '../types';
@@ -34,8 +36,10 @@ async function listSources(env: Env): Promise<SignalSource[]> {
     'SELECT id, name, mask, created_at, last_used_at FROM signal_sources ORDER BY created_at',
   ).all<Omit<SignalSource, 'mask' | 'events' | 'operations'> & { mask: number }>();
   const events = await env.DB.prepare(
-    'SELECT source_id, type, department, description, kind, origin FROM product_events ORDER BY type',
-  ).all<Omit<SignalSource['events'][number], 'agents'> & { source_id: string }>();
+    `SELECT source_id, type, department, description, kind, origin, trigger, schedule_cron, schedule_tz,
+            next_run_at, record_type
+     FROM product_events ORDER BY type`,
+  ).all<Omit<SignalSource['events'][number], 'agents' | 'schedule_label'> & { source_id: string }>();
   const { results: agents } = await env.DB.prepare(
     `SELECT ea.source_id, ea.type, ea.acts, a.id, a.name, a.enabled FROM product_event_agents ea
      JOIN agents a ON a.id = ea.agent_id ORDER BY ea.acts DESC, a.name`,
@@ -53,6 +57,12 @@ async function listSources(env: Env): Promise<SignalSource[]> {
       .filter((e) => e.source_id === s.id)
       .map(({ source_id, ...e }) => ({
         ...e,
+        trigger: e.trigger === 'schedule' ? 'schedule' : 'event',
+        schedule_cron: e.schedule_cron ?? null,
+        schedule_tz: e.schedule_tz || 'UTC',
+        next_run_at: e.next_run_at ?? null,
+        record_type: e.record_type ?? null,
+        schedule_label: e.schedule_cron ? humanCron(e.schedule_cron, e.schedule_tz || 'UTC') : null,
         agents: agents
           .filter((a) => a.source_id === source_id && a.type === e.type)
           .map((a) => ({
@@ -84,6 +94,10 @@ connectRoutes.post('/api/sources/:id/cases', async (c) => {
     description?: unknown;
     department?: unknown;
     kind?: unknown;
+    trigger?: unknown;
+    schedule_cron?: unknown;
+    schedule_tz?: unknown;
+    record_type?: unknown;
     operation?: unknown;
     agent?: unknown;
   }>(c);
@@ -103,6 +117,8 @@ connectRoutes.post('/api/sources/:id/cases', async (c) => {
   const kind =
     data.kind === undefined ? (DEFAULT_CASE_KIND[department] ?? 'question.received') : (data.kind as SignalType);
   if (!SIGNAL_TYPES.includes(kind)) throw new ApiError(400, `kind must be one of: ${SIGNAL_TYPES.join(', ')}.`);
+  const trigger = data.trigger === undefined ? 'event' : data.trigger;
+  if (trigger !== 'event' && trigger !== 'schedule') throw new ApiError(400, 'trigger must be "event" or "schedule".');
 
   const duplicate = await c.env.DB.prepare('SELECT 1 FROM product_events WHERE source_id = ? AND type = ?')
     .bind(id, type)
@@ -138,6 +154,22 @@ connectRoutes.post('/api/sources/:id/cases', async (c) => {
       .first();
     if (known) throw new ApiError(409, 'This tool already has an action with that name.');
     operation = { name, description: opDescription, params, expires };
+  }
+
+  let schedule: { cron: string; tz: string; nextRun: string | null; recordType: string } | null = null;
+  if (trigger === 'schedule') {
+    if (!operation) throw new ApiError(400, 'A scheduled case needs an action to deliver its output.');
+    if (data.agent === undefined) throw new ApiError(400, 'A scheduled case needs an agent to run it.');
+    const tz = parseScheduleTimezone(data.schedule_tz);
+    const cron = parseScheduleCron(data.schedule_cron, tz);
+    schedule = {
+      cron: cron!,
+      tz,
+      nextRun: nextCronRun(cron!, tz, new Date()),
+      recordType: parseRecordType(data.record_type, operation.name.split('.')[0] || 'output'),
+    };
+  } else if (data.schedule_cron !== undefined || data.schedule_tz !== undefined || data.record_type !== undefined) {
+    throw new ApiError(400, 'Schedule fields are only for a case with trigger "schedule".');
   }
 
   let customAgent: Awaited<ReturnType<typeof prepareCustomAgent>> | null = null;
@@ -178,9 +210,21 @@ connectRoutes.post('/api/sources/:id/cases', async (c) => {
         ]
       : []),
     c.env.DB.prepare(
-      `INSERT INTO product_events (source_id, type, department, description, kind, origin)
-       VALUES (?, ?, ?, ?, ?, 'owner')`,
-    ).bind(id, type, department, description, kind),
+      `INSERT INTO product_events (source_id, type, department, description, kind, origin, trigger,
+         schedule_cron, schedule_tz, next_run_at, record_type)
+       VALUES (?, ?, ?, ?, ?, 'owner', ?, ?, ?, ?, ?)`,
+    ).bind(
+      id,
+      type,
+      department,
+      description,
+      kind,
+      trigger,
+      schedule?.cron ?? null,
+      schedule?.tz ?? 'UTC',
+      schedule?.nextRun ?? null,
+      schedule?.recordType ?? null,
+    ),
   ];
   if (customAgent) {
     statements.push(insertCustomAgentStatement(c.env, customAgent, { byHand: false, schedule: null }));
@@ -218,7 +262,20 @@ connectRoutes.post('/api/sources/:id/cases', async (c) => {
     await audit(c.env, 'owner', 'agent.added', 'agent', assigned.id, `${assigned.name}: fed by event`);
   }
   const response: CaseCreationResponse = {
-    event: { type, department, description, kind, origin: 'owner', agents: [] },
+    event: {
+      type,
+      department,
+      description,
+      kind,
+      origin: 'owner',
+      trigger,
+      schedule_cron: schedule?.cron ?? null,
+      schedule_tz: schedule?.tz ?? 'UTC',
+      next_run_at: schedule?.nextRun ?? null,
+      record_type: schedule?.recordType ?? null,
+      schedule_label: schedule ? humanCron(schedule.cron, schedule.tz) : null,
+      agents: [],
+    },
     operation: operation
       ? {
           name: operation.name,
@@ -289,6 +346,54 @@ connectRoutes.post('/api/sources', async (c) => {
     throw new ApiError(409, `That name is taken, or you already have ${MAX_SOURCES} connected tools.`);
   await audit(c.env, 'owner', 'source.created', 'source', source.id, name);
   return c.json({ source, token }, 201);
+});
+
+/** Configure or clear the schedule of an already declared scheduled case. */
+connectRoutes.patch('/api/sources/:id/events/:type/schedule', async (c) => {
+  const { id, type } = c.req.param();
+  const event = await c.env.DB.prepare(
+    `SELECT e.trigger, e.schedule_cron, e.schedule_tz, e.record_type, s.name AS source_name
+     FROM product_events e JOIN signal_sources s ON s.id = e.source_id
+     WHERE e.source_id = ? AND e.type = ?`,
+  )
+    .bind(id, type)
+    .first<{
+      trigger: 'event' | 'schedule';
+      schedule_cron: string | null;
+      schedule_tz: string;
+      record_type: string | null;
+      source_name: string;
+    }>();
+  if (!event) throw new ApiError(404, 'Event not found.');
+  if (event.trigger !== 'schedule')
+    throw new ApiError(400, 'This case accepts incoming events, so it has no schedule.');
+  const data = await body<{ schedule_cron?: unknown; schedule_tz?: unknown; record_type?: unknown }>(c);
+  if (data.schedule_cron === undefined && data.schedule_tz === undefined && data.record_type === undefined)
+    throw new ApiError(400, 'Nothing to update.');
+  const tz = parseScheduleTimezone(data.schedule_tz, event.schedule_tz || 'UTC');
+  const cron = data.schedule_cron === undefined ? event.schedule_cron : parseScheduleCron(data.schedule_cron, tz, true);
+  if (cron && data.schedule_cron === undefined) {
+    // A timezone change alone still has to leave the existing cron valid.
+    parseScheduleCron(cron, tz);
+  }
+  const recordType =
+    data.record_type === undefined ? (event.record_type ?? 'output') : parseRecordType(data.record_type);
+  const nextRun = cron ? nextCronRun(cron, tz, new Date()) : null;
+  await c.env.DB.prepare(
+    `UPDATE product_events SET schedule_cron = ?, schedule_tz = ?, next_run_at = ?, record_type = ?
+     WHERE source_id = ? AND type = ?`,
+  )
+    .bind(cron, tz, nextRun, recordType, id, type)
+    .run();
+  await audit(
+    c.env,
+    'owner',
+    'schedule.updated',
+    'source',
+    id,
+    `${event.source_name}: ${type} ${cron ? humanCron(cron, tz) : 'schedule cleared'}`,
+  );
+  return c.json({ ok: true });
 });
 
 connectRoutes.patch('/api/sources/:id/operations/:name', async (c) => {

@@ -1,10 +1,15 @@
+import { nextCronRun } from './cron';
 import { ApiError } from './lib';
+import { parseRecordType, parseScheduleCron, parseScheduleTimezone } from './product-schedules';
 import type { Env } from './types';
 
 interface EventFeedFields {
   source_id?: unknown;
   type?: unknown;
   operations?: unknown;
+  schedule_cron?: unknown;
+  schedule_tz?: unknown;
+  record_type?: unknown;
 }
 
 /** Statements that give one agent an event and replace the operations it may propose for that event. */
@@ -66,20 +71,50 @@ export async function eventFeedStatements(
   if (!operations.every((name) => typeof name === 'string'))
     throw new ApiError(400, 'operations must be a list of action names.');
   const declared = await env.DB.prepare(
-    `SELECT e.department, d.name FROM product_events e
+    `SELECT e.department, d.name, e.trigger, e.schedule_cron, e.schedule_tz, e.record_type FROM product_events e
      JOIN departments d ON d.id = e.department WHERE e.source_id = ? AND e.type = ?`,
   )
     .bind(data.source_id, data.type)
-    .first<{ department: string; name: string }>();
+    .first<{
+      department: string;
+      name: string;
+      trigger: 'event' | 'schedule';
+      schedule_cron: string | null;
+      schedule_tz: string;
+      record_type: string | null;
+    }>();
   if (!declared) throw new ApiError(404, 'Event not found.');
   if (operations.length > 0 && declared.department !== agentDepartmentId)
     throw new ApiError(
       400,
       `This event belongs to the ${declared.name} department. Only an agent in that department can ask the tool to act on it; another department's agent must stay read-only.`,
     );
+  if (declared.trigger === 'schedule' && operations.length === 0)
+    throw new ApiError(400, 'A scheduled case needs at least one action assigned to its agent.');
   const { results: known } = await env.DB.prepare('SELECT name FROM product_operations WHERE source_id = ?')
     .bind(data.source_id)
     .all<{ name: string }>();
   if (!operations.every((name) => known.some((o) => o.name === name))) throw new ApiError(404, 'Operation not found.');
-  return eventFeedStatementsFor(env.DB, data.source_id, data.type, agentId, operations);
+
+  const statements = eventFeedStatementsFor(env.DB, data.source_id, data.type, agentId, operations);
+  const hasScheduleFields =
+    data.schedule_cron !== undefined || data.schedule_tz !== undefined || data.record_type !== undefined;
+  if (declared.trigger === 'event') {
+    if (hasScheduleFields) throw new ApiError(400, 'This case accepts incoming events, not a schedule.');
+    return statements;
+  }
+  if (hasScheduleFields) {
+    const tz = parseScheduleTimezone(data.schedule_tz, declared.schedule_tz || 'UTC');
+    const cron =
+      data.schedule_cron === undefined ? declared.schedule_cron : parseScheduleCron(data.schedule_cron, tz, true);
+    const recordType =
+      data.record_type === undefined ? (declared.record_type ?? 'output') : parseRecordType(data.record_type);
+    statements.push(
+      env.DB.prepare(
+        `UPDATE product_events SET schedule_cron = ?, schedule_tz = ?, next_run_at = ?, record_type = ?
+         WHERE source_id = ? AND type = ?`,
+      ).bind(cron, tz, cron ? nextCronRun(cron, tz, new Date()) : null, recordType, data.source_id, data.type),
+    );
+  }
+  return statements;
 }

@@ -85,6 +85,7 @@ export interface ApiResponses {
   'GET /api/settings': SettingsResponse;
   'PATCH /api/settings': SettingsResponse;
   'PATCH /api/sources/{id}/operations/{name}': { ok: boolean };
+  'PATCH /api/sources/{id}/events/{type}/schedule': { ok: boolean };
   'DELETE /api/sources/{id}/events/{type}/agents/{agent}': { ok: boolean };
   'PUT /api/connect/v1/manifest': { operations: { name: string; enabled: boolean }[] };
   'POST /api/connect/v1/events': { duplicate: boolean };
