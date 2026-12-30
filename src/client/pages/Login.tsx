@@ -15,13 +15,11 @@ const MINI = [
 
 export function Login({
   needsSetup = false,
-  missing = [],
   needsPasscode = false,
   canCreate = false,
   onSuccess,
 }: {
   needsSetup?: boolean;
-  missing?: string[];
   needsPasscode?: boolean;
   canCreate?: boolean;
   onSuccess: () => void;
@@ -120,15 +118,8 @@ export function Login({
           {needsSetup ? (
             <div className="setup-box">
               <strong>Setup is not finished</strong>
-              Check{' '}
-              {missing.map((m, i) => (
-                <span key={m}>
-                  {i > 0 ? ' and ' : ''}
-                  <code>{m}</code>
-                </span>
-              ))}
-              . In the project folder, run <code>npm run setup</code> (on your own computer,{' '}
-              <code>npm run init:local</code>), then reload this page.
+              Check the Worker secrets named in the setup instructions, then run <code>npm run setup</code> (on your own
+              computer, <code>npm run init:local</code>) and reload this page.
             </div>
           ) : needsPasscode && !canCreate ? (
             <div className="setup-box">

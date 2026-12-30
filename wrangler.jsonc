@@ -36,6 +36,13 @@
         "max_retries": 3,
         "dead_letter_queue": "headcount-runs-dlq",
       },
+      {
+        "queue": "headcount-runs-dlq",
+        // Record dead-lettered jobs in the activity log and structured logs instead of losing them silently.
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        "max_retries": 1,
+      },
     ],
   },
   "triggers": {
@@ -72,6 +79,12 @@
             "max_batch_timeout": 5,
             "max_retries": 3,
             "dead_letter_queue": "headcount-runs-dlq",
+          },
+          {
+            "queue": "headcount-runs-dlq",
+            "max_batch_size": 10,
+            "max_batch_timeout": 5,
+            "max_retries": 1,
           },
         ],
       },

@@ -2,6 +2,18 @@
 
 Notable changes to Headcount. Versions follow [semantic versioning](https://semver.org); before 1.0, minor versions may contain breaking changes.
 
+## Unreleased — security and reliability hardening
+
+- **Security gateway:** connected-product operation params are sanitized recursively (nested objects and arrays), not only top-level strings; links and personal data inside nested values are stripped and figure warnings inspect nested values. Manifest language tags are validated, manifest metadata is redacted before storage, and prompt metadata uses escaped untrusted phrasing. The approval screen exposes nested fields.
+- **Feedback coach:** budget and daily-limit reservations are atomic and include in-flight work; stale queued/running reviews are recovered after 10 minutes; feedback scheduling no longer stops when agent schedules are paused.
+- **Sessions and tokens:** add server-side `owner_sessions` (migration 0014), immediate per-session logout, `POST /api/auth/logout-all` and **Sign out everywhere**. Connect token rotation accepts `overlap_hours: 0` and adds `POST /api/sources/:id/revoke-previous` / **Revoke old token**.
+- **Deployment hardening:** `/api/health` returns only `{ ok, db }` and `503` when D1 is unavailable; public responses no longer expose version, config names, or server time. `check:deploy` verifies minimal health.
+- **Provider and signals:** stronger reserved IPv4/IPv6 and hostname validation for provider base URLs; provider error text is redacted before storage; signal rate limiting is per source (60/min) with a 600/min global safety cap so one tool cannot starve others.
+- **Operations:** structured JSON operational logs and `X-Request-Id`; dead-letter queue consumer records `queue.dead_lettered` in the audit log; `npm run backup` plus restore runbook; retention cleanups include expired sessions; expression indexes for signal lookups.
+- **Remediates audit items:** SEC-01 through SEC-11, REL-01, PERF-01 groundwork, OPS-01; ARCH-01 multi-tenant conversion deliberately deferred per the single-owner product model (see `docs/remediation-roadmap.md`).
+
+**Before upgrading from 0.4.0:** back up the database with `npm run backup` (or `wrangler d1 export`), then run `npm run db:migrate:remote` for migration `0014_owner_sessions` before deploying. Existing browser sessions must sign in once after the upgrade because tokens now carry a server-side session id.
+
 ## 0.4.0 — 2026-12-29
 
 Seven agents, a Connect contract that is the only integration path, and provider keys managed in the UI.

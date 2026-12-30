@@ -13,6 +13,7 @@ import { body, boolean, numberIn, router } from '../http';
 import { ApiError, audit, getSettings, newId, nowIso } from '../lib';
 import { parseRecordType, parseScheduleCron, parseScheduleTimezone } from '../product-schedules';
 import { paramsError } from '../products';
+import { redactSecrets } from '../security/redact';
 import { getAgent } from '../repo';
 import type { Env } from '../types';
 
@@ -118,7 +119,7 @@ connectRoutes.post('/api/sources/:id/cases', async (c) => {
       400,
       `${type} is a built-in signal type. Use your own event name, such as org.example.message.received.`,
     );
-  const description = typeof data.description === 'string' ? data.description.trim() : '';
+  const description = typeof data.description === 'string' ? redactSecrets(data.description.trim()) : '';
   if (!description || description.length > 200) throw new ApiError(400, 'Description must be 1–200 characters.');
   const department = typeof data.department === 'string' ? data.department : '';
   const dept = await c.env.DB.prepare('SELECT id FROM departments WHERE id = ?').bind(department).first();
@@ -145,7 +146,7 @@ connectRoutes.post('/api/sources/:id/cases', async (c) => {
         400,
         'Operation name must start with a lowercase letter and use lowercase letters, digits, dots, or underscores.',
       );
-    const opDescription = typeof raw.description === 'string' ? raw.description.trim() : '';
+    const opDescription = typeof raw.description === 'string' ? redactSecrets(raw.description.trim()) : '';
     if (!opDescription || opDescription.length > 300)
       throw new ApiError(400, 'Operation description must be 1–300 characters.');
     const expires = raw.expires_after_hours === undefined ? 72 : Number(raw.expires_after_hours);
@@ -371,17 +372,45 @@ connectRoutes.post('/api/sources/:id/rotate', async (c) => {
   if (!row) throw new ApiError(404, 'Connected tool not found.');
   const data = await body<{ overlap_hours?: unknown }>(c, true);
   const overlapHours =
-    data.overlap_hours === undefined ? 24 : numberIn(data.overlap_hours, 1, 168, 'overlap_hours', true);
+    data.overlap_hours === undefined ? 24 : numberIn(data.overlap_hours, 0, 168, 'overlap_hours', true);
   const { token, hash } = await newSourceToken();
-  const previousExpires = new Date(Date.now() + overlapHours * 60 * 60 * 1000).toISOString();
-  await c.env.DB.prepare(
-    'UPDATE signal_sources SET previous_token_hash = token_hash, previous_expires_at = ?, token_hash = ? WHERE id = ?',
-  )
-    .bind(previousExpires, hash, id)
-    .run();
-  await audit(c.env, 'owner', 'source.token_rotated', 'source', id, `${row.name}: old key until ${previousExpires}`);
+  if (overlapHours === 0) {
+    await c.env.DB.prepare(
+      'UPDATE signal_sources SET previous_token_hash = NULL, previous_expires_at = NULL, token_hash = ? WHERE id = ?',
+    )
+      .bind(hash, id)
+      .run();
+    await audit(c.env, 'owner', 'source.token_rotated', 'source', id, `${row.name}: old key revoked immediately`);
+  } else {
+    const previousExpires = new Date(Date.now() + overlapHours * 60 * 60 * 1000).toISOString();
+    await c.env.DB.prepare(
+      'UPDATE signal_sources SET previous_token_hash = token_hash, previous_expires_at = ?, token_hash = ? WHERE id = ?',
+    )
+      .bind(previousExpires, hash, id)
+      .run();
+    await audit(c.env, 'owner', 'source.token_rotated', 'source', id, `${row.name}: old key until ${previousExpires}`);
+  }
   const source = (await listSources(c.env)).find((item) => item.id === id)!;
   return c.json({ source, token });
+});
+
+/** Revoke a rotated-out token immediately, keeping the current token and all of the tool's configuration. */
+connectRoutes.post('/api/sources/:id/revoke-previous', async (c) => {
+  const id = c.req.param('id');
+  const row = await c.env.DB.prepare(
+    'SELECT id, name, previous_token_hash, previous_expires_at FROM signal_sources WHERE id = ?',
+  )
+    .bind(id)
+    .first<{ id: string; name: string; previous_token_hash: string | null; previous_expires_at: string | null }>();
+  if (!row) throw new ApiError(404, 'Connected tool not found.');
+  const revoked = Boolean(row.previous_token_hash && (row.previous_expires_at ?? '') > nowIso());
+  await c.env.DB.prepare(
+    'UPDATE signal_sources SET previous_token_hash = NULL, previous_expires_at = NULL WHERE id = ?',
+  )
+    .bind(id)
+    .run();
+  await audit(c.env, 'owner', 'source.previous_token_revoked', 'source', id, `${row.name}: previous key revoked`);
+  return c.json({ ok: true, revoked });
 });
 
 /** Configure or clear the schedule of an already declared scheduled case. */

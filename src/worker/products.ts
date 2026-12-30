@@ -128,16 +128,52 @@ export async function productContext(
         record_version: string | null;
         language: string | null;
       }>();
-    if (!signal) return null;
+    if (signal) {
+      return {
+        sourceId: signal.source_id,
+        eventId: signal.external_id,
+        record: signal.record,
+        recordUrl: signal.record_url,
+        version: signal.record_version,
+        language: signal.language,
+        operations: await productOperations(env, signal.source_id, signal.type, agentId),
+        subjectContext: await loadSubjectContext(env, signal.source_id, signal.record),
+        origin: 'event',
+      };
+    }
+    // The owner may have removed this agent's assignment after the event was accepted. If no other
+    // acting agent owns the event, still close it with a no-action decision instead of stranding it.
+    const orphan = await env.DB.prepare(
+      `SELECT s.source_id, s.type, s.external_id, s.record, s.record_url, s.record_version, s.language
+       FROM signals s JOIN signal_sources src ON src.id = s.source_id
+       WHERE s.id = ? AND s.source_id IS NOT NULL`,
+    )
+      .bind(triggerRef.slice('signal:'.length))
+      .first<{
+        source_id: string;
+        type: string;
+        external_id: string;
+        record: string;
+        record_url: string | null;
+        record_version: string | null;
+        language: string | null;
+      }>();
+    if (!orphan) return null;
+    const stillAssigned = await env.DB.prepare(
+      'SELECT 1 AS ok FROM product_event_agents WHERE source_id = ? AND type = ? AND agent_id = ?',
+    )
+      .bind(orphan.source_id, orphan.type, agentId)
+      .first();
+    if (stillAssigned) return null;
     return {
-      sourceId: signal.source_id,
-      eventId: signal.external_id,
-      record: signal.record,
-      recordUrl: signal.record_url,
-      version: signal.record_version,
-      language: signal.language,
-      operations: await productOperations(env, signal.source_id, signal.type, agentId),
-      subjectContext: await loadSubjectContext(env, signal.source_id, signal.record),
+      sourceId: orphan.source_id,
+      eventId: orphan.external_id,
+      record: orphan.record,
+      recordUrl: orphan.record_url,
+      version: orphan.record_version,
+      language: orphan.language,
+      operations: [],
+      subjectContext: null,
       origin: 'event',
     };
   }
@@ -152,20 +188,44 @@ export async function productContext(
   )
     .bind(agentId, target.sourceId, target.type)
     .first<{ source_id: string; type: string; record_type: string | null }>();
-  if (!scheduled) return null;
+  if (scheduled) {
+    return {
+      sourceId: scheduled.source_id,
+      eventId: `${scheduled.type}@${target.window}`,
+      record: `${scheduled.record_type || 'output'}/${target.window}`,
+      recordUrl: null,
+      version: target.window,
+      language: null,
+      operations: await productOperations(env, scheduled.source_id, scheduled.type, agentId),
+      subjectContext: await loadSubjectContext(
+        env,
+        scheduled.source_id,
+        `${scheduled.record_type || 'output'}/${target.window}`,
+      ),
+      origin: 'schedule',
+    };
+  }
+  const orphanSchedule = await env.DB.prepare(
+    "SELECT source_id, type, record_type FROM product_events WHERE source_id = ? AND type = ? AND trigger = 'schedule'",
+  )
+    .bind(target.sourceId, target.type)
+    .first<{ source_id: string; type: string; record_type: string | null }>();
+  if (!orphanSchedule) return null;
+  const stillAssigned = await env.DB.prepare(
+    'SELECT 1 AS ok FROM product_event_agents WHERE source_id = ? AND type = ? AND agent_id = ?',
+  )
+    .bind(orphanSchedule.source_id, orphanSchedule.type, agentId)
+    .first();
+  if (stillAssigned) return null;
   return {
-    sourceId: scheduled.source_id,
-    eventId: `${scheduled.type}@${target.window}`,
-    record: `${scheduled.record_type || 'output'}/${target.window}`,
+    sourceId: orphanSchedule.source_id,
+    eventId: `${orphanSchedule.type}@${target.window}`,
+    record: `${orphanSchedule.record_type || 'output'}/${target.window}`,
     recordUrl: null,
     version: target.window,
     language: null,
-    operations: await productOperations(env, scheduled.source_id, scheduled.type, agentId),
-    subjectContext: await loadSubjectContext(
-      env,
-      scheduled.source_id,
-      `${scheduled.record_type || 'output'}/${target.window}`,
-    ),
+    operations: [],
+    subjectContext: null,
     origin: 'schedule',
   };
 }
@@ -291,12 +351,10 @@ export async function closeProductRun(
     target =
       (await env.DB.prepare(
         `SELECT s.source_id, s.external_id, s.record, s.record_url, s.record_version AS version
-         FROM signals s
-         JOIN product_event_agents ea
-           ON ea.source_id = s.source_id AND ea.type = s.type AND ea.agent_id = ? AND ea.acts = 1
+         FROM signals s JOIN signal_sources src ON src.id = s.source_id
          WHERE s.id = ? AND s.source_id IS NOT NULL`,
       )
-        .bind(run.agent_id, run.trigger_ref.slice('signal:'.length))
+        .bind(run.trigger_ref.slice('signal:'.length))
         .first<{
           source_id: string;
           external_id: string;
@@ -308,12 +366,9 @@ export async function closeProductRun(
     const parsed = parseCaseTriggerRef(run.trigger_ref);
     if (parsed) {
       const scheduled = await env.DB.prepare(
-        `SELECT e.source_id, e.type, e.record_type FROM product_events e
-         JOIN product_event_agents ea
-           ON ea.source_id = e.source_id AND ea.type = e.type AND ea.agent_id = ? AND ea.acts = 1
-         WHERE e.source_id = ? AND e.type = ? AND e.trigger = 'schedule'`,
+        "SELECT source_id, type, record_type FROM product_events WHERE source_id = ? AND type = ? AND trigger = 'schedule'",
       )
-        .bind(run.agent_id, parsed.sourceId, parsed.type)
+        .bind(parsed.sourceId, parsed.type)
         .first<{ source_id: string; type: string; record_type: string | null }>();
       if (scheduled)
         target = {

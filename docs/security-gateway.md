@@ -8,9 +8,9 @@ These do not depend on recognising an attack:
 
 - **The server decides what needs approval.** The model has no tools. Headcount never carries anything out; a connected app acts only after fetching an approved decision.
 - **Live work that read outside text waits for you.** A run with input or recent signals gets an approval or spot check, even at 100% autonomy.
-- **Links are removed from live answers** unless you wrote them in your notes or instructions.
+- **Links are removed from live answers** unless you wrote them in your notes or instructions — including inside nested objects and arrays of operation params.
 - **Outside text is marked as data** in the prompt, apart from your instructions.
-- **Recognised credentials are removed** before text is stored, sent to a model, or logged.
+- **Recognised credentials are removed** before text is stored, sent to a model, or logged — including connected-product manifest labels, operation descriptions, schemas and event language.
 - **Emails, phone numbers, payment details, English street addresses, internal URLs, source code blocks and text marked confidential** are removed before a live model sees them.
 
 ## The injection filter
@@ -39,6 +39,7 @@ Entries follow the retention setting, or expire after 90 days when it keeps ever
 - A live model cannot use a customer's email address or phone number.
 - Personal names and other address formats are not removed.
 - Links written to evade the pattern (“example [dot] com”), or with uncommon endings and no `https://`, stay.
+- Connected-product manifest metadata (product labels, operation descriptions, JSON Schemas, language) is untrusted data: it is inspected by the gateway, redacted, quoted and escaped, and never treated as system instructions. In `block` mode an injection-like manifest fails the run; in default mode it is flagged and the approval warns you.
 - Text you paste or load into notes counts as yours: its links are kept, and it does not by itself hold a run.
 - Simulation uses no model, so its output is not checked.
 - Headcount sends nothing to your tools; only your model provider receives run input, notes, and recent signals.

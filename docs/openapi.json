@@ -22,7 +22,7 @@
   "paths": {
     "/api/health": {
       "get": {
-        "summary": "Health check",
+        "summary": "Health check (503 when the database is unavailable)",
         "responses": {
           "200": {
             "description": "Success",
@@ -36,23 +36,34 @@
                     },
                     "db": {
                       "type": "boolean"
-                    },
-                    "version": {
-                      "type": "string"
-                    },
-                    "auth_configured": {
-                      "type": "boolean"
-                    },
-                    "time": {
-                      "type": "string"
                     }
                   },
                   "required": [
                     "ok",
-                    "db",
-                    "version",
-                    "auth_configured",
-                    "time"
+                    "db"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "db": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "db"
                   ],
                   "additionalProperties": false
                 }
@@ -79,12 +90,6 @@
                     },
                     "needs_setup": {
                       "type": "boolean"
-                    },
-                    "missing": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
                     },
                     "needs_passcode": {
                       "type": "boolean"
@@ -230,7 +235,7 @@
     },
     "/api/auth/logout": {
       "post": {
-        "summary": "Clear the session cookie",
+        "summary": "Revoke the current session and clear the session cookie",
         "responses": {
           "200": {
             "description": "Success",
@@ -241,10 +246,14 @@
                   "properties": {
                     "ok": {
                       "type": "boolean"
+                    },
+                    "revoked": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
-                    "ok"
+                    "ok",
+                    "revoked"
                   ],
                   "additionalProperties": false
                 }
@@ -3415,7 +3424,7 @@
     },
     "/api/sources/{id}/rotate": {
       "post": {
-        "summary": "Rotate a connected tool token while keeping the old key valid during an overlap window",
+        "summary": "Rotate a connected tool token, optionally revoking the old key immediately",
         "parameters": [
           {
             "name": "id",
@@ -3435,7 +3444,7 @@
                 "properties": {
                   "overlap_hours": {
                     "type": "integer",
-                    "minimum": 1,
+                    "minimum": 0,
                     "maximum": 168
                   }
                 },
@@ -3446,7 +3455,7 @@
         },
         "responses": {
           "200": {
-            "description": "New token and updated tool; the old token works until previous_token_expires_at",
+            "description": "New token and updated tool; overlap_hours 0 revokes the old token immediately",
             "content": {
               "application/json": {
                 "schema": {
@@ -3615,6 +3624,82 @@
           },
           "503": {
             "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/auth/logout-all": {
+      "post": {
+        "summary": "Revoke every owner session including this one",
+        "responses": {
+          "200": {
+            "description": "Every session revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "revoked": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "revoked"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid owner session is required"
+          }
+        }
+      }
+    },
+    "/api/sources/{id}/revoke-previous": {
+      "post": {
+        "summary": "Revoke a rotated-out connected tool token immediately, keeping the current token and configuration",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Previous token cleared",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "revoked": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "revoked"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Connected tool not found"
           }
         }
       }

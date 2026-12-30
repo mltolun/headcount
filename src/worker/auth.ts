@@ -96,13 +96,41 @@ async function sessionSignature(env: Env, payload: string): Promise<string | nul
   return passcode ? b64url(await hmacSha256(`${env.SESSION_SECRET}\0${passcode}`, payload)) : null;
 }
 
-export async function createSessionToken(env: Env, now = Date.now()): Promise<{ token: string; exp: number }> {
+export async function createSessionToken(
+  env: Env,
+  now = Date.now(),
+  userAgent: string | null = null,
+): Promise<{ token: string; exp: number }> {
   const exp = Math.floor(now / 1000) + SESSION_TTL_SECONDS;
-  const payload = b64url(enc.encode(JSON.stringify({ sub: 'owner', exp })));
+  const sid = b64url(crypto.getRandomValues(new Uint8Array(18)));
+  const payload = b64url(enc.encode(JSON.stringify({ sub: 'owner', exp, sid })));
   if (!env.SESSION_SECRET) throw new Error('SESSION_SECRET is not configured.');
   const sig = await sessionSignature(env, payload);
   if (!sig) throw new Error('No passcode has been created.');
+  const nowIso = new Date(now).toISOString();
+  await env.DB.prepare('INSERT INTO owner_sessions (id, created_at, expires_at, user_agent) VALUES (?, ?, ?, ?)')
+    .bind(sid, nowIso, new Date(exp * 1000).toISOString(), userAgent)
+    .run();
   return { token: `${payload}.${sig}`, exp };
+}
+
+async function verifiedPayload(env: Env, token: string | undefined): Promise<{ exp: number; sid: string } | null> {
+  if (!token || !env.SESSION_SECRET) return null;
+  const [payload, sig] = token.split('.');
+  if (!payload || !sig) return null;
+  const expected = await sessionSignature(env, payload);
+  if (!expected || !(await safeEqual(sig, expected))) return null;
+  try {
+    const data = JSON.parse(new TextDecoder().decode(fromB64url(payload))) as {
+      sub?: string;
+      exp?: number;
+      sid?: string;
+    };
+    if (data.sub !== 'owner' || typeof data.exp !== 'number' || typeof data.sid !== 'string' || !data.sid) return null;
+    return { exp: data.exp, sid: data.sid };
+  } catch {
+    return null;
+  }
 }
 
 export async function verifySessionToken(
@@ -113,15 +141,51 @@ export async function verifySessionToken(
   if (!token || !env.SESSION_SECRET) return null;
   const [payload, sig] = token.split('.');
   if (!payload || !sig) return null;
-  const expected = await sessionSignature(env, payload);
-  if (!expected || !(await safeEqual(sig, expected))) return null;
+  let data: { sub?: string; exp?: number; sid?: string };
   try {
-    const data = JSON.parse(new TextDecoder().decode(fromB64url(payload))) as { sub?: string; exp?: number };
-    if (data.sub !== 'owner' || typeof data.exp !== 'number' || data.exp * 1000 <= now) return null;
-    return { exp: data.exp };
+    data = JSON.parse(new TextDecoder().decode(fromB64url(payload))) as { sub?: string; exp?: number; sid?: string };
   } catch {
     return null;
   }
+  if (data.sub !== 'owner' || typeof data.exp !== 'number' || typeof data.sid !== 'string' || !data.sid) return null;
+  // One D1 read fetches both the session row and the stored passcode hash used to check the signature.
+  const row = await env.DB.prepare(
+    `SELECT s.expires_at, s.revoked_at, o.hash AS passcode_hash
+     FROM owner_sessions s LEFT JOIN owner_auth o ON o.id = 1 WHERE s.id = ?`,
+  )
+    .bind(data.sid)
+    .first<{ expires_at: string; revoked_at: string | null; passcode_hash: string | null }>();
+  if (!row) return null;
+  const passcode = env.APP_PASSWORD || row.passcode_hash;
+  if (!passcode) return null;
+  const expected = b64url(await hmacSha256(`${env.SESSION_SECRET}\0${passcode}`, payload));
+  if (!(await safeEqual(sig, expected))) return null;
+  if (data.exp * 1000 <= now || row.revoked_at || Date.parse(row.expires_at) <= now) return null;
+  // Touch at most once a minute, so session verification does not write on every request.
+  const nowIso = new Date(now).toISOString();
+  await env.DB.prepare(
+    'UPDATE owner_sessions SET last_seen_at = ? WHERE id = ? AND (last_seen_at IS NULL OR last_seen_at < ?)',
+  )
+    .bind(nowIso, data.sid, new Date(now - 60_000).toISOString())
+    .run();
+  return { exp: data.exp };
+}
+
+/** Revoke the session in this token, even if it has already expired. Returns true when a row matched. */
+export async function revokeSessionToken(env: Env, token: string | undefined, now = Date.now()): Promise<boolean> {
+  const payload = await verifiedPayload(env, token);
+  if (!payload) return false;
+  const saved = await env.DB.prepare('UPDATE owner_sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL')
+    .bind(new Date(now).toISOString(), payload.sid)
+    .run();
+  return saved.meta.changes > 0;
+}
+
+export async function revokeAllSessions(env: Env, now = Date.now()): Promise<number> {
+  const saved = await env.DB.prepare('UPDATE owner_sessions SET revoked_at = ? WHERE revoked_at IS NULL')
+    .bind(new Date(now).toISOString())
+    .run();
+  return saved.meta.changes;
 }
 
 export function setSessionCookie(c: Parameters<typeof setCookie>[0], token: string, secure: boolean): void {

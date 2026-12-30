@@ -15,4 +15,4 @@
 | Look up a setting, limit, or API route | [Configuration guide](configuration.md) and [openapi.json](openapi.json) |
 | Check how access and approvals are protected | [Security](../SECURITY.md) |
 | Change the code | [Contributing](../CONTRIBUTING.md) |
-| Look after the project | [Maintainer guide](maintaining.md) and [roadmap](roadmap.md) |
+| Look after the project | [Maintainer guide](maintaining.md), [roadmap](roadmap.md), and [audit remediation roadmap](remediation-roadmap.md) |

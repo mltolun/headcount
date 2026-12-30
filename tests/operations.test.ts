@@ -311,15 +311,29 @@ describe('signals', () => {
     });
     await base.DB.batch(
       Array.from({ length: SIGNALS_PER_MINUTE - 1 }, (_, i) =>
-        base.DB.prepare("INSERT INTO signals (id, type, title) VALUES (?, 'lead.added', 'Burst')").bind(
-          `sig-burst-${i}`,
-        ),
+        base.DB.prepare(
+          "INSERT INTO signals (id, type, title, source_id) VALUES (?, 'lead.added', 'Burst', 'src-ops')",
+        ).bind(`sig-burst-${i}`),
       ),
     );
     const together = await Promise.allSettled([1, 2, 3].map(() => ingestSignal(base, { ...signal, product })));
     expect(together.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     await expect(ingestSignal(base, { ...signal, product })).rejects.toMatchObject({ status: 429 });
     await base.DB.prepare("DELETE FROM signals WHERE id LIKE 'sig-burst-%'").run();
+  });
+
+  it('keeps one tool’s signal burst from blocking another tool', async () => {
+    const other = { ...product, sourceId: 'src-other', eventId: 'evt-other', record: 'ticket/2' };
+    await base.DB.batch(
+      Array.from({ length: SIGNALS_PER_MINUTE }, (_, i) =>
+        base.DB.prepare(
+          "INSERT INTO signals (id, type, title, source_id) VALUES (?, 'lead.added', 'Burst', 'src-ops')",
+        ).bind(`sig-burst-other-${i}`),
+      ),
+    );
+    await expect(ingestSignal(base, { ...signal, product })).rejects.toMatchObject({ status: 429 });
+    await expect(ingestSignal(base, { ...signal, product: other })).resolves.toMatchObject({ duplicate: false });
+    await base.DB.prepare("DELETE FROM signals WHERE id LIKE 'sig-burst-other-%'").run();
   });
 
   it('simulates a refund for the customer and amount in the signal', async () => {
@@ -375,6 +389,28 @@ describe('sessions and login', () => {
       expect(await verifySessionToken(base, bad), bad).toBeNull();
     expect(await verifySessionToken({ ...base, SESSION_SECRET: 'another' }, token)).toBeNull();
     expect(await verifySessionToken({ ...base, SESSION_SECRET: undefined }, token)).toBeNull();
+  });
+
+  it('revokes one session and all sessions through the API', async () => {
+    const first = await createSessionToken(base);
+    const second = await createSessionToken(base);
+    const revoke = (token: string) =>
+      app.request('/api/auth/logout', { method: 'POST', headers: { cookie: `hc_session=${token}` } }, base);
+    expect((await revoke(first.token)).status).toBe(200);
+    expect(await verifySessionToken(base, first.token)).toBeNull();
+    expect(await verifySessionToken(base, second.token)).toBeTruthy();
+    const all = await app.request(
+      '/api/auth/logout-all',
+      { method: 'POST', headers: { cookie: `hc_session=${second.token}` } },
+      base,
+    );
+    expect(all.status).toBe(200);
+    const body = (await all.json()) as { ok: boolean; revoked: number };
+    expect(body.ok).toBe(true);
+    expect(body.revoked).toBeGreaterThanOrEqual(1);
+    expect(await verifySessionToken(base, second.token)).toBeNull();
+    const unauthenticated = await app.request('/api/auth/logout-all', { method: 'POST' }, base);
+    expect(unauthenticated.status).toBe(401);
   });
 
   it('locks an address after eight attempts, even in parallel, and unlocks it later', async () => {

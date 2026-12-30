@@ -26,7 +26,7 @@ All paths start with `/api/connect/v1`, over HTTPS, with JSON bodies.
 
 The owner creates one key per product, as a connected tool in **Settings → Connect**. The product sends it as `Authorization: Bearer <key>`. A key sees only its own product's decisions and cannot open the console. A missing, unknown, or removed key gets `401`. Removing it stops it at once, and also removes the manifest and the decisions not yet fetched.
 
-The owner can rotate a key without interrupting the product with `POST /api/sources/{id}/rotate`, or the **Rotate token** button in **Settings → Connect**. The new key is shown once and works immediately. The previous key keeps working during an overlap window (24 hours by default, or 1–168 hours with `overlap_hours`) and then gets `401`. Both keys identify the same tool, so decisions not yet fetched stay available during the overlap. Rotating again keeps only the newest previous key. The tool list shows when each tool was last seen, when its manifest last arrived, and any active overlap. Rotated and removed keys can never open the console.
+The owner can rotate a key without interrupting the product with `POST /api/sources/{id}/rotate`, or the **Rotate token** button in **Settings → Connect**. The new key is shown once and works immediately. The previous key keeps working during an overlap window (24 hours by default, or 1–168 hours with `overlap_hours`) and then gets `401`. Set `overlap_hours: 0` to revoke the old key immediately, or use `POST /api/sources/{id}/revoke-previous` / **Revoke old token** to end an active overlap at once. Both keys identify the same tool, so decisions not yet fetched stay available during the overlap. Rotating again keeps only the newest previous key. The tool list shows when each tool was last seen, when its manifest last arrived, and any active overlap. Rotated and removed keys can never open the console.
 
 ## Manifest
 
@@ -61,7 +61,7 @@ The product declares its events and operations with `PUT /manifest`.
 - `trigger` is optional: `"event"` (default) accepts `POST /events`; `"schedule"` declares a scheduled output that Headcount starts itself. A scheduled event needs `record_type`, the first part of each decision's `subject`, such as `"post"` or `"digest"`. Its schedule is configured by the owner in **Settings → Connect** or with the owner API; a product token cannot set a schedule.
 - `kind` is optional and says what an event counts as: `ticket.created`, `question.received`, `lead.added`, or `charge.created`. Agents that sum up recent signals read it as that. Without it, Headcount goes by the department: tickets for support, leads for sales, charges for finance, and questions for the rest.
 - `params` uses JSON Schema. Headcount checks a proposal against it before showing it, and the product checks again.
-- The optional `product` and `language` labels are shown to the owner next to when the manifest last arrived.
+- The optional `product` and `language` labels are shown to the owner next to when the manifest last arrived. `language` must be a short language tag such as `en` or `pt-BR`; event `data.language` uses the same validation. Manifest product labels, event descriptions, operation descriptions and schemas are untrusted metadata: credentials are redacted before storage and everything is re-inspected, redacted and escaped before a model sees it.
 - A manifest lists up to 20 events and up to 20 operations.
 - In version 1, every operation needs approval.
 
@@ -159,7 +159,7 @@ A product may save a small, bounded snapshot of what it knows about one subject 
 }
 ```
 
-- `params` hold the text **as approved, including the owner's edits**.
+- `params` hold the text **as approved, including the owner's edits**. Model-proposed strings are sanitized recursively through the security gateway at every nesting level (objects and arrays), links are stripped, and the approval screen shows nested values for review.
 - A rejection has `"decision": "rejected"` and one entry with the name `none`, so the product can reopen the item.
 - Every accepted event gets a terminal decision. If the acting run fails or is cancelled before it can propose an action, the decision is `"failed"` or `"cancelled"` with a `reason`, and one `none` operation to acknowledge. The console shows these as a failed or cancelled run, not as an owner rejection.
 - `subject` and `version` are copied from the event by Headcount, or generated from the schedule window for a scheduled case. A model never writes them.

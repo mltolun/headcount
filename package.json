@@ -31,6 +31,7 @@
     "db:migrate:remote": "wrangler d1 migrations apply headcount-db --remote --env=\"\"",
     "db:reset:local": "node -e \"require('fs').rmSync('.wrangler/state/v3/d1',{recursive:true,force:true})\" && npm run db:migrate:local",
     "passcode:reset": "node scripts/reset-passcode.mjs",
+    "backup": "node scripts/backup.mjs",
     "demo:local": "wrangler d1 execute headcount-db --local --env local --file seeds/demo.sql",
     "demo:remote": "wrangler d1 execute headcount-db --remote --env=\"\" --file seeds/demo.sql",
     "lint": "eslint .",

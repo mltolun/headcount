@@ -35,7 +35,7 @@ import { friendlyError, initials } from './utils';
 
 type AuthState =
   | { phase: 'loading' }
-  | { phase: 'login'; needsSetup: boolean; missing: string[]; needsPasscode?: boolean; canCreate?: boolean }
+  | { phase: 'login'; needsSetup: boolean; needsPasscode?: boolean; canCreate?: boolean }
   | { phase: 'ready' };
 
 interface ShellInfo {
@@ -138,7 +138,6 @@ function AppInner() {
           setAuth({
             phase: 'login',
             needsSetup: data.needs_setup,
-            missing: data.missing ?? [],
             needsPasscode: data.needs_passcode,
             canCreate: data.can_create,
           });
@@ -147,7 +146,7 @@ function AppInner() {
       .catch((err) => {
         if (!alive) return;
         setBootError(friendlyError(err));
-        setAuth({ phase: 'login', needsSetup: false, missing: [] });
+        setAuth({ phase: 'login', needsSetup: false });
       });
     return () => {
       alive = false;
@@ -157,7 +156,7 @@ function AppInner() {
   // Session expiry or logout in another tab.
   useEffect(() => {
     const onUnauthorized = () => {
-      setAuth({ phase: 'login', needsSetup: false, missing: [] });
+      setAuth({ phase: 'login', needsSetup: false });
       setShell(null);
       setRunId(null);
       setAgentCtx(null);
@@ -246,7 +245,7 @@ function AppInner() {
     setRunId(null);
     setAgentCtx(null);
     setAdding(null);
-    setAuth({ phase: 'login', needsSetup: false, missing: [] });
+    setAuth({ phase: 'login', needsSetup: false });
   };
 
   if (auth.phase === 'loading') {
@@ -262,7 +261,6 @@ function AppInner() {
       <>
         <Login
           needsSetup={auth.needsSetup}
-          missing={auth.missing}
           needsPasscode={auth.needsPasscode}
           canCreate={auth.canCreate}
           onSuccess={handleLoggedIn}

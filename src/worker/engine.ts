@@ -20,12 +20,12 @@ import {
   settingStatement,
 } from './lib';
 import { MAX_TOKENS, callLlm } from './llm';
-import { queueNextFeedbackReview } from './improvements';
+import { queueNextFeedbackReview, recoverStaleFeedbackReviews } from './improvements';
 import { caseTriggerRef, scheduleWindow } from './product-schedules';
 import { checkProposals, closeProductRun, decisionStatements, productContext, proposalStatements } from './products';
 import { getAgent, getApproval, getDepartment, getEvaluation, getRun, type AgentRow } from './repo';
 import { evaluateGateway, isBlockedDecision, SecurityBlockedError } from './security/gateway';
-import { redactSecrets } from './security/redact';
+import { redactSecrets, redactSensitive } from './security/redact';
 import { simulateAgent } from './simulation';
 import type { Env } from './types';
 
@@ -114,12 +114,13 @@ const STALE_AFTER_MS = 10 * 60 * 1000;
 const RECOVERY_BATCH = 50;
 
 async function markFailed(env: Env, runId: string, attempt: number, startedAt: number, message: string): Promise<void> {
+  const safeMessage = redactSensitive(message).content.slice(0, 600);
   const updated = await env.DB.prepare(
     `UPDATE runs SET status = 'failed', summary = ?, error = ?, finished_at = ?, latency_ms = ? WHERE id = ? AND status = 'running' AND attempts = ?`,
   )
     .bind(
       'Run failed before finishing. See the error for details.',
-      message.slice(0, 600),
+      safeMessage,
       nowIso(),
       Date.now() - startedAt,
       runId,
@@ -127,8 +128,8 @@ async function markFailed(env: Env, runId: string, attempt: number, startedAt: n
     )
     .run();
   if (!updated.meta.changes) return;
-  await closeProductRun(env, runId, 'failed', message);
-  await audit(env, 'system', 'run.failed', 'run', runId, message.slice(0, 300));
+  await closeProductRun(env, runId, 'failed', safeMessage);
+  await audit(env, 'system', 'run.failed', 'run', runId, safeMessage.slice(0, 300));
 }
 
 /**
@@ -329,10 +330,17 @@ async function performRun(env: Env, run: Run, attempt: number, startedAt: number
   const { accepted, refused } = product ? checkProposals(product.operations, proposed) : { accepted: [], refused: 0 };
   // Only a live answer can be wrong about what it may ask for.
   if (live && refused) warning += ' An action it proposed did not match what the product declared, so it was left out.';
+  const paramStrings = (value: unknown, out: string[] = []): string[] => {
+    if (typeof value === 'string') out.push(value);
+    else if (Array.isArray(value)) for (const item of value) paramStrings(item, out);
+    else if (value && typeof value === 'object')
+      for (const item of Object.values(value as Record<string, unknown>)) paramStrings(item, out);
+    return out;
+  };
   const proposedText = accepted.map((a) => ({
     kind: 'proposal',
     title: a.operation.name,
-    body: Object.values(a.params).join('\n'),
+    body: paramStrings(a.params).join('\n'),
   }));
   const { gate, forceReview } = resolveGate(
     agent,
@@ -659,6 +667,11 @@ export async function purgeOldData(env: Env, retentionDays: number, now: Date): 
   const nowIso = now.toISOString();
   await env.DB.prepare('DELETE FROM login_attempts WHERE reset_at <= ?').bind(nowIso).run();
   await env.DB.prepare('DELETE FROM request_limits WHERE reset_at <= ?').bind(nowIso).run();
+  await env.DB.prepare(
+    'DELETE FROM owner_sessions WHERE expires_at <= ? OR (revoked_at IS NOT NULL AND revoked_at <= ?)',
+  )
+    .bind(nowIso, new Date(now.getTime() - 86400_000).toISOString())
+    .run();
   await env.DB.batch([
     env.DB.prepare('DELETE FROM product_subject_context WHERE expires_at <= ?').bind(nowIso),
     env.DB.prepare(
@@ -730,6 +743,19 @@ export async function runScheduler(env: Env, now: Date = new Date()): Promise<Sc
       console.error('scheduler upkeep failed', safeError(err));
       result.errors++;
     }
+  }
+  // Feedback reviews are independent of agent schedules; recover stuck ones and queue the next even when paused.
+  try {
+    await recoverStaleFeedbackReviews(env, now);
+  } catch (err) {
+    console.error('feedback recovery failed', safeError(err));
+    result.errors++;
+  }
+  try {
+    await queueNextFeedbackReview(env, now);
+  } catch (err) {
+    console.error('feedback review scheduling failed', safeError(err));
+    result.errors++;
   }
   if (!settings.schedule_enabled) return { ...result, skipped: true };
 
@@ -907,12 +933,6 @@ export async function runScheduler(env: Env, now: Date = new Date()): Promise<Sc
       null,
       `Set next run for ${result.initialized} schedule${result.initialized === 1 ? '' : 's'}`,
     );
-  try {
-    await queueNextFeedbackReview(env, now);
-  } catch (err) {
-    console.error('feedback review scheduling failed', safeError(err));
-    result.errors++;
-  }
   return result;
 }
 
@@ -943,6 +963,8 @@ export interface SignalInput {
 }
 
 export const SIGNALS_PER_MINUTE = 60;
+/** A wider safety cap so one tool hitting its own quota cannot starve every other tool. */
+const SIGNALS_GLOBAL_PER_MINUTE = 600;
 const REFUSALS_PER_MINUTE = 20;
 const IMPORT_SOURCE = 'import';
 const MAX_PAYLOAD_CHARS = 16_000;
@@ -1037,14 +1059,20 @@ export async function ingestSignal(env: Env, input: SignalInput): Promise<Signal
         .map((agent) => ({ id: newId('run'), agent }))
     : [];
 
-  // One transaction: a sender that retries finds either everything or nothing, and a burst cannot pass the limit.
+  // One transaction: a sender that retries finds either everything or nothing, and a burst cannot pass
+  // its own per-source limit or the wider global safety cap. Imports do not count toward either limit.
+  const limitScope = product?.sourceId ?? input.keyScope ?? 'api';
   const saved = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO signals (id, type, source, subject, title, body, payload, idempotency_key, created_at,
          security_classification, security_decision, security_risk_score, correlation_id, source_id, external_id,
          record, record_version, language, kind, record_url)
        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-         WHERE (SELECT COUNT(*) FROM signals WHERE created_at > ? AND source != '${IMPORT_SOURCE}') < ?
+         WHERE (
+           (SELECT COUNT(*) FROM signals
+              WHERE created_at > ? AND source != '${IMPORT_SOURCE}' AND COALESCE(source_id, source) = ?) < ?
+           AND (SELECT COUNT(*) FROM signals WHERE created_at > ? AND source != '${IMPORT_SOURCE}') < ?
+         )
          ON CONFLICT DO NOTHING`,
     ).bind(
       signalId,
@@ -1070,7 +1098,10 @@ export async function ingestSignal(env: Env, input: SignalInput): Promise<Signal
       product?.kind ?? null,
       product?.recordUrl ?? null,
       new Date(Date.now() - 60_000).toISOString(),
+      limitScope,
       SIGNALS_PER_MINUTE,
+      new Date(Date.now() - 60_000).toISOString(),
+      SIGNALS_GLOBAL_PER_MINUTE,
     ),
     ...runs.map(({ id, agent }) =>
       env.DB.prepare(
@@ -1095,7 +1126,10 @@ export async function ingestSignal(env: Env, input: SignalInput): Promise<Signal
   if (!saved[0]!.meta.changes) {
     const existing = key ? await findSignal(env, key) : null;
     if (existing) return existing;
-    throw new ApiError(429, `Too many signals. The limit is ${SIGNALS_PER_MINUTE} per minute.`);
+    throw new ApiError(
+      429,
+      `Too many signals. The limit is ${SIGNALS_PER_MINUTE} per source per minute (and ${SIGNALS_GLOBAL_PER_MINUTE} overall).`,
+    );
   }
 
   const runIds = runs.map((r) => r.id);

@@ -34,17 +34,17 @@ interface Started {
  * and the tests check real responses against them.
  */
 export interface ApiResponses {
-  'GET /api/health': { ok: boolean; db: boolean; version: string; auth_configured: boolean; time: string };
+  'GET /api/health': { ok: boolean; db: boolean };
   'GET /api/auth/me': {
     authenticated: boolean;
     needs_setup: boolean;
-    missing?: string[];
     needs_passcode?: boolean;
     can_create?: boolean;
   };
   'POST /api/auth/setup': { ok: boolean };
   'POST /api/auth/login': { ok: boolean };
-  'POST /api/auth/logout': { ok: boolean };
+  'POST /api/auth/logout': { ok: boolean; revoked: boolean };
+  'POST /api/auth/logout-all': { ok: boolean; revoked: number };
   'GET /api/overview': OverviewResponse;
   'GET /api/org': OrgResponse;
   'PATCH /api/departments/{id}': { department: Department };
@@ -110,6 +110,7 @@ export interface ApiResponses {
   'POST /api/sources': { source: SignalSource; token: string };
   'POST /api/sources/{id}/cases': CaseCreationResponse;
   'POST /api/sources/{id}/rotate': { source: SignalSource; token: string };
+  'POST /api/sources/{id}/revoke-previous': { ok: boolean; revoked: boolean };
   'DELETE /api/sources/{id}': { ok: boolean };
   'GET /api/security/events': SecurityEventListResponse;
   'GET /api/security/quarantine': QuarantineListResponse;

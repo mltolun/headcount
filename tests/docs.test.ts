@@ -49,6 +49,12 @@ describe('project files', () => {
 
   it('gives each queued run its own invocation', () => {
     // Model calls can take two minutes each, so a larger batch could outlast the queue consumer.
-    expect(wrangler.match(/"max_batch_size": \d+/g)).toEqual(['"max_batch_size": 1', '"max_batch_size": 1']);
+    // The dead-letter consumer is deliberately batched (10) because it only logs and acknowledges.
+    expect(wrangler.match(/"max_batch_size": \d+/g)).toEqual([
+      '"max_batch_size": 1',
+      '"max_batch_size": 10',
+      '"max_batch_size": 1',
+      '"max_batch_size": 10',
+    ]);
   });
 });

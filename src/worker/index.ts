@@ -1,4 +1,4 @@
-import { safeError } from './lib';
+import { logError, logEvent } from './lib';
 import { app } from './app';
 import { executeRun, runScheduler } from './engine';
 import { executeFeedbackReview } from './improvements';
@@ -25,12 +25,41 @@ export default {
   async scheduled(controller, env, ctx) {
     ctx.waitUntil(
       runScheduler(env, new Date(controller.scheduledTime)).catch((err) => {
-        console.error('scheduled run failed', safeError(err));
+        logError('scheduler.failed', err, { scheduled_time: new Date(controller.scheduledTime).toISOString() });
       }),
     );
   },
 
   async queue(batch, env) {
+    if (batch.queue === 'headcount-runs-dlq') {
+      for (const message of batch.messages) {
+        const body = message.body as Partial<QueueMessage> | undefined;
+        const type = body?.type ?? null;
+        const entityId =
+          type === 'run'
+            ? (body as { runId?: string }).runId
+            : type === 'feedback'
+              ? (body as { reviewId?: string }).reviewId
+              : null;
+        logEvent('error', 'queue.dead_letter', {
+          queue: batch.queue,
+          job_type: type,
+          entity_id: entityId ?? null,
+          attempts: message.attempts,
+        });
+        try {
+          await env.DB.prepare(
+            "INSERT INTO audit_log (actor, action, entity_type, entity_id, detail, created_at) VALUES ('system', 'queue.dead_lettered', 'queue', ?, ?, ?)",
+          )
+            .bind(entityId ?? null, JSON.stringify({ type, attempts: message.attempts }), new Date().toISOString())
+            .run();
+        } catch (err) {
+          logError('queue.dead_letter.audit_failed', err, { entity_id: entityId ?? null });
+        }
+        message.ack();
+      }
+      return;
+    }
     for (const message of batch.messages) {
       const body = message.body as QueueMessage | undefined;
       if (!body) {
@@ -48,7 +77,12 @@ export default {
         }
         message.ack();
       } catch (err) {
-        console.error('queue task failed', safeError(err));
+        logError('queue.task_failed', err, {
+          queue: batch.queue,
+          job_type: body.type,
+          entity_id: body.type === 'run' ? body.runId : body.reviewId,
+          attempts: message.attempts,
+        });
         message.retry({ delaySeconds: 10 * 2 ** (message.attempts - 1) });
       }
     }

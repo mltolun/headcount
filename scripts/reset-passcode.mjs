@@ -8,6 +8,7 @@ const local = process.argv.includes('--local');
 const code = randomBytes(18).toString('base64url');
 // Quoted for the Windows shell, which would otherwise split it.
 const SQL = process.platform === 'win32' ? '"DELETE FROM owner_auth"' : 'DELETE FROM owner_auth';
+const SESSIONS_SQL = process.platform === 'win32' ? '"DELETE FROM owner_sessions"' : 'DELETE FROM owner_sessions';
 
 function wrangler(args, input) {
   const res = spawnSync('npx', ['wrangler', ...args], {
@@ -25,6 +26,7 @@ function wrangler(args, input) {
 const where = local ? ['--local', '--env', 'local'] : ['--remote', '--env='];
 // First, so that nothing else changes if the database is not up to date.
 wrangler(['d1', 'execute', 'headcount-db', ...where, '--command', SQL]);
+wrangler(['d1', 'execute', 'headcount-db', ...where, '--command', SESSIONS_SQL]);
 
 if (local) {
   let text = readFileSync('.dev.vars', 'utf8').replace(/^APP_PASSWORD=.*$/m, 'APP_PASSWORD=');

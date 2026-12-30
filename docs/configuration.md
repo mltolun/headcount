@@ -107,7 +107,7 @@ Verify:
 
 ```bash
 curl https://<your-worker>.<your-subdomain>.workers.dev/api/health
-# {"ok":true,"db":true,"version":"0.4.0","auth_configured":true,"time":...}
+# {"ok":true,"db":true}
 ```
 
 Then open `<your address>/#setup=<your SETUP_CODE>`, create your passcode, and go to **Settings** to rename the workspace, choose a timezone, and (optionally) switch providers.
@@ -141,6 +141,7 @@ Other scripts:
 | `npm run db:reset:local` | Deletes the local D1 state and re-applies all migrations |
 | `npm run demo:local`, `npm run demo:remote` | Loads the optional demo history, replacing an earlier copy |
 | `npm run setup` | First deployment. Add `-- --dry-run` to preview |
+| `npm run backup` | Exports D1 to `backups/` (`--local` for local state, `--dry-run` to preview) |
 | `npm run format`, `npm run format:check` | Prettier |
 | `npm run test:e2e` | Browser and accessibility tests (needs `npx playwright install chromium` once) |
 | `npm run verify` | Runs the CI checks locally before pushing |
@@ -345,9 +346,9 @@ For live providers the Worker builds a system prompt from the agent's name, job,
 - Live runs fail with a clear message once this month's spend reaches the budget or the daily limit is used (both in UTC). A budget of 0 blocks live runs. Each run sets aside an estimated cost of 12,000 input and 4,096 output tokens before it starts, so runs that start together cannot pass a limit together.
 - Changing provider, model, base URL, or budget never rewrites past runs. Each run stores the provider and model that produced it.
 - The OpenAI-compatible API key is entered, replaced, or removed in **Settings → Model provider**. It is encrypted at rest with AES-GCM under a key derived from `SESSION_SECRET`, never returned by the API, and only its last four characters are shown. No CLI secret is needed.
-- The key is only sent to the saved `https` base URL. Redirects are not followed, and base URLs cannot embed credentials or point at local or private addresses. Never put API keys in source code or notes.
+- The key is only sent to the saved `https` base URL. Redirects are not followed, and base URLs cannot embed credentials, use a single-label host, or point at local, private, carrier-grade NAT, documentation, multicast, or reserved IPv4/IPv6 addresses (including IPv4-mapped IPv6). DNS names are not resolved by the Worker; use a public provider hostname you trust and rely on Cloudflare's outbound restrictions. Never put API keys in source code or notes.
 - Requests identify as `Headcount/<version>`. Calls to `opencode.ai` include a stable `x-opencode-session` derived from the run id so OpenCode Go can route and cache retries of the same run together.
-- Provider errors are stored and shown as a plain explanation plus where to fix or check it. Failed runs are not retried automatically after a settings change: fix the issue, then press **Run again** on the run.
+- Provider errors are reduced to a plain explanation plus where to fix or check it, and secrets and personal data are redacted before the error is stored. Failed runs are not retried automatically after a settings change: fix the issue, then press **Run again** on the run.
 
 ## API reference
 
@@ -355,11 +356,12 @@ All `/api/*` routes require a valid `hc_session` cookie, except `/api/health`, `
 
 | Method & path | Purpose |
 | --- | --- |
-| `GET /api/health` | `{ ok, db, version, auth_configured, time }` |
-| `GET /api/auth/me` | `{ authenticated, needs_setup, missing?, needs_passcode?, can_create? }` |
+| `GET /api/health` | `{ ok, db }`; returns `503` when the database is unavailable. Version and configuration details are not public |
+| `GET /api/auth/me` | `{ authenticated, needs_setup, needs_passcode?, can_create? }`; does not name missing secrets |
 | `POST /api/auth/setup` | Body `{ code, password }`; creates the passcode once, using `SETUP_CODE`, and signs in |
 | `POST /api/auth/login` | Body `{ password }`; sets session cookie (7 days), rate-limited per IP after 8 failures in 10 minutes (`429`) |
-| `POST /api/auth/logout` | Clears the cookie |
+| `POST /api/auth/logout` | Revokes the current server-side session and clears the cookie; returns `{ ok, revoked }` |
+| `POST /api/auth/logout-all` | Requires a session; revokes every owner session and clears the cookie |
 | `GET /api/overview?window=7\|30\|90` | KPIs, departments with metrics, pending approvals, recent runs, upcoming runs, activity, meta flags |
 | `GET /api/org` | Departments with their agents and totals |
 | `PATCH /api/departments/:id` | Body `{ autonomy: 0–100, notes }`, either or both |
@@ -393,7 +395,8 @@ All `/api/*` routes require a valid `hc_session` cookie, except `/api/health`, `
 | `POST /api/signals/import` | Body `{ type, items: [{ title, body?, subject?, n? }], mask? }`, up to 100 items; starts no runs. `n` tells identical rows apart |
 | `GET /api/connect` | Setup checklist, connected tools, and the newest signals |
 | `POST /api/sources` | Body `{ name, mask? }`; returns the tool's token once (`201`) |
-| `POST /api/sources/:id/rotate` | Body `{ overlap_hours? }` (1–168, default 24); returns a new tool token once while the previous token remains valid until `previous_token_expires_at` |
+| `POST /api/sources/:id/rotate` | Body `{ overlap_hours? }` (0–168, default 24); returns a new tool token once. `0` revokes the old token immediately; otherwise the previous token works until `previous_token_expires_at` |
+| `POST /api/sources/:id/revoke-previous` | Clears a rotated-out token immediately while keeping the current token and tool configuration; returns `{ ok, revoked }` |
 | `POST /api/sources/:id/cases` | Body `{ type, description, department, kind?, operation?, agent?, trigger?, schedule_cron?, schedule_tz?, record_type? }`; configures an event or scheduled output case on a tool (`201`). A scheduled case needs `operation`, `agent`, `schedule_cron`, and `schedule_tz` |
 | `DELETE /api/sources/:id` | Removes a tool and its tokens |
 | `GET /api/export/runs.csv?window=` | CSV of runs (optional window in days, up to 5,000 rows) |
@@ -404,11 +407,28 @@ All `/api/*` routes require a valid `hc_session` cookie, except `/api/health`, `
 
 ## Operations
 
-- **Logs:** `npx wrangler tail` streams live Worker logs (queue failures, scheduled errors, console output).
-- **Failed runs:** a run that uses all its attempts is marked `failed` with its last error; use **Run again**. Messages reach `headcount-runs-dlq` only if the Worker cannot record the outcome, for example while D1 is down. The scheduler recovers those runs, so the queue rarely needs attention.
-- **Backups:** take periodic `wrangler d1 export` dumps, or use D1's Time Travel from the dashboard.
-- **Session invalidation:** resetting the passcode, or changing `APP_PASSWORD` or `SESSION_SECRET`, signs out every session. Signing out only clears that browser's cookie.
+- **Logs:** `npx wrangler tail` streams live Worker logs. Operational events are JSON lines with `ts`, `level`, `event`, and safe fields (request/run/job ids, queue, attempts); secrets and customer text are not logged. API responses include `X-Request-Id` for correlation.
+- **Health:** `GET /api/health` checks D1 and returns `503` with `{ ok: false, db: false }` when the database is unavailable. It does not expose the app version, secret configuration, or server time. Point liveness/readiness probes at it and alert on non-200.
+- **Failed runs and DLQ:** a run that uses all its attempts is marked `failed` with its last error; use **Run again**. Jobs that exhaust queue retries go to `headcount-runs-dlq`; a DLQ consumer logs each one as structured JSON and records an `audit_log` entry (`queue.dead_lettered`) instead of dropping it silently. Alert on that action or on `queue.dead_letter` logs.
+- **Feedback reviews:** the background coach reserves budget atomically at claim time, includes in-flight run reserves, and resets reviews stuck in `queued`/`running` for more than 10 minutes to `failed`, so one interrupted review cannot block future ones. A failed review is retried after 15 minutes.
+- **Backups:** `npm run backup` writes a timestamped SQL dump to `backups/` (ignored by git); use `npm run backup -- --local` for local state. For scheduled protection, run that command from your own cron/CI or use Cloudflare D1 Time Travel / scheduled exports. To restore, see [Backups and restore](#backups-and-restore).
+- **Session invalidation:** sessions are stored in `owner_sessions`. Signing out revokes the current session immediately; **Settings → Workspace → Sign out everywhere** (`POST /api/auth/logout-all`) revokes every session. Resetting the passcode, or changing `APP_PASSWORD` or `SESSION_SECRET`, also ends every session. Changing `SESSION_SECRET` still requires re-entering the provider API key.
 - **Cleanup:** remove the demo from Settings, and use the retention setting for old work.
+
+## Backups and restore
+
+```bash
+npm run backup                  # remote D1 export to backups/headcount-remote-<timestamp>.sql
+npm run backup -- --dry-run     # print the wrangler command without running it
+npm run backup -- --local       # local D1 export
+```
+
+Keep backups outside the repository and encrypt them if they contain customer data. Also enable D1 Time Travel for short-term point-in-time recovery and/or schedule `npm run backup` in your own automation.
+
+Restore options:
+
+- **Point-in-time:** `npx wrangler d1 time-travel restore headcount-db --timestamp=<ISO time>` restores D1 to that time (discards later writes).
+- **SQL dump into a fresh database:** create a new D1 database, update `database_name`/binding in `wrangler.jsonc`, apply it with `npx wrangler d1 execute headcount-db --remote --env= --file backups/headcount-remote-<timestamp>.sql`, then run `npm run db:migrate:remote` if the dump predates newer migrations, deploy, and run `npm run check:deploy -- <url>`. Test the restore on a staging database before relying on it.
 
 ## Upgrading and rolling back
 
@@ -439,9 +459,9 @@ To roll back the code, run `npx wrangler rollback`. Migrations are written so th
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
 | A connected app gets `401` from `/api/connect/v1/*` | Its token was removed or is wrong, or it is calling a console route | Use the token from **Settings → Connect**, and only call the `/api/connect/v1/*` routes with it |
-| A connected app gets `429` | It made more than 120 calls in a minute | Wait for `Retry-After`, then poll less often |
+| A connected app gets `429` | It made more than 120 calls in a minute, or the workspace-wide signal safety cap was hit | Wait for `Retry-After`, then poll less often; check activity/security logs |
 | Login page says setup is not finished (`503`) | `SESSION_SECRET` missing or short, or `APP_PASSWORD` set and short | If it is missing, `npm run setup`, or `npm run init:local` on your own computer. Neither changes an existing value: replace a short one with `npx wrangler secret put <NAME>`, or edit `.dev.vars` |
-| Login page asks for a setup link | No passcode yet, and no `SETUP_CODE` | `npm run passcode:reset` |
+| Login page asks for a setup link | No passcode yet, and no `SETUP_CODE` | Run `npm run passcode:reset` to print a new setup link |
 | `401` on every API call right after login | A proxy sends `x-forwarded-proto: https` to a browser using `http://`, so the cookie is marked `Secure` and dropped; or clock skew | Use `https://`, and check the proxy and the clock |
 | Runs stay `queued` | A retry is pending, or the queue consumer is not deployed or has a different name | Check `wrangler.jsonc` producer/consumer/DLQ names; check `wrangler tail`; on Cloudflare, ensure the queue exists |
 | "Failed to start the remote proxy session" | Started with the remote-only `AI` binding and no Cloudflare login | Use `npm run dev`, or run `npx wrangler login` before `npm run dev:ai` |

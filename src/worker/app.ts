@@ -2,7 +2,7 @@ import { bodyLimit } from 'hono/body-limit';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { requireAuth } from './auth';
 import { router } from './http';
-import { ApiError, safeError } from './lib';
+import { ApiError, logError } from './lib';
 import { SecurityBlockedError } from './security/gateway';
 import { approvalRoutes } from './routes/approvals';
 import { connectRoutes } from './routes/connect';
@@ -34,13 +34,21 @@ app.onError((err, c) => {
     return c.json({ ...detail, code: err.code, correlation_id: err.correlationId }, 400);
   }
   if (err instanceof ApiError) return c.json({ error: err.message }, err.status as ContentfulStatusCode);
-  console.error('unhandled API error', safeError(err));
+  logError('api.unhandled', err, {
+    request_id: c.get('requestId') ?? null,
+    method: c.req.method,
+    path: new URL(c.req.url).pathname,
+  });
   return c.json({ error: 'Something went wrong on our side. Check the Worker logs.' }, 500);
 });
 
 app.use('/api/*', async (c, next) => {
+  const incoming = c.req.header('x-request-id');
+  const requestId = incoming && /^[A-Za-z0-9._-]{8,100}$/.test(incoming) ? incoming : crypto.randomUUID();
+  c.set('requestId', requestId);
   await next();
   c.header('Cache-Control', 'no-store');
+  c.header('X-Request-Id', requestId);
 });
 
 // Stops reading oversized bodies early. Four bytes per character covers the 64,000-character limit.

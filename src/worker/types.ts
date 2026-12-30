@@ -31,5 +31,9 @@ export type QueueMessage = RunQueueMessage | FeedbackQueueMessage;
 export interface AppEnv {
   Bindings: Env;
   /** `owner` is set for a signed-in session, `source` when a connected tool's own token signed the request. */
-  Variables: { owner?: boolean; source?: { id: string; name: string; mask: boolean } };
+  Variables: {
+    owner?: boolean;
+    source?: { id: string; name: string; mask: boolean };
+    requestId?: string;
+  };
 }

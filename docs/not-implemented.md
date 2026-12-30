@@ -29,11 +29,11 @@ Headcount is an alpha for one owner. This page lists what it does not do, and wh
 
 ## Operations
 
-- **Connected-product contract calls are limited to 120 per minute per tool**, and stored signals to 60 per minute across Connect events and internal ingestion. These protect your budget, not your whole Worker request quota; use Cloudflare rate limiting for that.
+- **Connected-product contract calls are limited to 120 per minute per tool**, and stored signals to 60 per minute per source (600 per minute overall, imports excluded). These protect your budget, not your whole Worker request quota; use Cloudflare rate limiting for that.
 - **Nothing is deleted unless you turn on retention** in Settings.
 - **No push notifications or alerts.** There are no email, chat, or webhook notifications; check the dashboard, sidebar badges, and Organization page for approvals, feedback suggestions, and failed runs, and have your connected app poll decisions.
 - **Schedules do not fire by themselves in local development.** Use **Schedule → Start due agents now**.
-- **It has had only a small load test,** on one computer with simulated work: of 70 signals ingested at once, the limit accepted 60, and all 120 runs they started finished (two agents handled each ticket then). It has not run in production over a long period.
+- **It has had only a small load test,** on one computer with simulated work: of 70 signals from one source ingested at once, the per-source limit accepted 60, and all 120 runs they started finished (two agents handled each ticket then). It has not run in production over a long period.
 
 ## Project
 

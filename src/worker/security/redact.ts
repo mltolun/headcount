@@ -230,3 +230,15 @@ export function redactSensitive(raw: string, secretsOnly = false): RedactionResu
 export function redactSecrets(raw: string): string {
   return redactSensitive(raw, true).content;
 }
+
+/** Redact credentials in every string value of a JSON-like value, preserving its shape. */
+export function redactSecretsDeep(value: unknown): unknown {
+  if (typeof value === 'string') return redactSecrets(value);
+  if (Array.isArray(value)) return value.map(redactSecretsDeep);
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) out[key] = redactSecretsDeep(item);
+    return out;
+  }
+  return value;
+}

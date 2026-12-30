@@ -1,5 +1,4 @@
 import type { Context } from 'hono';
-import { APP_VERSION } from '@shared/catalog';
 import {
   authConfig,
   authSetupMessage,
@@ -11,6 +10,8 @@ import {
   getSessionCookie,
   hasPasscode,
   MIN_PASSWORD_CHARS,
+  revokeAllSessions,
+  revokeSessionToken,
   safeEqual,
   setSessionCookie,
   setupCodeAvailable,
@@ -18,7 +19,7 @@ import {
   verifySessionToken,
 } from '../auth';
 import { body, router } from '../http';
-import { audit, nowIso } from '../lib';
+import { audit } from '../lib';
 import type { AppEnv } from '../types';
 
 /** Endpoints that work without a session. */
@@ -33,7 +34,7 @@ function isSecureRequest(c: Context<AppEnv>): boolean {
 }
 
 async function startSession(c: Context<AppEnv>): Promise<void> {
-  const { token } = await createSessionToken(c.env);
+  const { token } = await createSessionToken(c.env, Date.now(), c.req.header('user-agent')?.slice(0, 300) ?? null);
   setSessionCookie(c, token, isSecureRequest(c));
 }
 
@@ -44,12 +45,12 @@ publicRoutes.get('/api/health', async (c) => {
       () => true,
       () => false,
     );
-  return c.json({ ok: db, db, version: APP_VERSION, auth_configured: authConfig(c.env).ready, time: nowIso() });
+  return c.json({ ok: db, db }, db ? 200 : 503);
 });
 
 publicRoutes.get('/api/auth/me', async (c) => {
   const config = authConfig(c.env);
-  if (!config.ready) return c.json({ authenticated: false, needs_setup: true, missing: config.missing });
+  if (!config.ready) return c.json({ authenticated: false, needs_setup: true });
   if (!(await hasPasscode(c.env)))
     return c.json({
       authenticated: false,
@@ -100,7 +101,25 @@ publicRoutes.post('/api/auth/setup', async (c) => {
   return c.json({ ok: true });
 });
 
-publicRoutes.post('/api/auth/logout', (c) => {
+publicRoutes.post('/api/auth/logout', async (c) => {
+  const revoked = await revokeSessionToken(c.env, getSessionCookie(c));
   clearSessionCookie(c, isSecureRequest(c));
-  return c.json({ ok: true });
+  return c.json({ ok: true, revoked });
+});
+
+/** Sign out every browser and device. Requires a currently valid owner session. */
+publicRoutes.post('/api/auth/logout-all', async (c) => {
+  const session = await verifySessionToken(c.env, getSessionCookie(c));
+  if (!session) return c.json({ error: 'Sign in to continue.', code: 'UNAUTHENTICATED' }, 401);
+  const revoked = await revokeAllSessions(c.env);
+  clearSessionCookie(c, isSecureRequest(c));
+  await audit(
+    c.env,
+    'owner',
+    'auth.logout_all',
+    'session',
+    null,
+    `Revoked ${revoked} session${revoked === 1 ? '' : 's'}`,
+  );
+  return c.json({ ok: true, revoked });
 });

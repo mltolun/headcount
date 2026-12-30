@@ -50,6 +50,7 @@ it('answers every JSON endpoint as described', async () => {
   await call('GET /api/auth/me');
   await call('POST /api/auth/login', '', { password: 'test-passcode' });
   await call('POST /api/auth/logout');
+  await call('POST /api/auth/logout-all');
   const fresh: Env = { ...env, APP_PASSWORD: undefined, SETUP_CODE: 'one-time-setup-code-123' };
   await call('POST /api/auth/setup', '', { code: fresh.SETUP_CODE, password: 'a-long-passcode' }, '', fresh);
 
@@ -137,6 +138,7 @@ it('answers every JSON endpoint as described', async () => {
   });
   await asProduct('DELETE /api/connect/v1/subjects/{type}/{id}', '/api/connect/v1/subjects/message/1');
   await call('POST /api/sources/{id}/rotate', sourceId, {});
+  await call('POST /api/sources/{id}/revoke-previous', sourceId, {});
   await call(
     'DELETE /api/sources/{id}/events/{type}/agents/{agent}',
     sourceId,

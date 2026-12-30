@@ -8,8 +8,10 @@ if (!base) {
 const problems = [];
 const health = await fetch(`${base}/api/health`);
 const status = await health.json().catch(() => ({}));
-if (!health.ok || !status.ok || !status.auth_configured)
-  problems.push(`/api/health: ${health.status} ${JSON.stringify(status)}`);
+if (!health.ok || !status.ok || !status.db) problems.push(`/api/health: ${health.status} ${JSON.stringify(status)}`);
+for (const key of ['version', 'auth_configured', 'time', 'missing'])
+  if (Object.prototype.hasOwnProperty.call(status, key))
+    problems.push(`/api/health leaks ${key}; keep only { ok, db } public`);
 
 const locked = await fetch(`${base}/api/overview`);
 if (locked.status !== 401) problems.push(`/api/overview without a session: expected 401, got ${locked.status}`);
@@ -31,4 +33,4 @@ if (problems.length) {
   console.error(problems.join('\n'));
   process.exit(1);
 }
-console.log(`${base}: healthy, locked, and sending security headers`);
+console.log(`${base}: healthy, locked, minimal health, and sending security headers`);

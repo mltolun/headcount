@@ -8,7 +8,7 @@ import { ApiError, audit, nowIso, sha256 } from '../lib';
 import { parseRecordType } from '../product-schedules';
 import { openDecisions, paramsError, recordResult } from '../products';
 import { evaluateGateway, isBlockedDecision, SecurityBlockedError } from '../security/gateway';
-import { redactSecrets, redactSensitive } from '../security/redact';
+import { redactSecrets, redactSecretsDeep, redactSensitive } from '../security/redact';
 
 /** The calls in docs/connect-contract.md. A product signs in with its own token, never with a session. */
 export const productRoutes = router();
@@ -34,6 +34,17 @@ const FACT_KEY = /^[A-Za-z0-9_.-]{1,60}$/;
 const DEFAULT_EXPIRY_HOURS = 72;
 const RECORD = /^[A-Za-z0-9_.-]{1,60}\/[A-Za-z0-9_.-]{1,100}$/;
 const STATUSES: ProposalStatus[] = ['done', 'failed', 'stale', 'expired', 'unsupported'];
+const LANGUAGE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
+
+function parseLanguage(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') throw new ApiError(400, 'language must be text.');
+  const text = value.trim();
+  if (!text) throw new ApiError(400, 'language cannot be empty.');
+  if (text.length > 20 || !LANGUAGE.test(text))
+    throw new ApiError(400, 'language must be a language tag such as en or pt-BR.');
+  return text;
+}
 
 function jsonBytes(value: unknown): number {
   return new TextEncoder().encode(JSON.stringify(value)).length;
@@ -68,8 +79,9 @@ function list(value: unknown, label: string): Record<string, unknown>[] {
 productRoutes.put(`${BASE}/manifest`, async (c) => {
   const source = c.get('source')!;
   const data = await body(c);
-  const product = data.product === undefined || data.product === null ? null : string(data.product, 'product', 100);
-  const language = data.language === undefined || data.language === null ? null : string(data.language, 'language', 20);
+  const product =
+    data.product === undefined || data.product === null ? null : redactSecrets(string(data.product, 'product', 100));
+  const language = parseLanguage(data.language);
   const departments = await c.env.DB.prepare('SELECT id FROM departments').all<{ id: string }>();
   const events = list(data.events, 'events').map((e) => {
     const type = string(e.type, 'An event type', 100, /^[A-Za-z0-9._-]+$/);
@@ -78,7 +90,7 @@ productRoutes.put(`${BASE}/manifest`, async (c) => {
     const department = string(e.department, `The department of ${type}`, 40);
     if (!departments.results.some((d) => d.id === department))
       throw new ApiError(400, `${department} is not a department.`);
-    const description = typeof e.description === 'string' ? e.description.slice(0, 200) : '';
+    const description = typeof e.description === 'string' ? redactSecrets(e.description.slice(0, 200)) : '';
     const kind = e.kind ?? KIND_OF[department] ?? 'question.received';
     if (!SIGNAL_TYPES.includes(kind as SignalType))
       throw new ApiError(400, `The kind of ${type} must be one of: ${SIGNAL_TYPES.join(', ')}.`);
@@ -94,13 +106,14 @@ productRoutes.put(`${BASE}/manifest`, async (c) => {
     const name = string(o.name, 'An operation name', 40, /^[a-z][a-z0-9_.]*$/);
     if (name === 'none') throw new ApiError(400, '“none” is reserved.');
     const schema = object(o.params, `The params of ${name}`);
-    const params = JSON.stringify(schema);
+    const cleanSchema = redactSecretsDeep(schema) as Record<string, unknown>;
+    const params = JSON.stringify(cleanSchema);
     if (schema.type !== 'object' || params.length > MAX_SCHEMA_CHARS || paramsError(schema as Schema, null) === null)
       throw new ApiError(400, `The params of ${name} must be a JSON Schema for an object.`);
     const hours = o.expires_after_hours ?? DEFAULT_EXPIRY_HOURS;
     return {
       name,
-      description: string(o.description, `The description of ${name}`, 300),
+      description: redactSecrets(string(o.description, `The description of ${name}`, 300)),
       params,
       expires_after_hours: numberIn(hours, 1, 720, 'expires_after_hours', true),
     };
@@ -173,6 +186,7 @@ productRoutes.post(`${BASE}/events`, async (c) => {
     value === undefined || value === null ? null : string(value, label, max);
   const recordUrl = optional(data.url, 'data.url', 500);
   const safeRecordUrl = recordUrl?.startsWith('https://') ? redactSecrets(recordUrl) : null;
+  const language = parseLanguage(data.language);
   const lines = Object.entries(facts).map(([key, value]) => `${key}: ${String(value).slice(0, 200)}`);
   const text = [data.text ?? '', lines.length ? `Facts — ${lines.join('; ')}` : ''].filter(Boolean).join('\n');
 
@@ -222,7 +236,7 @@ productRoutes.post(`${BASE}/events`, async (c) => {
       record,
       recordUrl: safeRecordUrl,
       version: optional(data.version, 'data.version', 100),
-      language: optional(data.language, 'data.language', 20),
+      language,
     },
   });
   return c.json({ duplicate: result.duplicate }, result.duplicate ? 200 : 202);

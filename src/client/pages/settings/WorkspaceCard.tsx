@@ -1,7 +1,10 @@
+import { useState } from 'react';
 import { Save, Timer } from 'lucide-react';
 import { TIMEZONES } from '@shared/catalog';
 import type { Settings } from '@shared/types';
-import { Badge, Spinner, Switch } from '../../components/ui';
+import { post } from '../../api';
+import { Badge, Spinner, Switch, useToast } from '../../components/ui';
+import { friendlyError } from '../../utils';
 import { numeric, useForm, useSave, type SettingsCardProps } from './form';
 
 const fromSettings = (s: Settings) => ({
@@ -18,6 +21,8 @@ export function WorkspaceCard({ payload, onSaved }: SettingsCardProps) {
   const [form, set] = useForm(fromSettings(s));
   const { orgName, ownerName, timezone, scheduleEnabled, retention, maxAmount } = form;
   const { saving, save: send } = useSave(onSaved);
+  const toast = useToast();
+  const [signingOut, setSigningOut] = useState(false);
   const zones = TIMEZONES.includes(s.timezone) ? TIMEZONES : [s.timezone, ...TIMEZONES];
   const dirty =
     orgName.trim() !== s.org_name ||
@@ -151,6 +156,26 @@ export function WorkspaceCard({ payload, onSaved }: SettingsCardProps) {
             Unsaved changes
           </span>
         ) : null}
+      </div>
+      <div className="settings-actions" style={{ marginTop: 10 }}>
+        <button
+          type="button"
+          className="btn"
+          disabled={signingOut}
+          onClick={async () => {
+            if (!window.confirm('Sign out every browser and device? You will need the passcode again.')) return;
+            setSigningOut(true);
+            try {
+              await post('/api/auth/logout-all');
+              window.location.assign('/');
+            } catch (err) {
+              toast.error(friendlyError(err));
+              setSigningOut(false);
+            }
+          }}
+        >
+          {signingOut ? <Spinner size={14} /> : null} Sign out everywhere
+        </button>
       </div>
     </section>
   );

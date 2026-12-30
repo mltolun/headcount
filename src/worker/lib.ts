@@ -88,6 +88,20 @@ export function safeError(err: unknown): string {
   return redactSensitive(errorMessage(err)).content.slice(0, 600);
 }
 
+export type LogLevel = 'info' | 'warn' | 'error';
+
+/** One JSON line per operational event, so Cloudflare logs can be filtered and alerted on. */
+export function logEvent(level: LogLevel, event: string, fields: Record<string, unknown> = {}): void {
+  const line = JSON.stringify({ ts: nowIso(), level, event, ...fields });
+  if (level === 'error') console.error(line);
+  else if (level === 'warn') console.warn(line);
+  else console.log(line);
+}
+
+export function logError(event: string, err: unknown, fields: Record<string, unknown> = {}): void {
+  logEvent('error', event, { ...fields, error: safeError(err) });
+}
+
 export function csvCell(value: unknown): string {
   if (value === null || value === undefined) return '';
   // Text a spreadsheet could read as a formula is prefixed; numbers are left alone.

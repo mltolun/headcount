@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Plus, RefreshCw, ShieldOff, Trash2 } from 'lucide-react';
 import type { ApiResponses } from '@shared/api';
 import type { SignalSource } from '@shared/types';
 import { api, post } from '../../api';
@@ -70,6 +70,17 @@ export function SourcesCard({
       toast.error(friendlyError(err));
     } finally {
       setRotating(null);
+    }
+  }
+
+  async function revokePrevious(source: SignalSource) {
+    if (!window.confirm(`Stop accepting ${source.name}’s old token now? The current token keeps working.`)) return;
+    try {
+      await post(`/api/sources/${source.id}/revoke-previous`, {});
+      toast.success('Old token revoked.');
+      onChanged();
+    } catch (err) {
+      toast.error(friendlyError(err));
     }
   }
 
@@ -167,7 +178,15 @@ export function SourcesCard({
                 </span>
                 {source.previous_token_expires_at ? (
                   <span className="field-hint">
-                    Old token still accepted until {formatDateTime(source.previous_token_expires_at)}.
+                    Old token still accepted until {formatDateTime(source.previous_token_expires_at)}.{' '}
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      aria-label={`Revoke old token for ${source.name}`}
+                      onClick={() => void revokePrevious(source)}
+                    >
+                      <ShieldOff size={12} /> Revoke old token
+                    </button>
                   </span>
                 ) : null}
               </span>

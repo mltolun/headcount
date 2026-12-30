@@ -79,12 +79,10 @@ beforeAll(async () => {
 });
 
 describe('auth and health', () => {
-  it('reports health without revealing secrets', async () => {
+  it('reports minimal health without revealing version, config, or secrets', async () => {
     const { status, data } = await call<Record<string, unknown>>('/api/health', { auth: false });
     expect(status).toBe(200);
-    expect(data.ok).toBe(true);
-    expect(data.db).toBe(true);
-    expect(data.auth_configured).toBe(true);
+    expect(data).toEqual({ ok: true, db: true });
     expect(JSON.stringify(data)).not.toContain('test-passcode');
   });
 
@@ -128,10 +126,22 @@ describe('auth and health', () => {
     expect(res.headers.get('content-security-policy')).toContain("default-src 'none'");
   });
 
-  it('logs out by clearing the cookie', async () => {
-    const res = await call('/api/auth/logout', { method: 'POST' });
+  it('logs out by revoking the session and clearing the cookie', async () => {
+    const oldCookie = cookie;
+    const res = await call<{ ok: boolean; revoked: boolean }>('/api/auth/logout', { method: 'POST' });
     expect(res.status).toBe(200);
+    expect(res.data).toEqual({ ok: true, revoked: true });
     expect(res.res.headers.get('set-cookie') ?? '').toContain('hc_session=');
+    // The copied cookie from before logout is no longer accepted.
+    const stale = await call('/api/settings', { auth: false, headers: { cookie: oldCookie } });
+    expect(stale.status).toBe(401);
+    // Restore the shared test session for the remaining tests.
+    const relog = await call('/api/auth/login', {
+      method: 'POST',
+      body: { password: 'test-passcode' },
+      auth: false,
+    });
+    cookie = (relog.res.headers.get('set-cookie') ?? '').split(';')[0]!;
   });
 });
 

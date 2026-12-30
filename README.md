@@ -58,6 +58,7 @@ Other local commands:
 | Command | What it does |
 | --- | --- |
 | `npm run db:reset:local` | Starts again with an empty database |
+| `npm run backup` | Saves a timestamped D1 SQL backup to `backups/` (`--local` for local state) |
 | `npm run demo:local` | Loads the example work, replacing an earlier copy |
 | `npm run dev:worker` and `npm run dev:web` | Reload on changes. Run both, then open port 5173 |
 

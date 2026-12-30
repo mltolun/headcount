@@ -172,8 +172,13 @@ describe('provider credentials and address', () => {
       ['http://api.openai.com/v1', 'https'],
       ['https://user:pass@api.openai.com/v1', 'username or password'],
       ['https://localhost:8443/v1', 'public address'],
+      ['https://intranet/v1', 'public address'],
       ['https://127.0.0.1/v1', 'public address'],
+      ['https://0.0.0.0/v1', 'public address'],
+      ['https://100.64.0.1/v1', 'public address'],
       ['https://192.168.1.10/v1', 'public address'],
+      ['https://[::1]/v1', 'public address'],
+      ['https://[::ffff:7f00:1]/v1', 'public address'],
     ]) {
       const res = await patchSettings({
         provider: 'openai_compatible',

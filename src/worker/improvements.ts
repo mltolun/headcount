@@ -9,7 +9,7 @@ import type {
   Settings,
   Verdict,
 } from '@shared/types';
-import { callModelText, type ChatMessage } from './llm';
+import { MAX_TOKENS, callModelText, type ChatMessage } from './llm';
 import { ApiError, PermanentError, audit, getSettings, newId, nowIso, parseJson, safeError, sha256 } from './lib';
 import { getAgent, getDepartment } from './repo';
 import { evaluateGateway, guardConfig, isBlockedDecision, SecurityBlockedError } from './security/gateway';
@@ -20,8 +20,12 @@ const MAX_GUIDANCE_CHARS = 6000;
 const MAX_FEEDBACK_PER_REVIEW = 8;
 const MAX_IMPROVEMENT_TOKENS = 2400;
 const RESERVED_REVIEW_TOKENS_IN = 5000;
+/** Mirrors the run reserve in engine.ts so a feedback review considers in-flight run calls too. */
+const RESERVED_RUN_TOKENS_IN = 12_000;
 /** A failed review waits before the scheduler tries it again, so a provider outage cannot spin. */
 const FEEDBACK_RETRY_MS = 15 * 60_000;
+/** A review that has not finished after this long is treated as interrupted and recovered. */
+const FEEDBACK_STALE_MS = 10 * 60_000;
 
 type ReviewStatus = ImprovementStatus;
 
@@ -349,8 +353,17 @@ function deterministicDraft(agent: Agent, feedback: SafeFeedbackRow[]): CoachDra
   };
 }
 
-async function ensureFeedbackBudget(env: Env, settings: Settings): Promise<void> {
-  const now = new Date();
+function reviewReserve(settings: Settings): number {
+  return (
+    (RESERVED_REVIEW_TOKENS_IN * settings.price_in_usd + MAX_IMPROVEMENT_TOKENS * settings.price_out_usd) / 1_000_000
+  );
+}
+
+function runReserve(settings: Settings): number {
+  return (RESERVED_RUN_TOKENS_IN * settings.price_in_usd + MAX_TOKENS * settings.price_out_usd) / 1_000_000;
+}
+
+async function budgetLimitError(env: Env, settings: Settings, now: Date): Promise<PermanentError | null> {
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
   const dayStart = `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
   const runs = await env.DB.prepare(
@@ -367,20 +380,97 @@ async function ensureFeedbackBudget(env: Env, settings: Settings): Promise<void>
   )
     .bind(dayStart, monthStart)
     .first<{ spend: number; calls: number }>();
-  const spend = Number(runs?.spend ?? 0) + Number(reviews?.spend ?? 0);
   const calls = Number(runs?.calls ?? 0) + Number(reviews?.calls ?? 0);
   if (calls >= settings.daily_run_limit) {
-    throw new PermanentError(
+    return new PermanentError(
       `The daily limit of ${settings.daily_run_limit} live calls is reached. Raise it in Settings or wait until midnight UTC.`,
     );
   }
-  const reserve =
-    (RESERVED_REVIEW_TOKENS_IN * settings.price_in_usd + MAX_IMPROVEMENT_TOKENS * settings.price_out_usd) / 1_000_000;
-  if (spend + reserve > settings.monthly_budget_usd) {
-    throw new PermanentError(
+  const spend = Number(runs?.spend ?? 0) + Number(reviews?.spend ?? 0);
+  if (spend + reviewReserve(settings) > settings.monthly_budget_usd) {
+    return new PermanentError(
       `The monthly budget of $${settings.monthly_budget_usd} has no room for another feedback review. Raise it in Settings or wait for next month.`,
     );
   }
+  return null;
+}
+
+interface ClaimedReview {
+  row: ReviewRow;
+  settings: Settings;
+  reserve: number;
+}
+
+/**
+ * Claim a queued review and reserve budget in one conditional UPDATE, so concurrent reviews and runs cannot
+ * both pass the same limits. On a limit failure the queued review is marked failed with a readable reason.
+ */
+async function claimReview(env: Env, reviewId: string, now = new Date()): Promise<ClaimedReview | null> {
+  const row = await env.DB.prepare(`${REVIEW_SELECT} WHERE fr.id = ?`).bind(reviewId).first<ReviewRow>();
+  if (!row || row.status !== 'queued') return null;
+  const settings = await getSettings(env);
+  const nowText = now.toISOString();
+  if (settings.provider === 'simulation') {
+    const claimed = await env.DB.prepare(
+      `UPDATE agent_feedback_reviews SET status = 'running', started_at = ?, attempts = attempts + 1,
+         provider = 'simulation', model = 'simulation', cost_usd = 0, error = NULL
+       WHERE id = ? AND status = 'queued'`,
+    )
+      .bind(nowText, reviewId)
+      .run();
+    return claimed.meta.changes ? { row, settings, reserve: 0 } : null;
+  }
+
+  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+  const dayStart = `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
+  const reserve = reviewReserve(settings);
+  const runsReserve = runReserve(settings);
+  const live = "provider IN ('workers_ai', 'openai_compatible')";
+  const claimed = await env.DB.prepare(
+    `UPDATE agent_feedback_reviews
+       SET status = 'running', started_at = ?1, attempts = attempts + 1, provider = ?2, model = ?3,
+           cost_usd = ?4, error = NULL
+     WHERE id = ?5 AND status = 'queued'
+       AND (
+         (SELECT COALESCE(SUM(attempts), 0) FROM runs WHERE ${live} AND started_at >= ?6)
+         + (SELECT COUNT(*) FROM agent_feedback_reviews WHERE ${live} AND created_at >= ?7 AND started_at >= ?6)
+       ) < ?8
+       AND (
+         (SELECT COALESCE(SUM(cost_usd), 0) FROM runs WHERE ${live} AND created_at >= ?7)
+         + ?10 * (SELECT COUNT(*) FROM runs WHERE ${live} AND status = 'running')
+         + ?4
+         + (SELECT COALESCE(SUM(cost_usd), 0) FROM agent_feedback_reviews
+              WHERE ${live} AND created_at >= ?7 AND id != ?5)
+       ) <= ?9`,
+  )
+    .bind(
+      nowText,
+      settings.provider,
+      settings.model,
+      reserve,
+      reviewId,
+      dayStart,
+      monthStart,
+      settings.daily_run_limit,
+      settings.monthly_budget_usd,
+      runsReserve,
+    )
+    .run();
+  if (claimed.meta.changes) return { row, settings, reserve };
+  const stillQueued = await env.DB.prepare(
+    "SELECT 1 AS ok FROM agent_feedback_reviews WHERE id = ? AND status = 'queued'",
+  )
+    .bind(reviewId)
+    .first();
+  if (!stillQueued) return null;
+  const limit = await budgetLimitError(env, settings, now);
+  if (!limit) return null;
+  await env.DB.prepare(
+    "UPDATE agent_feedback_reviews SET status = 'failed', error = ?, finished_at = ? WHERE id = ? AND status = 'queued'",
+  )
+    .bind(limit.message.slice(0, 600), nowIso(), reviewId)
+    .run();
+  return null;
 }
 
 async function finishReview(
@@ -467,22 +557,12 @@ async function failReview(
   );
 }
 
-async function claimReview(env: Env, reviewId: string): Promise<ReviewRow | null> {
-  const row = await env.DB.prepare(`${REVIEW_SELECT} WHERE fr.id = ?`).bind(reviewId).first<ReviewRow>();
-  if (!row || row.status !== 'queued') return null;
-  const claimed = await env.DB.prepare(
-    "UPDATE agent_feedback_reviews SET status = 'running', started_at = ?, attempts = attempts + 1, error = NULL WHERE id = ? AND status = 'queued'",
-  )
-    .bind(nowIso(), reviewId)
-    .run();
-  if (!claimed.meta.changes) return null;
-  return row;
-}
-
 /** Read the feedback, ask the configured model (or Simulation) for a guidance update, and record it. */
 export async function executeFeedbackReview(env: Env, reviewId: string): Promise<void> {
-  const row = await claimReview(env, reviewId);
-  if (!row) return;
+  const claimed = await claimReview(env, reviewId);
+  if (!claimed) return;
+  const row = claimed.row;
+  const settings = claimed.settings;
   let agentName = row.agent_name || '';
   let readings: ReviewReadings | null = null;
   try {
@@ -491,7 +571,6 @@ export async function executeFeedbackReview(env: Env, reviewId: string): Promise
     agentName = agent.name;
     const dept = await getDepartment(env, agent.department_id);
     const rawFeedback = await listUnseenFeedback(env, agent.id, MAX_FEEDBACK_PER_REVIEW);
-    const settings = await getSettings(env);
 
     if (!rawFeedback.length) {
       await finishReview(env, row, {
@@ -510,8 +589,13 @@ export async function executeFeedbackReview(env: Env, reviewId: string): Promise
       draft = deterministicDraft(agent, feedback);
       readings = { provider: 'simulation', model: 'simulation', tokens_in: 0, tokens_out: 0, cost_usd: 0 };
     } else {
-      await ensureFeedbackBudget(env, settings);
-      readings = { provider: settings.provider, model: settings.model, tokens_in: 0, tokens_out: 0, cost_usd: 0 };
+      readings = {
+        provider: settings.provider,
+        model: settings.model,
+        tokens_in: 0,
+        tokens_out: 0,
+        cost_usd: claimed.reserve,
+      };
       const result = await callModelText({
         env,
         settings,
@@ -653,11 +737,45 @@ async function createReview(env: Env, agentId: string, now = new Date()): Promis
   return saved.meta.changes ? reviewId : null;
 }
 
+/** Fail reviews left queued or running by a crashed/evicted worker so they cannot block future reviews. */
+export async function recoverStaleFeedbackReviews(env: Env, now = new Date()): Promise<string[]> {
+  const nowText = now.toISOString();
+  const cutoff = new Date(now.getTime() - FEEDBACK_STALE_MS).toISOString();
+  const recovered: string[] = [];
+  const running = await env.DB.prepare(
+    `UPDATE agent_feedback_reviews
+       SET status = 'failed', error = 'The feedback review was interrupted before finishing.', finished_at = ?
+     WHERE status = 'running' AND started_at IS NOT NULL AND started_at < ? RETURNING id, agent_id`,
+  )
+    .bind(nowText, cutoff)
+    .all<{ id: string; agent_id: string }>();
+  const queued = await env.DB.prepare(
+    `UPDATE agent_feedback_reviews
+       SET status = 'failed', error = 'The feedback review was never picked up by a worker.', finished_at = ?
+     WHERE status = 'queued' AND created_at < ? RETURNING id, agent_id`,
+  )
+    .bind(nowText, cutoff)
+    .all<{ id: string; agent_id: string }>();
+  for (const row of [...running.results, ...queued.results]) {
+    recovered.push(row.id);
+    await audit(
+      env,
+      'system',
+      'feedback.recovered',
+      'agent',
+      row.agent_id,
+      `Recovered stuck feedback review ${row.id}`,
+    );
+  }
+  return recovered;
+}
+
 /**
  * Called by the scheduler: start at most one background review at a time, and only for an agent with
  * new, actionable feedback and no open suggestion or recent failure.
  */
 export async function queueNextFeedbackReview(env: Env, now = new Date()): Promise<AgentImprovement | null> {
+  await recoverStaleFeedbackReviews(env, now);
   const active = await env.DB.prepare(
     "SELECT 1 AS ok FROM agent_feedback_reviews WHERE status IN ('queued', 'running') LIMIT 1",
   ).first<{ ok: number }>();
@@ -695,6 +813,7 @@ export async function queueNextFeedbackReview(env: Env, now = new Date()): Promi
 export async function requestImprovementReview(env: Env, agentId: string): Promise<AgentImprovement> {
   const agent = await getAgent(env, agentId);
   if (!agent || !agent.added) throw new ApiError(404, 'Agent not found.');
+  await recoverStaleFeedbackReviews(env, new Date());
   const existing = await openReviewForAgent(env, agentId);
   if (existing) return existing;
   const feedback = await listUnseenFeedback(env, agentId, 1);

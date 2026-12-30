@@ -377,6 +377,36 @@ test('feedback becomes a reviewable guidance suggestion and can be applied', asy
   await expectAccessible(page);
 });
 
+test('health is minimal and a rotated tool token can be revoked immediately', async ({ page }) => {
+  await signIn(page);
+  const health = await page.request.get('/api/health');
+  expect(health.status()).toBe(200);
+  expect(await health.json()).toEqual({ ok: true, db: true });
+  await page.goto('/settings#connect');
+  const name = `Rotary tool ${Date.now()}`;
+  await page.getByLabel('Tool name').fill(name);
+  await page.getByRole('button', { name: 'Create token' }).click();
+  await expect(page.getByText('Copy it now, it is not shown again.')).toBeVisible();
+  page.on('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: `Rotate token for ${name}` }).click();
+  await expect(page.getByText(`Rotary tool`, { exact: false }).first()).toBeVisible();
+  const revoke = page.getByRole('button', { name: `Revoke old token for ${name}` });
+  await expect(revoke).toBeVisible();
+  await revoke.click();
+  await expect(page.getByText('Old token revoked.')).toBeVisible();
+  await expect(page.getByRole('button', { name: `Revoke old token for ${name}` })).toHaveCount(0);
+  await expectAccessible(page);
+});
+
+test('signing out everywhere revokes the session and returns to sign in', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/settings');
+  page.on('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Sign out everywhere' }).click();
+  await expect(page.getByLabel(/passcode/i).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
+});
+
 // Last, because it removes the data the other tests read.
 test('the workspace can be started for real from Settings', async ({ page }) => {
   await signIn(page);
