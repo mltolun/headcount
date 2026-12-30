@@ -1,6 +1,6 @@
 # `@headcount/connect`
 
-A dependency-free client for Headcount's [Connect contract](../../docs/connect-contract.md). It wraps the five calls a product makes: register a manifest, send CloudEvents, poll decisions, report operation results, and erase deleted subjects.
+A dependency-free client for Headcount's [Connect contract](../../docs/connect-contract.md). It wraps the calls a product makes: register a manifest, send CloudEvents, save bounded subject context, poll decisions, report operation results, and erase deleted subjects.
 
 The client holds only the Headcount-issued connected-tool token. It does not hold credentials for your email, database, or other systems, and it does not carry out actions. Your application does that after the owner approves an operation.
 
@@ -105,6 +105,19 @@ await headcount.putManifest({
 
 For these decisions, `event_id` is `<type>@<window>`, `subject` is `<record_type>/<window>`, and `version` is the compact UTC window timestamp.
 
+### Save context for a record
+
+```js
+await headcount.putContext('message', message.id, {
+  summary: 'Customer is on the Pro plan.',
+  facts: { plan: message.customer_plan, seats: message.seats },
+  recent: [{ title: 'Earlier email', text: 'Asked about exporting notes.' }],
+  ttl_seconds: 86400,
+});
+```
+
+The snapshot is bounded (8 KB, up to 20 facts, 10 recent items), redacted before storage, treated as untrusted background, expires on its own, and is erased by `deleteSubject`. The call stores it for your tool and that subject only; there is no read-back call.
+
 ### Erase a deleted record
 
 ```js
@@ -117,6 +130,7 @@ Type declarations are in [`index.d.ts`](./index.d.ts). The package has no depend
 
 - `putManifest(manifest)` — `PUT /api/connect/v1/manifest`.
 - `sendEvent(event)` — `POST /api/connect/v1/events` with a CloudEvent. Reuse the event id when retrying the same record.
+- `putContext(type, id, snapshot)` — `PUT /api/connect/v1/subjects/{type}/{id}/context` for a bounded, redacted snapshot with a TTL.
 - `decisions()` — `GET /api/connect/v1/decisions`.
 - `reportResult(operationId, result)` — `POST /api/connect/v1/results`.
 - `deleteSubject(type, id)` — `DELETE /api/connect/v1/subjects/{type}/{id}` when a product record is deleted.
@@ -129,4 +143,4 @@ The client retries network errors, `408`, `429`, and `5xx` responses up to `maxA
 - Make `onOperation` idempotent. Operation ids are stable across retries; use one as your send/execute idempotency key.
 - Check expiry and the returned `version` against your current record, and validate the operation name and parameters before acting. The client does not know your data model.
 - Keep every operation behind the owner's approval. Version 1 of the contract always requires approval.
-- Store only the token in the connector or app. Never give Headcount your database, email, or hosting credentials.
+- Store only the token in the connector or app. Never give Headcount your database, email, or hosting credentials. To replace a token in **Settings → Connect**, rotate it and deploy the new token during the overlap window; both keys work until the shown expiry.

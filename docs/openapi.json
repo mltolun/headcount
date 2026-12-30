@@ -2414,6 +2414,14 @@
                     "items": {
                       "type": "object"
                     }
+                  },
+                  "product": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "language": {
+                    "type": "string",
+                    "maxLength": 20
                   }
                 }
               }
@@ -3400,6 +3408,212 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/sources/{id}/rotate": {
+      "post": {
+        "summary": "Rotate a connected tool token while keeping the old key valid during an overlap window",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "overlap_hours": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 168
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "New token and updated tool; the old token works until previous_token_expires_at",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "source": {
+                      "$ref": "#/components/schemas/SignalSource"
+                    },
+                    "token": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "token"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/connect/v1/subjects/{type}/{id}/context": {
+      "put": {
+        "summary": "Store a bounded, redacted context snapshot for one subject until it expires",
+        "security": [
+          {
+            "productToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "type",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "summary": {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  "facts": {
+                    "type": "object",
+                    "maxProperties": 20,
+                    "additionalProperties": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  },
+                  "recent": {
+                    "type": "array",
+                    "maxItems": 10,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string",
+                              "maxLength": 200
+                            },
+                            "text": {
+                              "type": "string",
+                              "maxLength": 500
+                            }
+                          },
+                          "required": [
+                            "title"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  },
+                  "ttl_seconds": {
+                    "type": "integer",
+                    "minimum": 60,
+                    "maximum": 2592000
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stored until expires_at",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "stored": {
+                      "type": "boolean"
+                    },
+                    "expires_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "stored",
+                    "expires_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -5648,6 +5862,39 @@
               "null"
             ]
           },
+          "last_seen_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Last authenticated request from any token of this tool."
+          },
+          "previous_token_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "While a rotated-out token still works, when its overlap window ends."
+          },
+          "manifest_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the tool last sent its manifest, and the optional product/language it declared."
+          },
+          "manifest_product": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "manifest_language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "events": {
             "type": "array",
             "items": {
@@ -5800,6 +6047,11 @@
           "mask",
           "created_at",
           "last_used_at",
+          "last_seen_at",
+          "previous_token_expires_at",
+          "manifest_at",
+          "manifest_product",
+          "manifest_language",
           "events",
           "operations"
         ],

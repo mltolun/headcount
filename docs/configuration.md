@@ -207,7 +207,7 @@ These are suggestions: an agent you add starts only with the work you choose for
 
 ### Connected apps and events
 
-Headcount accepts work from outside only through the [connect contract](connect-contract.md). A connected app or website creates a token in **Settings → Connect**, declares its events and operations with `PUT /api/connect/v1/manifest` (or the owner configures a case in Settings → Connect), and sends CloudEvents with `POST /api/connect/v1/events`. Each accepted event is stored as a signal and starts the agents the owner assigned to that event.
+Headcount accepts work from outside only through the [connect contract](connect-contract.md). A connected app or website creates a token in **Settings → Connect**, declares its events and operations with `PUT /api/connect/v1/manifest` (or the owner configures a case in Settings → Connect), and sends CloudEvents with `POST /api/connect/v1/events`. Each accepted event is stored as a signal and starts the agents the owner assigned to that event. A tool can also save a bounded, redacted context snapshot for one subject with `PUT /api/connect/v1/subjects/{type}/{id}/context`; it expires on its own and is erased with the subject. The tool list shows each tool's last-seen time, manifest time and declared labels. Owners can rotate a token with an overlap window, so replacing the key does not lose unfetched decisions.
 
 The owner can create a case and its agent together; if either part fails, neither is saved. A connected tool's event can only propose operations assigned to its acting agent for that event. A case can also run on a schedule: Headcount starts it, the agent reads recent signals, and its approved output becomes a decision the tool fetches by polling. The product fetches decisions with `GET /api/connect/v1/decisions`, carries out approved operations with its own credentials, and reports what happened with `POST /api/connect/v1/results`. Headcount makes no outbound webhook calls: it never posts approved actions, alerts, or decision notices anywhere. Polling is the only way a product learns about a decision, and a decision stays on the list until the product reports a final result.
 
@@ -393,8 +393,9 @@ All `/api/*` routes require a valid `hc_session` cookie, except `/api/health`, `
 | `POST /api/signals/import` | Body `{ type, items: [{ title, body?, subject?, n? }], mask? }`, up to 100 items; starts no runs. `n` tells identical rows apart |
 | `GET /api/connect` | Setup checklist, connected tools, and the newest signals |
 | `POST /api/sources` | Body `{ name, mask? }`; returns the tool's token once (`201`) |
+| `POST /api/sources/:id/rotate` | Body `{ overlap_hours? }` (1–168, default 24); returns a new tool token once while the previous token remains valid until `previous_token_expires_at` |
 | `POST /api/sources/:id/cases` | Body `{ type, description, department, kind?, operation?, agent?, trigger?, schedule_cron?, schedule_tz?, record_type? }`; configures an event or scheduled output case on a tool (`201`). A scheduled case needs `operation`, `agent`, `schedule_cron`, and `schedule_tz` |
-| `DELETE /api/sources/:id` | Removes a tool and its token |
+| `DELETE /api/sources/:id` | Removes a tool and its tokens |
 | `GET /api/export/runs.csv?window=` | CSV of runs (optional window in days, up to 5,000 rows) |
 | `GET /api/export/evaluations.csv` | CSV of evaluations (up to 5,000 rows) |
 | `GET /api/security/events` | Paginated security audit events (hashes and metadata, not content) |

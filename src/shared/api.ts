@@ -104,10 +104,12 @@ export interface ApiResponses {
   };
   'POST /api/connect/v1/results': { ok: boolean; recorded_at: string };
   'DELETE /api/connect/v1/subjects/{type}/{id}': { erased: number };
+  'PUT /api/connect/v1/subjects/{type}/{id}/context': { stored: boolean; expires_at: string };
   'POST /api/signals/import': { imported: number; duplicates: number };
   'GET /api/connect': ConnectResponse;
   'POST /api/sources': { source: SignalSource; token: string };
   'POST /api/sources/{id}/cases': CaseCreationResponse;
+  'POST /api/sources/{id}/rotate': { source: SignalSource; token: string };
   'DELETE /api/sources/{id}': { ok: boolean };
   'GET /api/security/events': SecurityEventListResponse;
   'GET /api/security/quarantine': QuarantineListResponse;

@@ -1,12 +1,14 @@
 import type { Schema } from '@cfworker/json-schema';
 import { SIGNAL_TYPES, type SignalType } from '@shared/catalog';
+import { mask } from '@shared/mask';
 import type { ProposalStatus } from '@shared/types';
 import { eraseRecord, findSignalByKey, ingestSignal, signalKey } from '../engine';
 import { body, numberIn, router } from '../http';
 import { ApiError, audit, nowIso, sha256 } from '../lib';
 import { parseRecordType } from '../product-schedules';
 import { openDecisions, paramsError, recordResult } from '../products';
-import { redactSecrets } from '../security/redact';
+import { evaluateGateway, isBlockedDecision, SecurityBlockedError } from '../security/gateway';
+import { redactSecrets, redactSensitive } from '../security/redact';
 
 /** The calls in docs/connect-contract.md. A product signs in with its own token, never with a session. */
 export const productRoutes = router();
@@ -22,9 +24,28 @@ const BASE = '/api/connect/v1';
 const MAX_DECLARED = 20;
 const MAX_SCHEMA_CHARS = 4000;
 const MAX_EVENT_BYTES = 16_000;
+const MAX_CONTEXT_BYTES = 8_000;
+const MAX_CONTEXT_FACTS = 20;
+const MAX_CONTEXT_RECENT = 10;
+const MIN_CONTEXT_TTL_SECONDS = 60;
+const MAX_CONTEXT_TTL_SECONDS = 30 * 24 * 60 * 60;
+const DEFAULT_CONTEXT_TTL_SECONDS = 24 * 60 * 60;
+const FACT_KEY = /^[A-Za-z0-9_.-]{1,60}$/;
 const DEFAULT_EXPIRY_HOURS = 72;
 const RECORD = /^[A-Za-z0-9_.-]{1,60}\/[A-Za-z0-9_.-]{1,100}$/;
 const STATUSES: ProposalStatus[] = ['done', 'failed', 'stale', 'expired', 'unsupported'];
+
+function jsonBytes(value: unknown): number {
+  return new TextEncoder().encode(JSON.stringify(value)).length;
+}
+
+function optionalText(value: unknown, label: string, max: number): string {
+  if (value === undefined || value === null) return '';
+  if (typeof value !== 'string') throw new ApiError(400, `${label} must be text.`);
+  const text = value.trim();
+  if (text.length > max) throw new ApiError(400, `${label} must be under ${max.toLocaleString('en-US')} characters.`);
+  return text;
+}
 
 function object(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value))
@@ -47,6 +68,8 @@ function list(value: unknown, label: string): Record<string, unknown>[] {
 productRoutes.put(`${BASE}/manifest`, async (c) => {
   const source = c.get('source')!;
   const data = await body(c);
+  const product = data.product === undefined || data.product === null ? null : string(data.product, 'product', 100);
+  const language = data.language === undefined || data.language === null ? null : string(data.language, 'language', 20);
   const departments = await c.env.DB.prepare('SELECT id FROM departments').all<{ id: string }>();
   const events = list(data.events, 'events').map((e) => {
     const type = string(e.type, 'An event type', 100, /^[A-Za-z0-9._-]+$/);
@@ -87,6 +110,9 @@ productRoutes.put(`${BASE}/manifest`, async (c) => {
     throw new ApiError(400, 'An operation is listed twice.');
 
   await c.env.DB.batch([
+    c.env.DB.prepare(
+      'UPDATE signal_sources SET manifest_at = ?, manifest_product = ?, manifest_language = ? WHERE id = ?',
+    ).bind(nowIso(), product, language, source.id),
     c.env.DB.prepare(
       "DELETE FROM product_events WHERE source_id = ? AND origin = 'manifest' AND type NOT IN (SELECT value FROM json_each(?))",
     ).bind(source.id, JSON.stringify(events.map((e) => e.type))),
@@ -224,6 +250,102 @@ productRoutes.post(`${BASE}/results`, async (c) => {
   });
   if (changed) await audit(c.env, 'signal', `operation.${status}`, 'operation', id, `${source.name}: ${name}`);
   return c.json({ ok: true, recorded_at: nowIso() });
+});
+
+productRoutes.put(`${BASE}/subjects/:type/:id/context`, async (c) => {
+  const source = c.get('source')!;
+  const record = `${c.req.param('type')}/${c.req.param('id')}`;
+  if (!RECORD.test(record)) throw new ApiError(400, 'The subject must be a type and id, such as message/812.');
+  const data = await body(c);
+  const summary = optionalText(data.summary, 'summary', 1000);
+  if (data.facts !== undefined && data.facts !== null && (typeof data.facts !== 'object' || Array.isArray(data.facts)))
+    throw new ApiError(400, 'facts must be an object of short values.');
+  const rawFacts: Record<string, string> = {};
+  if (data.facts && typeof data.facts === 'object' && !Array.isArray(data.facts)) {
+    const entries = Object.entries(data.facts as Record<string, unknown>);
+    if (entries.length > MAX_CONTEXT_FACTS)
+      throw new ApiError(400, `facts may list up to ${MAX_CONTEXT_FACTS} entries.`);
+    for (const [key, value] of entries) {
+      if (!FACT_KEY.test(key))
+        throw new ApiError(400, 'Each fact key must be 1–60 letters, digits, dots, dashes, or underscores.');
+      if (typeof value === 'string') {
+        const text = value.trim();
+        if (!text || text.length > 500) throw new ApiError(400, `The value of ${key} must be 1–500 characters.`);
+        rawFacts[key] = text;
+      } else if (typeof value === 'number' && Number.isFinite(value)) {
+        rawFacts[key] = String(value);
+      } else if (typeof value === 'boolean') {
+        rawFacts[key] = String(value);
+      } else {
+        throw new ApiError(400, `The value of ${key} must be text, a number, or true or false.`);
+      }
+    }
+  }
+  const recent: { title: string; text: string }[] = [];
+  if (data.recent !== undefined && data.recent !== null) {
+    if (!Array.isArray(data.recent)) throw new ApiError(400, 'recent must be a list of items.');
+    if (data.recent.length > MAX_CONTEXT_RECENT)
+      throw new ApiError(400, `recent may list up to ${MAX_CONTEXT_RECENT} items.`);
+    for (const [index, raw] of data.recent.entries()) {
+      if (typeof raw === 'string') {
+        const title = raw.trim();
+        if (!title || title.length > 200) throw new ApiError(400, `recent[${index}] must be 1–200 characters.`);
+        recent.push({ title, text: '' });
+      } else if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        const item = raw as Record<string, unknown>;
+        const title = optionalText(item.title, `recent[${index}].title`, 200);
+        if (!title) throw new ApiError(400, `recent[${index}].title is required.`);
+        recent.push({ title, text: optionalText(item.text, `recent[${index}].text`, 500) });
+      } else {
+        throw new ApiError(400, `recent[${index}] must be text or an object with a title.`);
+      }
+    }
+  }
+  if (!summary && !Object.keys(rawFacts).length && !recent.length)
+    throw new ApiError(400, 'Provide a summary, facts, or recent items.');
+  const ttlSeconds =
+    data.ttl_seconds === undefined
+      ? DEFAULT_CONTEXT_TTL_SECONDS
+      : numberIn(data.ttl_seconds, MIN_CONTEXT_TTL_SECONDS, MAX_CONTEXT_TTL_SECONDS, 'ttl_seconds', true);
+  const snapshot = { summary, facts: rawFacts, recent };
+  if (jsonBytes(snapshot) > MAX_CONTEXT_BYTES)
+    throw new ApiError(
+      413,
+      `A subject context snapshot must be under ${MAX_CONTEXT_BYTES.toLocaleString('en-US')} bytes.`,
+    );
+  const gated = await evaluateGateway(c.env, {
+    source: source.name,
+    kind: 'subject_context',
+    stage: 'ingest',
+    trust: 'untrusted',
+    content: source.mask ? mask(JSON.stringify(snapshot)) : JSON.stringify(snapshot),
+    ref: { sourceId: source.id, record },
+  });
+  if (isBlockedDecision(gated.decision)) throw new SecurityBlockedError(gated);
+  const clean = (text: string) => (text ? redactSensitive(source.mask ? mask(text) : text).content : text);
+  const sanitized = {
+    summary: clean(summary),
+    facts: Object.fromEntries(Object.entries(rawFacts).map(([key, value]) => [key, clean(value)])),
+    recent: recent.map((item) => ({ title: clean(item.title), text: clean(item.text) })),
+  };
+  const serialized = JSON.stringify(sanitized);
+  const bytes = new TextEncoder().encode(serialized).length;
+  if (bytes > MAX_CONTEXT_BYTES)
+    throw new ApiError(
+      413,
+      `A subject context snapshot must be under ${MAX_CONTEXT_BYTES.toLocaleString('en-US')} bytes.`,
+    );
+  const now = Date.now();
+  const expiresAt = new Date(now + ttlSeconds * 1000).toISOString();
+  await c.env.DB.prepare(
+    `INSERT INTO product_subject_context (source_id, record, snapshot, bytes, updated_at, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(source_id, record) DO UPDATE SET snapshot = excluded.snapshot, bytes = excluded.bytes,
+       updated_at = excluded.updated_at, expires_at = excluded.expires_at`,
+  )
+    .bind(source.id, record, serialized, bytes, new Date(now).toISOString(), expiresAt)
+    .run();
+  return c.json({ stored: true, expires_at: expiresAt });
 });
 
 productRoutes.delete(`${BASE}/subjects/:type/:id`, async (c) => {

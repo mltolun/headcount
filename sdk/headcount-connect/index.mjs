@@ -1,6 +1,6 @@
 // A small, dependency-free client for the Headcount Connect contract.
-// It registers a manifest, sends CloudEvents, polls decisions, reports results and erases subjects.
-// See docs/connect-app.md for the full loop and sdk/headcount-connect/README.md for the API.
+// It registers a manifest, sends CloudEvents, saves subject context, polls decisions, reports results
+// and erases subjects. See docs/connect-app.md for the full loop and sdk/headcount-connect/README.md for the API.
 
 const RETRYABLE = new Set([408, 429, 500, 502, 503, 504]);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -100,6 +100,26 @@ export class HeadcountConnectClient {
       contentType: 'application/cloudevents+json',
       body: { specversion: '1.0', ...event },
     });
+  }
+
+  /**
+   * Save a bounded snapshot of facts and recent items for one subject. Headcount redacts personal data,
+   * applies the TTL, and erases it with deleteSubject.
+   * @param {string} type the subject type, such as `message`
+   * @param {string | number} id the record id within that type
+   * @param {{ summary?: string, facts?: Record<string, string | number | boolean>, recent?: (string | { title: string, text?: string })[], ttl_seconds?: number }} snapshot
+   */
+  async putContext(type, id, snapshot) {
+    if (!type || id === undefined || id === null || id === '') {
+      throw new TypeError('putContext needs a subject type and id.');
+    }
+    if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) {
+      throw new TypeError('putContext needs a snapshot object.');
+    }
+    return this.request(
+      `/api/connect/v1/subjects/${encodeURIComponent(String(type))}/${encodeURIComponent(String(id))}/context`,
+      { method: 'PUT', body: snapshot },
+    );
   }
 
   /** Decisions that the product has not finished reporting on, oldest first. */

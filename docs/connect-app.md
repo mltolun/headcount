@@ -6,7 +6,7 @@ For the protocol details, see the [connect contract](connect-contract.md). The [
 
 ## 1. Copy the client
 
-Copy [`sdk/headcount-connect/index.mjs`](../sdk/headcount-connect/index.mjs) into your app as `headcount-connect.mjs`, or use the package from [`sdk/headcount-connect`](../sdk/headcount-connect/README.md). The client needs only `fetch` and a connected tool token from **Settings → Connect**.
+Copy [`sdk/headcount-connect/index.mjs`](../sdk/headcount-connect/index.mjs) into your app as `headcount-connect.mjs`, or use the package from [`sdk/headcount-connect`](../sdk/headcount-connect/README.md). The client needs only `fetch` and a connected tool token from **Settings → Connect**. To replace the token later, press **Rotate token** for the tool, put the new token into the app during the overlap window, and keep the old token until the shown expiry. Both tokens work for the same tool until then.
 
 ```js
 import { HeadcountConnectClient } from './headcount-connect.mjs';
@@ -73,6 +73,19 @@ await headcount.sendEvent({
 ```
 
 Reuse the same `id` when retrying the same record. Headcount answers `202` when accepted and `200` when it already had that event. If the record changes, keep the same `subject` but send a new event id and a new `version` (for example, include the version in the id).
+
+If the draft needs a little background about the record, save a bounded snapshot for the same subject:
+
+```js
+await headcount.putContext('message', message.id, {
+  summary: 'Customer is on the Pro plan.',
+  facts: { plan: message.customer_plan, seats: message.seats },
+  recent: [{ title: 'Earlier email', text: 'Asked about exporting notes.' }],
+  ttl_seconds: 86400,
+});
+```
+
+Keep it small (under 8 KB), avoid names, addresses, and payment details, and treat it as out of date: Headcount redacts it before storing, shows it to an agent only for that subject and tool, and treats it as untrusted background. It expires after `ttl_seconds` (up to 30 days, 24 hours by default) and is erased by `deleteSubject`.
 
 ## 4. Fetch decisions and carry out approved operations
 

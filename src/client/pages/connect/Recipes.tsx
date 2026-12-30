@@ -67,8 +67,9 @@ await client.processDecisions({
           operation on here after it appears.
         </li>
         <li>
-          Copy <code>sdk/headcount-connect/index.mjs</code> into your app, or make the five calls it wraps: manifest,
-          events, decisions, results, and subject deletion. The SDK signs nothing on your side and retries safe calls.
+          Copy <code>sdk/headcount-connect/index.mjs</code> into your app, or make the calls it wraps: manifest, events,
+          optional subject context, decisions, results, subject deletion, and token rotation in Connect. The SDK signs
+          nothing on your side and retries safe calls.
         </li>
         <li>
           The snippet below registers a manifest, sends one event, and processes decisions. Replace the URL and token

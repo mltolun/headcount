@@ -9,7 +9,7 @@ import { newSourceToken } from '../auth';
 import { humanCron, nextCronRun } from '../cron';
 import { insertCustomAgentStatement, prepareCustomAgent, rethrowNameConflict } from '../custom-agents';
 import { importSignals } from '../engine';
-import { body, boolean, router } from '../http';
+import { body, boolean, numberIn, router } from '../http';
 import { ApiError, audit, getSettings, newId, nowIso } from '../lib';
 import { parseRecordType, parseScheduleCron, parseScheduleTimezone } from '../product-schedules';
 import { paramsError } from '../products';
@@ -32,9 +32,17 @@ const DEFAULT_REPLY_PARAMS = {
 };
 
 async function listSources(env: Env): Promise<SignalSource[]> {
+  const now = nowIso();
   const { results } = await env.DB.prepare(
-    'SELECT id, name, mask, created_at, last_used_at FROM signal_sources ORDER BY created_at',
-  ).all<Omit<SignalSource, 'mask' | 'events' | 'operations'> & { mask: number }>();
+    `SELECT id, name, mask, created_at, last_used_at, last_seen_at, previous_expires_at, manifest_at,
+            manifest_product, manifest_language
+     FROM signal_sources ORDER BY created_at`,
+  ).all<
+    Omit<SignalSource, 'mask' | 'events' | 'operations' | 'previous_token_expires_at'> & {
+      mask: number;
+      previous_expires_at: string | null;
+    }
+  >();
   const events = await env.DB.prepare(
     `SELECT source_id, type, department, description, kind, origin, trigger, schedule_cron, schedule_tz,
             next_run_at, record_type
@@ -50,9 +58,10 @@ async function listSources(env: Env): Promise<SignalSource[]> {
   const { results: scopes } = await env.DB.prepare(
     'SELECT source_id, type, agent_id, operation_name FROM product_event_agent_operations ORDER BY operation_name',
   ).all<{ source_id: string; type: string; agent_id: string; operation_name: string }>();
-  return results.map((s) => ({
+  return results.map(({ previous_expires_at, ...s }) => ({
     ...s,
     mask: s.mask === 1,
+    previous_token_expires_at: previous_expires_at && previous_expires_at > now ? previous_expires_at : null,
     events: events.results
       .filter((e) => e.source_id === s.id)
       .map(({ source_id, ...e }) => ({
@@ -332,6 +341,11 @@ connectRoutes.post('/api/sources', async (c) => {
     mask: hide,
     created_at: nowIso(),
     last_used_at: null,
+    last_seen_at: null,
+    previous_token_expires_at: null,
+    manifest_at: null,
+    manifest_product: null,
+    manifest_language: null,
     events: [],
     operations: [],
   };
@@ -346,6 +360,28 @@ connectRoutes.post('/api/sources', async (c) => {
     throw new ApiError(409, `That name is taken, or you already have ${MAX_SOURCES} connected tools.`);
   await audit(c.env, 'owner', 'source.created', 'source', source.id, name);
   return c.json({ source, token }, 201);
+});
+
+/** Replace a tool's token while keeping the old one valid during an overlap window. */
+connectRoutes.post('/api/sources/:id/rotate', async (c) => {
+  const id = c.req.param('id');
+  const row = await c.env.DB.prepare('SELECT id, name, token_hash FROM signal_sources WHERE id = ?')
+    .bind(id)
+    .first<{ id: string; name: string; token_hash: string }>();
+  if (!row) throw new ApiError(404, 'Connected tool not found.');
+  const data = await body<{ overlap_hours?: unknown }>(c, true);
+  const overlapHours =
+    data.overlap_hours === undefined ? 24 : numberIn(data.overlap_hours, 1, 168, 'overlap_hours', true);
+  const { token, hash } = await newSourceToken();
+  const previousExpires = new Date(Date.now() + overlapHours * 60 * 60 * 1000).toISOString();
+  await c.env.DB.prepare(
+    'UPDATE signal_sources SET previous_token_hash = token_hash, previous_expires_at = ?, token_hash = ? WHERE id = ?',
+  )
+    .bind(previousExpires, hash, id)
+    .run();
+  await audit(c.env, 'owner', 'source.token_rotated', 'source', id, `${row.name}: old key until ${previousExpires}`);
+  const source = (await listSources(c.env)).find((item) => item.id === id)!;
+  return c.json({ source, token });
 });
 
 /** Configure or clear the schedule of an already declared scheduled case. */

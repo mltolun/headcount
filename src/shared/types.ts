@@ -468,6 +468,14 @@ export interface SignalSource {
   mask: boolean;
   created_at: string;
   last_used_at: string | null;
+  /** Last authenticated request from any token of this tool. */
+  last_seen_at: string | null;
+  /** While a rotated-out token still works, when its overlap window ends. */
+  previous_token_expires_at: string | null;
+  /** When the tool last sent its manifest, and the optional product/language it declared. */
+  manifest_at: string | null;
+  manifest_product: string | null;
+  manifest_language: string | null;
   /** What a product declared or the owner configured. */
   events: {
     type: string;

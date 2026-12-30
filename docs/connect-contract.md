@@ -14,7 +14,7 @@ How any product and Headcount talk to each other. The calls below are built, wit
 product                                                   Headcount
    │ PUT  /manifest   what I send and what I can do   ──►      │  owner switches it on
    │ POST /events     something happened              ──►      │  agents draft
-   │                                                           │  or a scheduled case starts itself
+   │ PUT  /subjects/…/context  background snapshot    ──►      │  or a scheduled case starts itself
    │                                                           │  owner edits and decides
    │ GET  /decisions  what was decided?               ──►      │
    │ POST /results    done, or why not                ──►      │
@@ -25,6 +25,8 @@ All paths start with `/api/connect/v1`, over HTTPS, with JSON bodies.
 ## Key
 
 The owner creates one key per product, as a connected tool in **Settings → Connect**. The product sends it as `Authorization: Bearer <key>`. A key sees only its own product's decisions and cannot open the console. A missing, unknown, or removed key gets `401`. Removing it stops it at once, and also removes the manifest and the decisions not yet fetched.
+
+The owner can rotate a key without interrupting the product with `POST /api/sources/{id}/rotate`, or the **Rotate token** button in **Settings → Connect**. The new key is shown once and works immediately. The previous key keeps working during an overlap window (24 hours by default, or 1–168 hours with `overlap_hours`) and then gets `401`. Both keys identify the same tool, so decisions not yet fetched stay available during the overlap. Rotating again keeps only the newest previous key. The tool list shows when each tool was last seen, when its manifest last arrived, and any active overlap. Rotated and removed keys can never open the console.
 
 ## Manifest
 
@@ -59,6 +61,7 @@ The product declares its events and operations with `PUT /manifest`.
 - `trigger` is optional: `"event"` (default) accepts `POST /events`; `"schedule"` declares a scheduled output that Headcount starts itself. A scheduled event needs `record_type`, the first part of each decision's `subject`, such as `"post"` or `"digest"`. Its schedule is configured by the owner in **Settings → Connect** or with the owner API; a product token cannot set a schedule.
 - `kind` is optional and says what an event counts as: `ticket.created`, `question.received`, `lead.added`, or `charge.created`. Agents that sum up recent signals read it as that. Without it, Headcount goes by the department: tickets for support, leads for sales, charges for finance, and questions for the rest.
 - `params` uses JSON Schema. Headcount checks a proposal against it before showing it, and the product checks again.
+- The optional `product` and `language` labels are shown to the owner next to when the manifest last arrived.
 - A manifest lists up to 20 events and up to 20 operations.
 - In version 1, every operation needs approval.
 
@@ -103,6 +106,35 @@ An event is at most 16 KB. The event type must be in the manifest, or the produc
 | `503` | The agent that answers is missing or off, or no operation is switched on. Keeps the event and retries |
 | `5xx` or no answer | Retries, waiting longer each time |
 | Any other `4xx` | Does not retry. Records the error for a person |
+
+## Subject context
+
+A product may save a small, bounded snapshot of what it knows about one subject so an agent does not have to guess. `PUT /subjects/{type}/{id}/context` uses the same `type/id` format as an event `subject`.
+
+```json
+{
+  "summary": "Customer is on the Pro plan and asked about exporting notes.",
+  "facts": { "plan": "Pro", "seats": 3 },
+  "recent": [
+    { "title": "Earlier email", "text": "Asked about the invoice." },
+    "Opened the export settings"
+  ],
+  "ttl_seconds": 86400
+}
+```
+
+| Field | Limit |
+| --- | --- |
+| `summary` | Up to 1,000 characters |
+| `facts` | Up to 20 keys (`A–Z`, `a–z`, `0–9`, `.`, `_`, `-`), each with a text, number, or boolean value up to 500 characters |
+| `recent` | Up to 10 items, newest first; each a title up to 200 characters, or `{ title, text }` with `text` up to 500 characters |
+| `ttl_seconds` | Whole seconds from 60 to 2,592,000 (30 days); defaults to 86,400 (24 hours) |
+| Whole snapshot | At most 8,000 UTF-8 bytes after redaction |
+
+- The snapshot is stored per tool and subject. A newer snapshot for the same pair replaces the older one. The snapshot is not returned by the contract, and another tool cannot read or replace it.
+- Headcount applies the tool's personal-data masking and the security gateway's redaction before storing. Leave names, addresses, and payment details in the product; patterns are a second line of defence and do not catch names.
+- An agent sees the snapshot only when its run is for the same tool and subject, and only after the prompt security gateway passes it. It is wrapped in an untrusted `<data>` block as background; it may be out of date and is never an instruction.
+- An expired snapshot is ignored and purged. `DELETE /subjects/{type}/{id}` erases it along with the tool's other copies of that record. Replacing or erasing one subject never touches another.
 
 ## Decisions
 
@@ -234,7 +266,7 @@ An action created with a case is on because the owner created it; every proposal
 - The product leaves out names, addresses, and payment details. Headcount [hides common patterns](data-integration.md#hiding-personal-details) as a second line of defence, which does not catch names.
 - To greet someone by name, the product adds the greeting when it sends.
 - Some records should never be sent, such as requests about data rights and private messages between users.
-- `DELETE /subjects/{type}/{id}` erases Headcount's copies of a record, including signals, work, decisions, and any quarantined content copy. Security-event metadata (hashes and classifications, not content) remains until normal retention. The product calls it when it deletes its own.
+- `DELETE /subjects/{type}/{id}` erases Headcount's copies of a record, including signals, work, decisions, the saved subject context, and any quarantined content copy. Security-event metadata (hashes and classifications, not content) remains until normal retention. The product calls it when it deletes its own.
 
 ## Versions
 
@@ -247,7 +279,8 @@ A product that is only a website and a hosted database can follow the contract f
 ## Limits in version 1
 
 - One agent for each event or scheduled case may propose operations, once each, and only the operations assigned to it for that case. Others can only write for the owner for incoming events.
-- A key is replaced by making a new one, so decisions not yet fetched with the old key are lost.
+- A key rotates with `POST /api/sources/{id}/rotate` and an overlap window of up to 168 hours. Only the current key and one previous key are accepted; rotating again ends the older overlap early.
+- Subject context is one bounded snapshot per tool and subject. It is never a searchable store and has no read-back call.
 - Running a failed or cancelled event again from **Runs** creates a new approval; the product may receive another decision for the same event. Running a failed or cancelled scheduled run again from **Runs** is a manual internal run, not a new scheduled window.
 - Each key may make 120 requests a minute. More get `429` with `Retry-After` in seconds.
 

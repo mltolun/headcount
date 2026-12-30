@@ -131,7 +131,12 @@ it('answers every JSON endpoint as described', async () => {
     operation_id: decisions[0].operations[0].id,
     status: 'done',
   });
+  await asProduct('PUT /api/connect/v1/subjects/{type}/{id}/context', '/api/connect/v1/subjects/message/1/context', {
+    summary: 'A bounded context note',
+    facts: { plan: 'Pro' },
+  });
   await asProduct('DELETE /api/connect/v1/subjects/{type}/{id}', '/api/connect/v1/subjects/message/1');
+  await call('POST /api/sources/{id}/rotate', sourceId, {});
   await call(
     'DELETE /api/sources/{id}/events/{type}/agents/{agent}',
     sourceId,

@@ -656,8 +656,15 @@ const SECURITY_RETENTION_DAYS = 90;
 
 /** Delete finished work older than the retention setting, a batch per tick. Open runs and unreported operations are kept. */
 export async function purgeOldData(env: Env, retentionDays: number, now: Date): Promise<void> {
-  await env.DB.prepare('DELETE FROM login_attempts WHERE reset_at <= ?').bind(now.toISOString()).run();
-  await env.DB.prepare('DELETE FROM request_limits WHERE reset_at <= ?').bind(now.toISOString()).run();
+  const nowIso = now.toISOString();
+  await env.DB.prepare('DELETE FROM login_attempts WHERE reset_at <= ?').bind(nowIso).run();
+  await env.DB.prepare('DELETE FROM request_limits WHERE reset_at <= ?').bind(nowIso).run();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM product_subject_context WHERE expires_at <= ?').bind(nowIso),
+    env.DB.prepare(
+      'UPDATE signal_sources SET previous_token_hash = NULL, previous_expires_at = NULL WHERE previous_expires_at IS NOT NULL AND previous_expires_at <= ?',
+    ).bind(nowIso),
+  ]);
   // Security records hold redacted copies of refused content, so they expire even when everything else is kept.
   const securityCutoff = new Date(now.getTime() - (retentionDays || SECURITY_RETENTION_DAYS) * 86400_000).toISOString();
   await env.DB.batch(
@@ -1242,7 +1249,8 @@ export async function eraseRecord(env: Env, sourceId: string, record: string): P
       `DELETE FROM runs WHERE id IN (${runs})`,
       `DELETE FROM signals WHERE id IN (${signals})`,
       'DELETE FROM security_quarantine WHERE source_id = ?1 AND record = ?2',
+      'DELETE FROM product_subject_context WHERE source_id = ?1 AND record = ?2',
     ].map((sql) => env.DB.prepare(sql).bind(sourceId, record)),
   );
-  return saved[2]!.meta.changes ? 1 : 0;
+  return saved.some((result) => result.meta.changes > 0) ? 1 : 0;
 }

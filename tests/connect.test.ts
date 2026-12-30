@@ -2,7 +2,7 @@
 import { SELF, env as testEnv } from 'cloudflare:test';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ConnectResponse, SignalSource } from '../src/shared/types';
-import { ingestSignal } from '../src/worker/engine';
+import { ingestSignal, purgeOldData } from '../src/worker/engine';
 import { callLlm } from '../src/worker/llm';
 import { getAgent, getDepartment } from '../src/worker/repo';
 import { getSettings } from '../src/worker/lib';
@@ -263,5 +263,163 @@ describe('setup checklist and company notes', () => {
       onUsage: async () => undefined,
     });
     expect(ai.mock.calls[0]![1].messages[1].content).toContain('We close on Fridays.');
+  });
+});
+
+describe('token rotation and tool visibility', () => {
+  it('rotates a token with an overlap window, tracks manifest and last seen, and expires the old key', async () => {
+    const created = await create('Rotating');
+    expect(created.status).toBe(201);
+    const { source: initial, token: oldToken } = created.data;
+    expect(initial).toMatchObject({
+      last_seen_at: null,
+      previous_token_expires_at: null,
+      manifest_at: null,
+      manifest_product: null,
+      manifest_language: null,
+    });
+    const manifest = { ...MANIFEST(), product: 'helpdesk', language: 'es' };
+    expect((await connect(oldToken, 'PUT', '/manifest', manifest)).status).toBe(200);
+    const afterManifest = await call<ConnectResponse>('/api/connect');
+    const listed = afterManifest.data.sources.find((s) => s.id === initial.id)!;
+    expect(listed.manifest_product).toBe('helpdesk');
+    expect(listed.manifest_language).toBe('es');
+    expect(listed.manifest_at).toBeTruthy();
+    expect(listed.last_seen_at).toBeTruthy();
+
+    // A stale last-seen value is refreshed by the next call, even inside the last-used throttle.
+    await env.DB.prepare('UPDATE signal_sources SET last_seen_at = ? WHERE id = ?')
+      .bind('2020-01-01T00:00:00.000Z', initial.id)
+      .run();
+    expect((await connect(oldToken, 'GET', '/decisions')).status).toBe(200);
+    const seen = await env.DB.prepare('SELECT last_seen_at FROM signal_sources WHERE id = ?')
+      .bind(initial.id)
+      .first<{ last_seen_at: string }>();
+    expect(Date.parse(seen!.last_seen_at)).toBeGreaterThan(Date.parse('2025-01-01T00:00:00.000Z'));
+
+    const invalid = await call('/api/sources/' + initial.id + '/rotate', { body: { overlap_hours: 0 } });
+    expect(invalid.status).toBe(400);
+    expect((await call('/api/sources/missing/rotate', { body: {} })).status).toBe(404);
+
+    const before = Date.now();
+    const rotated = await call<{ source: SignalSource; token: string }>(`/api/sources/${initial.id}/rotate`, {
+      body: { overlap_hours: 2 },
+    });
+    expect(rotated.status).toBe(200);
+    expect(rotated.data.token).toMatch(/^hcs_[\w-]{43}$/);
+    expect(rotated.data.token).not.toBe(oldToken);
+    const expires = Date.parse(rotated.data.source.previous_token_expires_at!);
+    expect(expires).toBeGreaterThanOrEqual(before + 1_599_000);
+    expect(expires).toBeLessThanOrEqual(Date.now() + 7_201_000);
+    expect(rotated.data.source.manifest_product).toBe('helpdesk');
+
+    const rows = await env.DB.prepare(
+      'SELECT token_hash, previous_token_hash, previous_expires_at FROM signal_sources WHERE id = ?',
+    )
+      .bind(initial.id)
+      .first<{ token_hash: string; previous_token_hash: string; previous_expires_at: string }>();
+    expect(rows!.token_hash).not.toContain(rotated.data.token);
+    expect(rows!.previous_token_hash).not.toContain(oldToken);
+    expect(rows!.previous_token_hash).not.toBe(rows!.token_hash);
+    expect(rows!.previous_expires_at).toBe(rotated.data.source.previous_token_expires_at);
+
+    // Both keys reach the same tool during the overlap, so unfetched decisions stay reachable.
+    expect((await connect(oldToken, 'GET', '/decisions')).status).toBe(200);
+    expect((await connect(rotated.data.token, 'GET', '/decisions')).status).toBe(200);
+    expect((await connect(oldToken, 'PUT', '/manifest', manifest)).status).toBe(200);
+
+    // Both key forms count against the same tool's rate limit.
+    await env.DB.prepare('UPDATE request_limits SET count = 120, reset_at = ? WHERE scope = ?')
+      .bind(new Date(Date.now() + 60_000).toISOString(), `product:${initial.id}`)
+      .run();
+    expect((await connect(oldToken, 'GET', '/decisions')).status).toBe(429);
+    expect((await connect(rotated.data.token, 'GET', '/decisions')).status).toBe(429);
+    await env.DB.prepare('DELETE FROM request_limits WHERE scope = ?').bind(`product:${initial.id}`).run();
+
+    // When the overlap ends the old key stops, the new key keeps working, and cleanup removes the hash.
+    await env.DB.prepare('UPDATE signal_sources SET previous_expires_at = ? WHERE id = ?')
+      .bind('2020-01-01T00:00:00.000Z', initial.id)
+      .run();
+    expect((await connect(oldToken, 'GET', '/decisions')).status).toBe(401);
+    expect((await connect(rotated.data.token, 'GET', '/decisions')).status).toBe(200);
+    const expired = await call<ConnectResponse>('/api/connect');
+    expect(expired.data.sources.find((s) => s.id === initial.id)!.previous_token_expires_at).toBeNull();
+    await purgeOldData(env, 30, new Date());
+    const cleaned = await env.DB.prepare(
+      'SELECT previous_token_hash, previous_expires_at FROM signal_sources WHERE id = ?',
+    )
+      .bind(initial.id)
+      .first<{ previous_token_hash: string | null; previous_expires_at: string | null }>();
+    expect(cleaned).toEqual({ previous_token_hash: null, previous_expires_at: null });
+
+    expect((await call(`/api/sources/${initial.id}`, { method: 'DELETE' })).status).toBe(200);
+    expect((await connect(rotated.data.token, 'GET', '/decisions')).status).toBe(401);
+  });
+
+  it('keeps rotation owner-only, defaults to a 24-hour overlap, and only keeps one previous key', async () => {
+    const { source, token: firstToken } = (await create('Double rotate')).data;
+    expect(
+      (
+        await call(`/api/sources/${source.id}/rotate`, {
+          method: 'POST',
+          body: {},
+          headers: { cookie: '', authorization: `Bearer ${firstToken}` },
+        })
+      ).status,
+    ).toBe(401);
+
+    const before = Date.now();
+    const one = await call<{ source: SignalSource; token: string }>(`/api/sources/${source.id}/rotate`, {
+      method: 'POST',
+    });
+    expect(one.status).toBe(200);
+    expect(Date.parse(one.data.source.previous_token_expires_at!)).toBeGreaterThanOrEqual(before + 24 * 3_599_000);
+    const two = await call<{ source: SignalSource; token: string }>(`/api/sources/${source.id}/rotate`, {
+      body: { overlap_hours: 168 },
+    });
+    expect(two.status).toBe(200);
+    expect(Date.parse(two.data.source.previous_token_expires_at!)).toBeLessThanOrEqual(Date.now() + 168 * 3_601_000);
+
+    // The newest overlap wins; the first rotated-out key is no longer accepted.
+    expect((await connect(firstToken, 'GET', '/decisions')).status).toBe(401);
+    expect((await connect(one.data.token, 'GET', '/decisions')).status).toBe(200);
+    expect((await connect(two.data.token, 'GET', '/decisions')).status).toBe(200);
+
+    // Another tool's token and rotation state stay separate.
+    const other = await create('Other tool');
+    expect((await connect(firstToken, 'GET', '/decisions')).status).toBe(401);
+    expect((await connect(other.data.token, 'GET', '/decisions')).status).toBe(200);
+    const otherRotated = await call<{ source: SignalSource; token: string }>(
+      `/api/sources/${other.data.source.id}/rotate`,
+      { body: {} },
+    );
+    expect(otherRotated.status).toBe(200);
+    expect((await connect(two.data.token, 'GET', '/decisions')).status).toBe(200);
+    expect((await connect(otherRotated.data.token, 'GET', '/decisions')).status).toBe(200);
+
+    for (const overlap_hours of [0, 169, -1, '24', 2.5])
+      expect(
+        (await call(`/api/sources/${source.id}/rotate`, { body: { overlap_hours } })).status,
+        String(overlap_hours),
+      ).toBe(400);
+    await call(`/api/sources/${source.id}`, { method: 'DELETE' });
+    await call(`/api/sources/${other.data.source.id}`, { method: 'DELETE' });
+  });
+
+  it('validates manifest product and language metadata', async () => {
+    const { token, source } = (await create('Manifest metadata')).data;
+    for (const body of [
+      { ...MANIFEST(), product: '' },
+      { ...MANIFEST(), product: 'x'.repeat(101) },
+      { ...MANIFEST(), product: 42 },
+      { ...MANIFEST(), language: '' },
+      { ...MANIFEST(), language: 'x'.repeat(21) },
+      { ...MANIFEST(), language: false },
+    ])
+      expect((await connect(token, 'PUT', '/manifest', body)).status).toBe(400);
+    expect((await connect(token, 'PUT', '/manifest', { ...MANIFEST(), product: null, language: null })).status).toBe(
+      200,
+    );
+    await call(`/api/sources/${source.id}`, { method: 'DELETE' });
   });
 });

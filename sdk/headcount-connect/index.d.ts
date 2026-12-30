@@ -26,8 +26,16 @@ export interface OperationResult {
   url?: string;
 }
 
+export interface ConnectContextSnapshot {
+  summary?: string;
+  facts?: Record<string, string | number | boolean>;
+  recent?: (string | { title: string; text?: string })[];
+  ttl_seconds?: number;
+}
+
 export interface ConnectManifest {
   product: string;
+  language?: string;
   events: {
     type: string;
     department: string;
@@ -67,6 +75,11 @@ export class HeadcountConnectClient {
     data: Record<string, unknown>;
     time?: string;
   }): Promise<{ duplicate: boolean }>;
+  putContext(
+    type: string,
+    id: string | number,
+    snapshot: ConnectContextSnapshot,
+  ): Promise<{ stored: boolean; expires_at: string }>;
   decisions(): Promise<ConnectDecision[]>;
   reportResult(operationId: string, result: OperationResult): Promise<{ ok: boolean; recorded_at: string }>;
   deleteSubject(type: string, id: string | number): Promise<{ erased: number }>;

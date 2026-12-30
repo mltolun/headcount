@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, RefreshCw, Trash2 } from 'lucide-react';
 import type { ApiResponses } from '@shared/api';
 import type { SignalSource } from '@shared/types';
 import { api, post } from '../../api';
 import type { AddAgentStart } from '../../components/AddAgent';
 import { Badge, Spinner, useToast } from '../../components/ui';
-import { formatRelative, friendlyError } from '../../utils';
+import { formatDateTime, formatRelative, friendlyError } from '../../utils';
 import { CopyBlock } from './CopyBlock';
 import { ProductSettings } from './ProductSettings';
 
@@ -25,6 +25,13 @@ export function SourcesCard({
   const [mask, setMask] = useState(true);
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<ApiResponses['POST /api/sources'] | null>(null);
+  const [rotated, setRotated] = useState<{
+    id: string;
+    name: string;
+    token: string;
+    previousExpires: string | null;
+  } | null>(null);
+  const [rotating, setRotating] = useState<string | null>(null);
 
   async function add(e: FormEvent) {
     e.preventDefault();
@@ -40,11 +47,38 @@ export function SourcesCard({
     }
   }
 
+  async function rotate(source: SignalSource) {
+    if (
+      !window.confirm(
+        `Rotate ${source.name}’s token? The new token works at once, and the old one keeps working for 24 hours before it stops.`,
+      )
+    )
+      return;
+    setRotating(source.id);
+    try {
+      const made = await post<ApiResponses['POST /api/sources/{id}/rotate']>(`/api/sources/${source.id}/rotate`, {});
+      setRotated({
+        id: source.id,
+        name: source.name,
+        token: made.token,
+        previousExpires: made.source.previous_token_expires_at,
+      });
+      if (created?.source.id === source.id) setCreated(null);
+      toast.success(`${source.name} has a new token.`);
+      onChanged();
+    } catch (err) {
+      toast.error(friendlyError(err));
+    } finally {
+      setRotating(null);
+    }
+  }
+
   async function remove(source: SignalSource) {
     if (!window.confirm(`Remove ${source.name}? Its token stops working at once. You cannot undo this.`)) return;
     try {
       await api(`/api/sources/${source.id}`, { method: 'DELETE' });
       if (created?.source.id === source.id) setCreated(null);
+      if (rotated?.id === source.id) setRotated(null);
       toast.success(`${source.name} removed.`);
       onChanged();
     } catch (err) {
@@ -57,7 +91,9 @@ export function SourcesCard({
       <div className="setting-card-head">
         <div>
           <h2 className="card-title">Connected tools</h2>
-          <p className="field-hint">Each tool gets its own token, so you can remove one without touching the others.</p>
+          <p className="field-hint">
+            Each tool gets its own token, so you can rotate or remove one without touching the others.
+          </p>
         </div>
       </div>
 
@@ -95,15 +131,56 @@ export function SourcesCard({
         </div>
       ) : null}
 
+      {rotated ? (
+        <div className="callout success new-token" role="status">
+          <strong>New token for {rotated.name}. Copy it now, it is not shown again.</strong>
+          <CopyBlock label="Token" text={rotated.token} />
+          <span className="field-hint">
+            Replace the token in the tool now.{' '}
+            {rotated.previousExpires
+              ? `The old token keeps working until ${formatDateTime(rotated.previousExpires)}.`
+              : 'The old token has stopped.'}
+          </span>
+        </div>
+      ) : null}
+
       {sources.length ? (
         <ul className="source-list">
           {sources.map((source) => (
             <li key={source.id} style={{ flexWrap: 'wrap' }}>
               <span className="check-body">
                 <strong>{source.name}</strong>
-                <span>{source.last_used_at ? `Last used ${formatRelative(source.last_used_at)}` : 'Not used yet'}</span>
+                <span>
+                  {source.last_seen_at || source.last_used_at
+                    ? `Last seen ${formatRelative(source.last_seen_at ?? source.last_used_at)}`
+                    : 'Not used yet'}
+                  {' · '}
+                  {source.manifest_at
+                    ? `Manifest ${formatRelative(source.manifest_at)}${
+                        source.manifest_product
+                          ? ` (${source.manifest_product}${
+                              source.manifest_language ? `, ${source.manifest_language}` : ''
+                            })`
+                          : ''
+                      }`
+                    : 'No manifest yet'}
+                </span>
+                {source.previous_token_expires_at ? (
+                  <span className="field-hint">
+                    Old token still accepted until {formatDateTime(source.previous_token_expires_at)}.
+                  </span>
+                ) : null}
               </span>
               <Badge tone={source.mask ? 'green' : 'neutral'}>{source.mask ? 'Details hidden' : 'Sent as is'}</Badge>
+              <button
+                type="button"
+                className="btn btn-sm"
+                aria-label={`Rotate token for ${source.name}`}
+                disabled={rotating === source.id}
+                onClick={() => void rotate(source)}
+              >
+                {rotating === source.id ? <Spinner size={13} /> : <RefreshCw size={13} />} Rotate token
+              </button>
               <button
                 type="button"
                 className="icon-btn"

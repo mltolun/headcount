@@ -99,6 +99,29 @@ describe('connect client', () => {
     expect(calls[1]!.url).toBe('https://headcount.example/api/connect/v1/subjects/contact_message/42');
   });
 
+  it('saves subject context and validates its input', async () => {
+    const { calls, fetch } = server([json({ stored: true, expires_at: '2026-12-31T11:20:00Z' })]);
+    const client = new HeadcountConnectClient({
+      url: 'https://headcount.example',
+      token: 'hcs_abc',
+      fetch: fetch as typeof globalThis.fetch,
+    });
+    const snapshot = { summary: 'Pro plan', facts: { seats: 3 }, recent: ['Opened export'], ttl_seconds: 3600 };
+    await expect(client.putContext('message', 'a b/1', snapshot)).resolves.toEqual({
+      stored: true,
+      expires_at: '2026-12-31T11:20:00Z',
+    });
+    expect(calls[0]!.url).toBe('https://headcount.example/api/connect/v1/subjects/message/a%20b%2F1/context');
+    expect(calls[0]!.init.method).toBe('PUT');
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual(snapshot);
+    await expect(client.putContext('', 1, snapshot)).rejects.toBeInstanceOf(TypeError);
+    await expect(client.putContext('message', '', snapshot)).rejects.toBeInstanceOf(TypeError);
+    await expect(client.putContext('message', 1, null as unknown as Record<string, unknown>)).rejects.toBeInstanceOf(
+      TypeError,
+    );
+    expect(calls).toHaveLength(1);
+  });
+
   it('processes decisions, reports failures as retryable, and acknowledges no-action outcomes', async () => {
     const { calls, fetch } = server([
       json({

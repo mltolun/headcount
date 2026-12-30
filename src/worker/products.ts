@@ -18,6 +18,13 @@ export interface Operation {
   expires_after_hours: number;
 }
 
+/** A bounded snapshot a connected product saved for one subject, already redacted before storage. */
+export interface SubjectContext {
+  summary: string | null;
+  facts: Record<string, string>;
+  recent: { title: string; text: string }[];
+}
+
 /** What a run needs to know when it works for a connected product, from an event or a scheduled case. */
 export interface ProductContext {
   sourceId: string;
@@ -27,7 +34,51 @@ export interface ProductContext {
   version: string | null;
   language: string | null;
   operations: Operation[];
+  subjectContext: SubjectContext | null;
   origin: 'event' | 'schedule';
+}
+
+export function formatSubjectContext(context: SubjectContext): string {
+  const lines: string[] = [];
+  if (context.summary) lines.push(`Summary: ${context.summary}`);
+  const facts = Object.entries(context.facts);
+  if (facts.length) {
+    lines.push('Facts:');
+    for (const [key, value] of facts) lines.push(`- ${key}: ${value}`);
+  }
+  if (context.recent.length) {
+    lines.push('Recent items (newest first):');
+    for (const item of context.recent) lines.push(`- ${item.title}${item.text ? ` — ${item.text}` : ''}`);
+  }
+  return lines.join('\n');
+}
+
+async function loadSubjectContext(env: Env, sourceId: string, record: string): Promise<SubjectContext | null> {
+  const row = await env.DB.prepare(
+    'SELECT snapshot FROM product_subject_context WHERE source_id = ? AND record = ? AND expires_at > ?',
+  )
+    .bind(sourceId, record, nowIso())
+    .first<{ snapshot: string }>();
+  if (!row) return null;
+  const parsed = parseJson<Partial<SubjectContext> | null>(row.snapshot, null);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const summary = typeof parsed.summary === 'string' && parsed.summary ? parsed.summary : null;
+  const facts: Record<string, string> = {};
+  if (parsed.facts && typeof parsed.facts === 'object' && !Array.isArray(parsed.facts)) {
+    for (const [key, value] of Object.entries(parsed.facts)) if (typeof value === 'string') facts[key] = value;
+  }
+  const recent: { title: string; text: string }[] = [];
+  if (Array.isArray(parsed.recent)) {
+    for (const raw of parsed.recent) {
+      if (!raw || typeof raw !== 'object') continue;
+      const item = raw as Record<string, unknown>;
+      const title = typeof item.title === 'string' ? item.title : '';
+      if (!title) continue;
+      recent.push({ title, text: typeof item.text === 'string' ? item.text : '' });
+    }
+  }
+  if (!summary && !Object.keys(facts).length && !recent.length) return null;
+  return { summary, facts, recent };
 }
 
 async function productOperations(env: Env, sourceId: string, type: string, agentId: string): Promise<Operation[]> {
@@ -86,6 +137,7 @@ export async function productContext(
       version: signal.record_version,
       language: signal.language,
       operations: await productOperations(env, signal.source_id, signal.type, agentId),
+      subjectContext: await loadSubjectContext(env, signal.source_id, signal.record),
       origin: 'event',
     };
   }
@@ -109,6 +161,11 @@ export async function productContext(
     version: target.window,
     language: null,
     operations: await productOperations(env, scheduled.source_id, scheduled.type, agentId),
+    subjectContext: await loadSubjectContext(
+      env,
+      scheduled.source_id,
+      `${scheduled.record_type || 'output'}/${target.window}`,
+    ),
     origin: 'schedule',
   };
 }

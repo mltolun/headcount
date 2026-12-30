@@ -5,7 +5,7 @@ Headcount is an alpha for one owner. This page lists what it does not do, and wh
 ## Integrations
 
 - **Headcount does not carry out actions itself.** Approving a refund, post, offer, or invoice only records your decision. An app that follows the [connect contract](connect-contract.md) fetches the decision and carries it out with its own credentials and reports the result. Scheduled cases can start proactive work such as posts and digests, but the app still polls for the decision. There are no ready-made email, payment, CRM, or publishing integrations, no one-way signal endpoint, and no outbound webhooks or alerts.
-- **No lookups.** Headcount cannot fetch a customer's or order's history, and most agents read only the 8 newest signals, so an imported file is not a searchable history.
+- **No lookups.** Headcount cannot fetch a customer's or order's history, and most agents read only the 8 newest signals, so an imported file is not a searchable history. A connected tool can push one bounded, expiring context snapshot per subject, but Headcount never queries the tool and keeps no searchable history.
 - **Hiding personal details is by pattern.** Names and street addresses are not detected. See [what it covers](data-integration.md#hiding-personal-details).
 - **Agents have no tools.** Live models cannot browse, read your accounts, or fetch competitor pages. Agents know only what is listed in [company data](data-integration.md).
 - **Simulated work is fiction.** Simulators use the amount in your input and the customer named on a signal where they can, and prepared examples otherwise.

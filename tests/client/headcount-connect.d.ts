@@ -37,6 +37,16 @@ declare module '*/headcount-connect/index.mjs' {
       options?: { method?: string; body?: unknown; contentType?: string },
     ): Promise<Record<string, unknown>>;
     putManifest(manifest: Record<string, unknown>): Promise<Record<string, unknown>>;
+    putContext(
+      type: string,
+      id: string | number,
+      snapshot: {
+        summary?: string;
+        facts?: Record<string, string | number | boolean>;
+        recent?: (string | { title: string; text?: string })[];
+        ttl_seconds?: number;
+      },
+    ): Promise<{ stored: boolean; expires_at: string }>;
     sendEvent(event: {
       id: string;
       source: string;

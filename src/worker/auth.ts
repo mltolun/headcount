@@ -171,6 +171,7 @@ const SOURCE_TOKEN_PREFIX = 'hcs_';
 const PRODUCT_REQUESTS_PER_MINUTE = 120;
 const PRODUCT_RATE_WINDOW_MS = 60_000;
 const LAST_USED_THROTTLE_MS = 5 * 60 * 1000;
+const LAST_SEEN_THROTTLE_MS = 60 * 1000;
 
 /** The token is shown once. It is random enough that an unkeyed hash cannot be guessed back. */
 export async function newSourceToken(): Promise<{ token: string; hash: string }> {
@@ -180,16 +181,31 @@ export async function newSourceToken(): Promise<{ token: string; hash: string }>
 
 async function findSource(env: Env, token: string): Promise<{ id: string; name: string; mask: boolean } | null> {
   const hash = await sha256(token);
-  const row = await env.DB.prepare('SELECT id, name, mask, last_used_at FROM signal_sources WHERE token_hash = ?')
-    .bind(hash)
-    .first<{ id: string; name: string; mask: number; last_used_at: string | null }>();
-  if (!row) return null;
   const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  // A rotated-out token keeps working until its overlap window ends.
+  const row = await env.DB.prepare(
+    `SELECT id, name, mask, last_used_at, last_seen_at FROM signal_sources
+     WHERE token_hash = ? OR (previous_token_hash = ? AND previous_expires_at > ?)
+     LIMIT 1`,
+  )
+    .bind(hash, hash, nowIso)
+    .first<{
+      id: string;
+      name: string;
+      mask: number;
+      last_used_at: string | null;
+      last_seen_at: string | null;
+    }>();
+  if (!row) return null;
   const lastUsed = row.last_used_at ? Date.parse(row.last_used_at) : 0;
+  const lastSeen = row.last_seen_at ? Date.parse(row.last_seen_at) : 0;
   if (!Number.isFinite(lastUsed) || now - lastUsed >= LAST_USED_THROTTLE_MS) {
-    await env.DB.prepare('UPDATE signal_sources SET last_used_at = ? WHERE token_hash = ?')
-      .bind(new Date(now).toISOString(), hash)
+    await env.DB.prepare('UPDATE signal_sources SET last_used_at = ?, last_seen_at = ? WHERE id = ?')
+      .bind(nowIso, nowIso, row.id)
       .run();
+  } else if (!Number.isFinite(lastSeen) || now - lastSeen >= LAST_SEEN_THROTTLE_MS) {
+    await env.DB.prepare('UPDATE signal_sources SET last_seen_at = ? WHERE id = ?').bind(nowIso, row.id).run();
   }
   return { id: row.id, name: row.name, mask: row.mask === 1 };
 }
