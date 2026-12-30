@@ -84,9 +84,11 @@ Wrangler warns that `ai` and `secrets` are missing from `env.local`. Both are ex
 
 **Agents start** when you press Run now, on a schedule, or when another tool reports an event such as a new support ticket.
 
-**Agents know only what you give them:** their role, your guidance, your company and reference notes, the input, and recent signals of the types their job needs. They cannot open your helpdesk, CRM, accounts, or the web. See [company data](docs/data-integration.md).
+**Agents know only what you give them:** their role, your guidance, your company and reference notes, the input, and recent signals of the types their job needs. They cannot open your helpdesk, CRM, or accounts. On a live model you can opt each agent into read-only **capabilities**: search your company knowledge documents, search and read public web pages, or query imported data tables. See [company data](docs/data-integration.md) and [configuration](docs/configuration.md).
 
-**Risky work waits.** The server decides what needs approval, so a model cannot skip it by not asking. With a real model, every message to a customer waits for you too, unless you turn that off.
+**Risky work waits.** The server decides what needs approval, so a model cannot skip it by not asking. With a real model, every message to a customer waits for you too, unless you turn that off. You can edit the draft before approving, and those edits feed the feedback coach. A completed or approved run can hand off to one next agent; handoffs do not chain further.
+
+**You can see what happened after approval.** Approved runs move from pending to executed or failed when the connected app reports back, or when you record the outcome yourself. Pending approvals, edits, handoffs, capabilities, knowledge documents, and data tables are in **Settings** and the API.
 
 **Outside text is not trusted.** Credentials and most contact details are removed before a model sees them, and links you did not write are removed from its answers. This lowers the risk of prompt injection and does not remove it, so [read what it misses](docs/security-gateway.md).
 
@@ -166,6 +168,7 @@ It is safe to run `npm run setup` again. The [configuration guide](docs/configur
 
 The **Connect** section in **Settings** makes a token for each app, configures cases, imports CSV files, and shows what is left to set up. The [connect contract](docs/connect-contract.md) is the only integration path: your app sends a record event, you edit and approve the draft, the app fetches the decision by polling, carries it out with its own credentials, and reports the result back. A case can also run on a schedule, so agents draft a post or digest from recent signals without an incoming event. Headcount sends no webhooks and holds no credentials for your app.
 
+- [Reference Connect adapters](examples/connect-adapters/README.md): email/helpdesk, content publishing, CRM, finance, and an approval notifier
 - [Connect an app or website](docs/connect-app.md): the full two-way loop
 - [Scheduled outputs](docs/connect-app.md#5-scheduled-outputs): proactive work, such as a weekly post, that the app polls for
 - [Connect SDK](sdk/headcount-connect/README.md): a dependency-free client for the Connect contract

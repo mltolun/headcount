@@ -9,6 +9,7 @@ import { parseRecordType } from '../product-schedules';
 import { openDecisions, paramsError, recordResult } from '../products';
 import { evaluateGateway, isBlockedDecision, SecurityBlockedError } from '../security/gateway';
 import { redactSecrets, redactSecretsDeep, redactSensitive } from '../security/redact';
+import { providerUrlError } from '../url';
 
 /** The calls in docs/connect-contract.md. A product signs in with its own token, never with a session. */
 export const productRoutes = router();
@@ -82,6 +83,20 @@ productRoutes.put(`${BASE}/manifest`, async (c) => {
   const product =
     data.product === undefined || data.product === null ? null : redactSecrets(string(data.product, 'product', 100));
   const language = parseLanguage(data.language);
+  let lookupUrl: string | null = null;
+  if (data.lookup_url !== undefined && data.lookup_url !== null && data.lookup_url !== '') {
+    if (typeof data.lookup_url !== 'string') throw new ApiError(400, 'lookup_url must be text.');
+    let parsed: URL;
+    try {
+      parsed = new URL(data.lookup_url);
+    } catch {
+      throw new ApiError(400, 'lookup_url is not a valid URL.');
+    }
+    const refused = providerUrlError(parsed);
+    if (refused) throw new ApiError(400, refused.replace('provider base URL', 'lookup_url'));
+    if (parsed.toString().length > 500) throw new ApiError(400, 'lookup_url is too long.');
+    lookupUrl = parsed.toString();
+  }
   const departments = await c.env.DB.prepare('SELECT id FROM departments').all<{ id: string }>();
   const events = list(data.events, 'events').map((e) => {
     const type = string(e.type, 'An event type', 100, /^[A-Za-z0-9._-]+$/);
@@ -122,10 +137,17 @@ productRoutes.put(`${BASE}/manifest`, async (c) => {
   if (new Set(operations.map((o) => o.name)).size !== operations.length)
     throw new ApiError(400, 'An operation is listed twice.');
 
+  const existingSecret = await c.env.DB.prepare('SELECT lookup_secret FROM signal_sources WHERE id = ?')
+    .bind(source.id)
+    .first<{ lookup_secret: string | null }>();
+  const lookupSecret =
+    existingSecret?.lookup_secret ??
+    Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, '0')).join('');
   await c.env.DB.batch([
     c.env.DB.prepare(
-      'UPDATE signal_sources SET manifest_at = ?, manifest_product = ?, manifest_language = ? WHERE id = ?',
-    ).bind(nowIso(), product, language, source.id),
+      `UPDATE signal_sources SET manifest_at = ?, manifest_product = ?, manifest_language = ?,
+         lookup_url = ?, lookup_secret = ?, last_seen_at = COALESCE(last_seen_at, ?) WHERE id = ?`,
+    ).bind(nowIso(), product, language, lookupUrl, lookupSecret, nowIso(), source.id),
     c.env.DB.prepare(
       "DELETE FROM product_events WHERE source_id = ? AND origin = 'manifest' AND type NOT IN (SELECT value FROM json_each(?))",
     ).bind(source.id, JSON.stringify(events.map((e) => e.type))),
@@ -163,7 +185,11 @@ productRoutes.put(`${BASE}/manifest`, async (c) => {
   )
     .bind(source.id)
     .all<{ name: string; enabled: number }>();
-  return c.json({ operations: results.map((o) => ({ name: o.name, enabled: o.enabled === 1 })) });
+  return c.json({
+    operations: results.map((o) => ({ name: o.name, enabled: o.enabled === 1 })),
+    lookup_url: lookupUrl,
+    lookup_secret: lookupUrl ? lookupSecret : null,
+  });
 });
 
 productRoutes.post(`${BASE}/events`, async (c) => {

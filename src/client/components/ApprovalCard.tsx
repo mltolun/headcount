@@ -19,10 +19,15 @@ export function ApprovalCard({
   note: string;
   busy: string | null;
   onNote: (note: string) => void;
-  onDecide: (decision: 'approved' | 'rejected', operations: ReturnType<typeof editList>) => void;
+  onDecide: (
+    decision: 'approved' | 'rejected',
+    operations: ReturnType<typeof editList>,
+    artifactEdits?: { id: string; body: string }[],
+  ) => void;
   onOpenRun: (runId: string) => void;
 }) {
   const [edits, setEdits] = useState<Edits>({});
+  const [draftEdits, setDraftEdits] = useState<Record<string, string>>({});
   const c = deptColor(String(a.department_id));
   const isPending = a.status === 'pending';
   const isBusy = busy?.startsWith(`${a.id}:`);
@@ -93,6 +98,22 @@ export function ApprovalCard({
             {a.artifacts.map((artifact) => (
               <ArtifactCard key={artifact.id} artifact={artifact} />
             ))}
+            {isPending ? (
+              <details className="approval-card-context">
+                <summary>Edit the draft before approving (optional)</summary>
+                {a.artifacts.map((artifact) => (
+                  <label key={artifact.id} className="field" style={{ marginTop: 8 }}>
+                    <span className="field-label">{artifact.title}</span>
+                    <textarea
+                      className="textarea"
+                      rows={5}
+                      value={draftEdits[artifact.id] ?? artifact.body}
+                      onChange={(e) => setDraftEdits((prev) => ({ ...prev, [artifact.id]: e.target.value }))}
+                    />
+                  </label>
+                ))}
+              </details>
+            ) : null}
           </div>
         ) : null}
 
@@ -115,7 +136,18 @@ export function ApprovalCard({
                 type="button"
                 className="btn btn-primary"
                 disabled={isBusy}
-                onClick={() => onDecide('approved', editList(edits))}
+                onClick={() =>
+                  onDecide(
+                    'approved',
+                    editList(edits),
+                    (a.artifacts ?? [])
+                      .filter(
+                        (artifact) =>
+                          draftEdits[artifact.id] !== undefined && draftEdits[artifact.id] !== artifact.body,
+                      )
+                      .map((artifact) => ({ id: artifact.id, body: draftEdits[artifact.id]! })),
+                  )
+                }
               >
                 {busy === `${a.id}:approved` ? <Spinner size={14} /> : <Check size={15} />}
                 {a.kind === 'gate' ? 'Approve' : 'Looks good'}
@@ -124,7 +156,7 @@ export function ApprovalCard({
                 type="button"
                 className="btn btn-danger"
                 disabled={isBusy}
-                onClick={() => onDecide('rejected', [])}
+                onClick={() => onDecide('rejected', [], [])}
               >
                 {busy === `${a.id}:rejected` ? <Spinner size={14} /> : <X size={15} />}
                 Reject

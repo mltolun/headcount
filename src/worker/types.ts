@@ -14,6 +14,9 @@ export interface Env {
   /** One-time code that allows creating the passcode. */
   SETUP_CODE?: string;
   SESSION_SECRET?: string;
+  /** Optional search providers for read-only web research. Falls back to DuckDuckGo HTML search. */
+  TAVILY_API_KEY?: string;
+  BRAVE_SEARCH_API_KEY?: string;
 }
 
 interface RunQueueMessage {

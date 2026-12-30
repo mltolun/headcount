@@ -5,9 +5,15 @@ import type {
   ApprovalListResponse,
   CaseCreationResponse,
   ConnectResponse,
+  AgentHandoff,
+  DataQueryResult,
+  DataTableSummary,
   Department,
   Evaluation,
   ImprovementListResponse,
+  KnowledgeDocument,
+  KnowledgeSearchResult,
+  OutcomeSummary,
   OrgResponse,
   OverviewResponse,
   PerformanceResponse,
@@ -15,9 +21,12 @@ import type {
   RunListResponse,
   QuarantineListResponse,
   ScheduleResponse,
+  RunOutcome,
   SecurityEventListResponse,
   SettingsResponse,
   SignalSource,
+  WebFetchResult,
+  WebSearchResult,
 } from './types';
 
 interface StartedForReal extends SettingsResponse {
@@ -87,7 +96,11 @@ export interface ApiResponses {
   'PATCH /api/sources/{id}/operations/{name}': { ok: boolean };
   'PATCH /api/sources/{id}/events/{type}/schedule': { ok: boolean };
   'DELETE /api/sources/{id}/events/{type}/agents/{agent}': { ok: boolean };
-  'PUT /api/connect/v1/manifest': { operations: { name: string; enabled: boolean }[] };
+  'PUT /api/connect/v1/manifest': {
+    operations: { name: string; enabled: boolean }[];
+    lookup_url: string | null;
+    lookup_secret: string | null;
+  };
   'POST /api/connect/v1/events': { duplicate: boolean };
   'GET /api/connect/v1/decisions': {
     decisions: {
@@ -115,4 +128,19 @@ export interface ApiResponses {
   'GET /api/security/events': SecurityEventListResponse;
   'GET /api/security/quarantine': QuarantineListResponse;
   'POST /api/security/quarantine/{id}/review': { ok: boolean; status: string };
+  'GET /api/knowledge': { documents: KnowledgeDocument[] };
+  'POST /api/knowledge': { document: KnowledgeDocument };
+  'DELETE /api/knowledge/{id}': { ok: boolean };
+  'POST /api/knowledge/search': { results: KnowledgeSearchResult[] };
+  'GET /api/data/tables': { tables: DataTableSummary[] };
+  'POST /api/data/tables': { table: DataTableSummary };
+  'DELETE /api/data/tables/{id}': { ok: boolean };
+  'POST /api/data/query': { result: DataQueryResult };
+  'POST /api/web/search': { results: WebSearchResult[] };
+  'POST /api/web/fetch': { page: WebFetchResult };
+  'GET /api/handoffs': { handoffs: AgentHandoff[] };
+  'POST /api/handoffs': { handoff: AgentHandoff };
+  'DELETE /api/handoffs/{id}': { ok: boolean };
+  'GET /api/outcomes': { summary: OutcomeSummary };
+  'POST /api/runs/{id}/outcome': { outcome: RunOutcome };
 }

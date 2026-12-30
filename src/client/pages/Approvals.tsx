@@ -147,7 +147,9 @@ export function Approvals({ tick, onOpenRun, onChanged }: ApprovalsProps) {
               note={notes[a.id] ?? ''}
               busy={busy}
               onNote={(note) => setNotes((prev) => ({ ...prev, [a.id]: note }))}
-              onDecide={(decision, operations) => decide(a.id, decision, notes[a.id] ?? '', operations)}
+              onDecide={(decision, operations, artifactEdits) =>
+                decide(a.id, decision, notes[a.id] ?? '', operations, artifactEdits)
+              }
               onOpenRun={onOpenRun}
             />
           ))}

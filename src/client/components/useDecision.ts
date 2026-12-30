@@ -13,6 +13,7 @@ export function useDecision(onDecided: (approvalId: string) => unknown) {
     decision: 'approved' | 'rejected',
     note: string,
     operations: { id: string; params: Record<string, unknown> }[] = [],
+    artifactEdits: { id: string; body: string }[] = [],
   ) {
     setBusy(`${approvalId}:${decision}`);
     try {
@@ -20,6 +21,7 @@ export function useDecision(onDecided: (approvalId: string) => unknown) {
         decision,
         note: note.trim() || null,
         ...(decision === 'approved' && operations.length ? { operations } : {}),
+        ...(decision === 'approved' && artifactEdits.length ? { artifact_edits: artifactEdits } : {}),
       });
       toast.success(decisionMessage(res));
       await onDecided(approvalId);

@@ -36,7 +36,7 @@ async function listSources(env: Env): Promise<SignalSource[]> {
   const now = nowIso();
   const { results } = await env.DB.prepare(
     `SELECT id, name, mask, created_at, last_used_at, last_seen_at, previous_expires_at, manifest_at,
-            manifest_product, manifest_language
+            manifest_product, manifest_language, lookup_url
      FROM signal_sources ORDER BY created_at`,
   ).all<
     Omit<SignalSource, 'mask' | 'events' | 'operations' | 'previous_token_expires_at'> & {
@@ -59,8 +59,9 @@ async function listSources(env: Env): Promise<SignalSource[]> {
   const { results: scopes } = await env.DB.prepare(
     'SELECT source_id, type, agent_id, operation_name FROM product_event_agent_operations ORDER BY operation_name',
   ).all<{ source_id: string; type: string; agent_id: string; operation_name: string }>();
-  return results.map(({ previous_expires_at, ...s }) => ({
+  return results.map(({ previous_expires_at, lookup_url, ...s }) => ({
     ...s,
+    lookup_url: lookup_url ?? null,
     mask: s.mask === 1,
     previous_token_expires_at: previous_expires_at && previous_expires_at > now ? previous_expires_at : null,
     events: events.results
@@ -347,6 +348,7 @@ connectRoutes.post('/api/sources', async (c) => {
     manifest_at: null,
     manifest_product: null,
     manifest_language: null,
+    lookup_url: null,
     events: [],
     operations: [],
   };

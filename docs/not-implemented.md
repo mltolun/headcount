@@ -2,12 +2,15 @@
 
 Headcount is an alpha for one owner. This page lists what it does not do, and what to watch for if you use it.
 
-## Integrations
+## Integrations and capabilities
 
-- **Headcount does not carry out actions itself.** Approving a refund, post, offer, or invoice only records your decision. An app that follows the [connect contract](connect-contract.md) fetches the decision and carries it out with its own credentials and reports the result. Scheduled cases can start proactive work such as posts and digests, but the app still polls for the decision. There are no ready-made email, payment, CRM, or publishing integrations, no one-way signal endpoint, and no outbound webhooks or alerts.
-- **No lookups.** Headcount cannot fetch a customer's or order's history, and most agents read only the 8 newest signals, so an imported file is not a searchable history. A connected tool can push one bounded, expiring context snapshot per subject, but Headcount never queries the tool and keeps no searchable history.
+- **Headcount does not carry out actions itself.** Approving a refund, post, offer, or invoice only records your decision. An app that follows the [connect contract](connect-contract.md) fetches the decision and carries it out with its own credentials and reports the result. Scheduled cases can start proactive work such as posts and digests, but the app still polls for the decision. There are no built-in email, payment, CRM, or social publishing connectors; the reference adapters in `examples/connect-adapters/` show the pattern.
+- **Lookups are opt-in and bounded.** A connected product can push one bounded, expiring context snapshot per subject, or declare an HTTPS `lookup_url` so Headcount can make a signed read-only lookup request when a run has no snapshot. Headcount keeps no searchable history of a product's records and cannot browse your accounts directly.
+- **Read-only tools are opt-in per agent.** Agents can be given `knowledge.search`, `web.search` (which also enables `web.fetch`), and `data.query`. Web tools read public HTTPS pages only and refuse private or single-label hosts; knowledge search is keyword-based; data queries use safe filters on imported tables, not arbitrary SQL. There are no write tools, browser sessions, or code execution tools.
+- **Knowledge and data limits.** Documents are up to 20,000 characters and split into up to 60 chunks; retrieval is keyword-ranked, not embedding-based. Tables hold up to 1,000 rows and 30 columns, and queries filter/sort in the Worker with a 50-row limit.
+- **Handoffs are one step.** A configured handoff starts one target run after a completed or approved run; handoff runs do not chain further, which prevents loops.
+- **Outcomes are reported, not observed.** After approval, Headcount records a pending outcome. A connected app can report what it did, or the owner can mark a run executed or failed through the API; Headcount cannot verify the result itself.
 - **Hiding personal details is by pattern.** Names and street addresses are not detected. See [what it covers](data-integration.md#hiding-personal-details).
-- **Agents have no tools.** Live models cannot browse, read your accounts, or fetch competitor pages. Agents know only what is listed in [company data](data-integration.md).
 - **Simulated work is fiction.** Simulators use the amount in your input and the customer named on a signal where they can, and prepared examples otherwise.
 
 ## Live models

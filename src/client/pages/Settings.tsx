@@ -6,6 +6,7 @@ import { PageError, PageLoading } from '../components/ui';
 import { friendlyError } from '../utils';
 import { Connect } from './Connect';
 import { ActivityCard } from './settings/ActivityCard';
+import { CapabilitiesCard } from './settings/CapabilitiesCard';
 import { ProviderCard } from './settings/ProviderCard';
 import { StatusColumn } from './settings/StatusColumn';
 import { WorkspaceCard } from './settings/WorkspaceCard';
@@ -91,6 +92,8 @@ export function Settings({ tick, onChanged, onNavigate, onAddAgent, focusConnect
 
         <StatusColumn payload={payload} onSaved={onSaved} onNavigate={onNavigate} />
       </div>
+
+      <CapabilitiesCard tick={tick} onChanged={onChanged} />
 
       <section className="settings-section" id="connect" aria-labelledby="connect-title" ref={connectRef} tabIndex={-1}>
         <Connect tick={tick} onNavigate={onNavigate} onAddAgent={onAddAgent} />

@@ -6,6 +6,7 @@ import type { Agent, Department, OrgResponse } from '@shared/types';
 import { eventFeedStatements } from '../agent-feeds';
 import {
   assertNameAvailable,
+  capabilitiesField,
   insertCustomAgentStatement,
   prepareCustomAgent,
   rethrowNameConflict,
@@ -209,6 +210,7 @@ organizationRoutes.patch('/api/agents/:id', async (c) => {
     gate_mode?: unknown;
     reads?: unknown;
     week?: unknown;
+    capabilities?: unknown;
   }>(c);
 
   const configKeys = ['name', 'job', 'role', 'never', 'gate_mode', 'reads', 'week'] as const;
@@ -227,6 +229,7 @@ organizationRoutes.patch('/api/agents/:id', async (c) => {
   let gateMode: GateMode = agent.gate_mode ?? 'always';
   let reads: SignalType[] = agent.reads ?? [];
   let week = Boolean(agent.week);
+  let capabilities = capabilitiesField(undefined, agent.capabilities ?? []);
   const changed: string[] = [];
 
   if (agent.custom) {
@@ -279,6 +282,10 @@ organizationRoutes.patch('/api/agents/:id', async (c) => {
     if (configErrors.length) throw new ApiError(400, configErrors.join(' '));
   }
 
+  if (data.capabilities !== undefined) {
+    capabilities = capabilitiesField(data.capabilities, agent.capabilities ?? []);
+    changed.push('capabilities');
+  }
   if (data.instructions !== undefined) {
     if (typeof data.instructions !== 'string' || data.instructions.length > 6000)
       throw new ApiError(400, 'Instructions must be text under 6,000 characters.');
@@ -312,14 +319,17 @@ organizationRoutes.patch('/api/agents/:id', async (c) => {
     if (enabled && !agent.added) throw new ApiError(409, `Add ${agent.name} to your team first.`);
     if (enabled !== agent.enabled) changed.push(enabled ? 'resumed' : 'paused');
   }
-  if (!['instructions', 'schedule_cron', 'schedule_tz', 'enabled', ...configKeys].some((k) => k in data))
+  if (
+    !['instructions', 'schedule_cron', 'schedule_tz', 'enabled', 'capabilities', ...configKeys].some((k) => k in data)
+  )
     throw new ApiError(400, 'Nothing to update.');
 
   const nextRun = enabled && scheduleCron ? nextCronRun(scheduleCron, scheduleTz, new Date()) : null;
   try {
     await c.env.DB.prepare(
       `UPDATE agents SET instructions = ?, schedule_cron = ?, schedule_tz = ?, enabled = ?, next_run_at = ?,
-         updated_at = ?, name = ?, job = ?, role = ?, never = ?, gate_mode = ?, reads = ?, week = ? WHERE id = ?`,
+         updated_at = ?, name = ?, job = ?, role = ?, never = ?, gate_mode = ?, reads = ?, week = ?,
+         capabilities = ? WHERE id = ?`,
     )
       .bind(
         instructions,
@@ -335,6 +345,7 @@ organizationRoutes.patch('/api/agents/:id', async (c) => {
         agent.custom ? gateMode : (agent.gate_mode ?? null),
         agent.custom ? JSON.stringify(reads) : JSON.stringify(agent.reads ?? []),
         agent.custom ? (week ? 1 : 0) : agent.week ? 1 : 0,
+        JSON.stringify(capabilities),
         id,
       )
       .run();

@@ -2,6 +2,18 @@
 
 Notable changes to Headcount. Versions follow [semantic versioning](https://semver.org); before 1.0, minor versions may contain breaking changes.
 
+## Unreleased — capabilities, coordination, and outcomes
+
+- **Read-only agent capabilities:** per-agent `web.search` (plus `web.fetch`), `knowledge.search`, and `data.query` tools with a bounded server-side tool loop through the security gateway. Web fetch refuses private or non-HTTPS targets and strips page scripts; citations returned by tools are preserved while invented links are removed. Built-in agents get sensible defaults and the owner can toggle capabilities in the agent drawer or API.
+- **Company knowledge:** knowledge documents and chunks with `GET/POST /api/knowledge`, `DELETE /api/knowledge/:id`, and `POST /api/knowledge/search`; agents search company-wide and department documents.
+- **Imported data tables:** safe read-only CSV/row tables with department scoping and filtered queries (`/api/data/tables`, `/api/data/query`).
+- **Approval draft edits:** approve with `artifact_edits` to save the edited draft, store a before/after diff, mark the decision evaluation `needs_work` with an edit note, and feed the edit into the feedback coach.
+- **Agent handoffs:** one-step handoffs (`/api/handoffs`) start a target agent after a completed or approved run, with the parent summary and output as input; handoff runs cannot chain.
+- **Run outcomes:** approval decisions create pending outcomes; `GET /api/outcomes` summarizes them and `POST /api/runs/:id/outcome` records executed/failed (connected products also update outcomes when reporting results).
+- **Connect read-only lookups:** manifests can declare an HTTPS `lookup_url`; Headcount signs a bounded lookup request with the returned `lookup_secret`, stores the redacted snapshot with a one-hour TTL, and proceeds without it on failure.
+- **Reference integrations:** dependency-free adapters in `examples/connect-adapters/` for email/helpdesk, content publishing, CRM, finance, and an owner approval notifier.
+- **UI:** Settings now manages knowledge, data tables, handoffs, and outcomes; pending approvals let the owner edit a draft before approving; agents expose read-only capability toggles.
+
 ## Unreleased — security and reliability hardening
 
 - **Security gateway:** connected-product operation params are sanitized recursively (nested objects and arrays), not only top-level strings; links and personal data inside nested values are stripped and figure warnings inspect nested values. Manifest language tags are validated, manifest metadata is redacted before storage, and prompt metadata uses escaped untrusted phrasing. The approval screen exposes nested fields.

@@ -47,6 +47,7 @@ export interface AgentRow {
   gate_mode: string | null;
   reads: string;
   week: number;
+  capabilities?: string;
   template_id?: string | null;
   template_version?: number | null;
   pending_approvals?: number;
@@ -110,6 +111,7 @@ export function mapAgent(row: AgentRow): Agent {
     enabled,
     added: row.added === 1,
     custom,
+    capabilities: parseJson<NonNullable<Agent['capabilities']>>(row.capabilities, []),
     ...(custom
       ? {
           role: row.role || '',

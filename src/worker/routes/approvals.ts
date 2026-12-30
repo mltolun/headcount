@@ -30,7 +30,12 @@ approvalRoutes.get('/api/approvals', async (c) => {
 
 approvalRoutes.post('/api/approvals/:id/decide', async (c) => {
   const id = c.req.param('id');
-  const data = await body<{ decision?: unknown; note?: unknown; operations?: unknown }>(c);
+  const data = await body<{
+    decision?: unknown;
+    note?: unknown;
+    operations?: unknown;
+    artifact_edits?: unknown;
+  }>(c);
   if (data.decision !== 'approved' && data.decision !== 'rejected')
     throw new ApiError(400, 'Decision must be approved or rejected.');
   if (data.note !== undefined && data.note !== null && typeof data.note !== 'string')
@@ -38,7 +43,25 @@ approvalRoutes.post('/api/approvals/:id/decide', async (c) => {
   const edits = data.operations ?? [];
   if (!Array.isArray(edits) || !edits.every((e) => typeof (e as { id?: unknown } | null)?.id === 'string'))
     throw new ApiError(400, 'operations must be a list of { id, params }.');
+  const artifactEdits = data.artifact_edits ?? [];
+  if (
+    !Array.isArray(artifactEdits) ||
+    artifactEdits.length > 10 ||
+    !artifactEdits.every(
+      (e) =>
+        typeof (e as { id?: unknown } | null)?.id === 'string' &&
+        typeof (e as { body?: unknown } | null)?.body === 'string',
+    )
+  )
+    throw new ApiError(400, 'artifact_edits must be a list of { id, body }.');
   const note = typeof data.note === 'string' ? data.note : null;
-  const result = await decideApproval(c.env, id, data.decision, note, edits as { id: string; params: unknown }[]);
+  const result = await decideApproval(
+    c.env,
+    id,
+    data.decision,
+    note,
+    edits as { id: string; params: unknown }[],
+    artifactEdits as { id: string; body: string }[],
+  );
   return c.json({ ...result, approval: await getApproval(c.env, id) });
 });

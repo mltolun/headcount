@@ -1,7 +1,7 @@
 /// <reference types="@cloudflare/vitest-plugin/types" />
 import { env as testEnv } from 'cloudflare:test';
 import { Validator, type Schema } from '@cfworker/json-schema';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import openapi from '../docs/openapi.json';
 import { app } from '../src/worker/app';
 import { createSessionToken } from '../src/worker/auth';
@@ -78,6 +78,57 @@ it('answers every JSON endpoint as described', async () => {
   await call('POST /api/runs/{id}/cancel', waiting.run.id);
 
   await call('POST /api/signals/import', '', { type: 'lead.added', items: [{ title: 'Imported' }] });
+
+  const knowledge = await call('POST /api/knowledge', '', {
+    title: 'Refund policy',
+    body: 'Refunds are available within 30 days of purchase.',
+    department_id: 'support',
+  });
+  await call('GET /api/knowledge');
+  await call('POST /api/knowledge/search', '', { query: 'refund' });
+  await call('DELETE /api/knowledge/{id}', knowledge.document.id);
+
+  const table = await call('POST /api/data/tables', '', {
+    name: 'Orders',
+    department_id: 'support',
+    csv: 'customer,amount\nMaya,49\n',
+  });
+  await call('GET /api/data/tables');
+  await call('POST /api/data/query', '', { table: 'Orders', filter: { customer: 'Maya' } });
+  await call('DELETE /api/data/tables/{id}', table.table.id);
+
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = String(input);
+    if (url.includes('duckduckgo')) {
+      return new Response(
+        '<a class="result__a" href="https://example.com/a">Example result</a><a class="result__snippet">A snippet</a>',
+        { status: 200, headers: { 'content-type': 'text/html' } },
+      );
+    }
+    if (url.startsWith('https://example.com')) {
+      return new Response('<html><head><title>Example</title></head><body><p>Hello web</p></body></html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+      });
+    }
+    return new Response('unexpected', { status: 500 });
+  });
+  try {
+    await call('POST /api/web/search', '', { query: 'headcount agents' });
+    await call('POST /api/web/fetch', '', { url: 'https://example.com/page' });
+  } finally {
+    fetchMock.mockRestore();
+  }
+
+  const handoff = await call('POST /api/handoffs', '', {
+    from_agent_id: 'research-brief',
+    to_agent_id: 'content-draft',
+  });
+  await call('GET /api/handoffs');
+  await call('DELETE /api/handoffs/{id}', handoff.handoff.id);
+  await call('GET /api/outcomes');
+  await call('POST /api/runs/{id}/outcome', run.id, { status: 'executed', detail: 'Sent by the app.' });
+
   const { source } = await call('POST /api/sources', '', { name: 'Schema' });
   await call('GET /api/connect');
   await call('DELETE /api/sources/{id}', source.id);
@@ -105,6 +156,7 @@ it('answers every JSON endpoint as described', async () => {
   };
   const sourceId = made.source.id as string;
   await asProduct('PUT /api/connect/v1/manifest', '/api/connect/v1/manifest', {
+    lookup_url: 'https://example.com/lookup',
     events: [{ type: 'org.example.contact', department: 'support' }],
     operations: [
       {

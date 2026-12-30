@@ -5,6 +5,7 @@ import { router } from './http';
 import { ApiError, logError } from './lib';
 import { SecurityBlockedError } from './security/gateway';
 import { approvalRoutes } from './routes/approvals';
+import { capabilityRoutes } from './routes/capabilities';
 import { connectRoutes } from './routes/connect';
 import { exportRoutes } from './routes/exports';
 import { improvementRoutes } from './routes/improvements';
@@ -68,6 +69,7 @@ for (const routes of [
   improvementRoutes,
   runRoutes,
   approvalRoutes,
+  capabilityRoutes,
   schedulingRoutes,
   connectRoutes,
   productRoutes,

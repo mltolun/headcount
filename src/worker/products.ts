@@ -1,6 +1,11 @@
 import { Validator, type Schema } from '@cfworker/json-schema';
 import type { Proposal, ProposalStatus } from '@shared/types';
+import { mask } from '@shared/mask';
 import { ApiError, audit, newId, nowIso, parseJson } from './lib';
+import { fetchPublicUrl } from './outbound';
+import { evaluateGateway, isBlockedDecision } from './security/gateway';
+import { redactSensitive } from './security/redact';
+
 import { parseCaseTriggerRef } from './product-schedules';
 import type { Env } from './types';
 
@@ -518,18 +523,168 @@ export async function recordResult(
   result: { id: string; status: ProposalStatus; retryable: boolean; detail: string | null; url: string | null },
 ): Promise<{ name: string; changed: boolean }> {
   const row = await env.DB.prepare(
-    `SELECT p.name, p.status, p.retryable, ap.status AS decision FROM proposals p
+    `SELECT p.name, p.status, p.retryable, p.approval_id, ap.status AS decision, ap.run_id FROM proposals p
      JOIN approvals ap ON ap.id = p.approval_id WHERE p.id = ? AND p.source_id = ?`,
   )
     .bind(result.id, sourceId)
-    .first<{ name: string; status: string | null; retryable: number; decision: string }>();
+    .first<{
+      name: string;
+      status: string | null;
+      retryable: number;
+      approval_id: string;
+      decision: string;
+      run_id: string;
+    }>();
   if (!row) throw new ApiError(404, 'Operation not found.');
   if (row.decision === 'pending') throw new ApiError(409, 'This operation has not been decided yet.');
+  const now = new Date().toISOString();
   const saved = await env.DB.prepare(
     `UPDATE proposals SET status = ?, retryable = ?, detail = ?, url = ?, reported_at = ?
      WHERE id = ? AND (status IS NULL OR retryable = 1)`,
   )
-    .bind(result.status, result.retryable ? 1 : 0, result.detail, result.url, new Date().toISOString(), result.id)
+    .bind(result.status, result.retryable ? 1 : 0, result.detail, result.url, now, result.id)
     .run();
+  if (saved.meta.changes) {
+    const counts = await env.DB.prepare(
+      `SELECT COUNT(*) AS total, SUM(CASE WHEN status IS NULL OR retryable = 1 THEN 1 ELSE 0 END) AS open,
+              SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS done FROM proposals WHERE approval_id = ?`,
+    )
+      .bind(row.approval_id)
+      .first<{ total: number; open: number; done: number }>();
+    const open = Number(counts?.open ?? 0);
+    const total = Number(counts?.total ?? 0);
+    const done = Number(counts?.done ?? 0);
+    const status = open > 0 ? 'pending' : done === total && total > 0 ? 'executed' : 'failed';
+    await env.DB.prepare(
+      `UPDATE run_outcomes SET status = ?, detail = COALESCE(?, detail), updated_at = ? WHERE run_id = ?`,
+    )
+      .bind(status, status === 'pending' ? null : result.detail, now, row.run_id)
+      .run();
+  }
   return { name: row.name, changed: saved.meta.changes > 0 };
+}
+
+/** Sign and fetch a bounded read-only snapshot from a connected product's declared lookup URL. */
+export async function lookupSubjectContext(
+  env: Env,
+  sourceId: string,
+  record: string,
+  eventId: string,
+): Promise<boolean> {
+  const source = await env.DB.prepare('SELECT name, lookup_url, lookup_secret, mask FROM signal_sources WHERE id = ?')
+    .bind(sourceId)
+    .first<{ name: string; lookup_url: string | null; lookup_secret: string | null; mask: number }>();
+  if (!source?.lookup_url || !source.lookup_secret) return false;
+  let url: URL;
+  try {
+    url = new URL(source.lookup_url);
+  } catch {
+    return false;
+  }
+  const body = JSON.stringify({ source: sourceId, record, event_id: eventId });
+  const timestamp = nowIso();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(source.lookup_secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const signature = Array.from(
+    new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${timestamp}.${body}`))),
+    (byte) => byte.toString(16).padStart(2, '0'),
+  ).join('');
+  let res: Response;
+  try {
+    res = await fetchPublicUrl(url, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-headcount-source': sourceId,
+        'x-headcount-timestamp': timestamp,
+        'x-headcount-signature': signature,
+      },
+      body,
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch {
+    return false;
+  }
+  if (!res.ok) return false;
+  const text = await res.text();
+  if (text.length > 16_000) return false;
+  let data: Record<string, unknown>;
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+    data = parsed as Record<string, unknown>;
+  } catch {
+    return false;
+  }
+  const summary = typeof data.summary === 'string' ? data.summary.trim().slice(0, 1000) : '';
+  const facts: Record<string, string> = {};
+  if (data.facts && typeof data.facts === 'object' && !Array.isArray(data.facts)) {
+    const entries = Object.entries(data.facts as Record<string, unknown>).slice(0, 20);
+    for (const [key, value] of entries) {
+      if (!/^[A-Za-z0-9_.-]{1,60}$/.test(key)) continue;
+      if (typeof value === 'string') facts[key] = value.trim().slice(0, 500);
+      else if (typeof value === 'number' && Number.isFinite(value)) facts[key] = String(value);
+      else if (typeof value === 'boolean') facts[key] = String(value);
+    }
+  }
+  const recent: { title: string; text: string }[] = [];
+  if (Array.isArray(data.recent)) {
+    for (const raw of data.recent.slice(0, 10)) {
+      if (typeof raw === 'string' && raw.trim()) recent.push({ title: raw.trim().slice(0, 200), text: '' });
+      else if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        const item = raw as Record<string, unknown>;
+        const title = typeof item.title === 'string' ? item.title.trim().slice(0, 200) : '';
+        if (title)
+          recent.push({
+            title,
+            text: typeof item.text === 'string' ? item.text.trim().slice(0, 500) : '',
+          });
+      }
+    }
+  }
+  if (!summary && !Object.keys(facts).length && !recent.length) return false;
+  const snapshot = { summary: summary || null, facts, recent };
+  const serialized = JSON.stringify(snapshot);
+  if (new TextEncoder().encode(serialized).length > 8000) return false;
+  const gated = await evaluateGateway(env, {
+    source: source.name,
+    kind: 'subject_lookup',
+    stage: 'ingest',
+    trust: 'untrusted',
+    content: source.mask ? mask(serialized) : serialized,
+    ref: { sourceId, record },
+  });
+  if (isBlockedDecision(gated.decision)) return false;
+  const clean = (value: string) => redactSensitive(source.mask ? mask(value) : value).content;
+  const sanitized = {
+    summary: snapshot.summary ? clean(snapshot.summary) : null,
+    facts: Object.fromEntries(Object.entries(facts).map(([key, value]) => [key, clean(value)])),
+    recent: recent.map((item) => ({ title: clean(item.title), text: clean(item.text) })),
+  };
+  const finalSerialized = JSON.stringify(sanitized);
+  const bytes = new TextEncoder().encode(finalSerialized).length;
+  if (bytes > 8000) return false;
+  const now = Date.now();
+  await env.DB.prepare(
+    `INSERT INTO product_subject_context (source_id, record, snapshot, bytes, updated_at, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(source_id, record) DO UPDATE SET snapshot = excluded.snapshot, bytes = excluded.bytes,
+       updated_at = excluded.updated_at, expires_at = excluded.expires_at`,
+  )
+    .bind(
+      sourceId,
+      record,
+      finalSerialized,
+      bytes,
+      new Date(now).toISOString(),
+      new Date(now + 3_600_000).toISOString(),
+    )
+    .run();
+  await audit(env, 'system', 'product.lookup', 'source', sourceId, `${record}: read-only lookup stored`);
+  return true;
 }

@@ -2,7 +2,7 @@ import { validateCustomAgentDraft, type CustomAgentDraft } from '@shared/agent-c
 import { getAgentTemplate, type AgentTemplate } from '@shared/agent-templates';
 import { AGENT_PROFILES, DEFAULT_CUSTOM_NEVER, type GateMode } from '@shared/agents';
 import { SIGNAL_TYPES, type SignalType } from '@shared/catalog';
-import type { Department } from '@shared/types';
+import { AGENT_CAPABILITIES, type AgentCapability, type Department } from '@shared/types';
 import { boolean } from './http';
 import { ApiError, getSettings, newId, nowIso } from './lib';
 import { guardConfig } from './security/gateway';
@@ -23,6 +23,7 @@ export interface CustomAgentInput {
   reads?: unknown;
   week?: unknown;
   instructions?: unknown;
+  capabilities?: unknown;
 }
 
 export interface PreparedCustomAgent {
@@ -35,6 +36,7 @@ export interface PreparedCustomAgent {
   gateMode: GateMode;
   reads: SignalType[];
   week: boolean;
+  capabilities: AgentCapability[];
   instructions: string;
   template: AgentTemplate | undefined;
   sort: number;
@@ -55,6 +57,13 @@ function readsField(value: unknown, fallback: SignalType[]): SignalType[] {
   if (!Array.isArray(value) || !value.every((t) => SIGNAL_TYPES.includes(t as SignalType)))
     throw new ApiError(400, `reads must be a list of: ${SIGNAL_TYPES.join(', ')}.`);
   return SIGNAL_TYPES.filter((t) => (value as string[]).includes(t));
+}
+
+export function capabilitiesField(value: unknown, fallback: AgentCapability[] = []): AgentCapability[] {
+  if (value === undefined) return fallback;
+  if (!Array.isArray(value) || !value.every((item) => AGENT_CAPABILITIES.includes(item as AgentCapability)))
+    throw new ApiError(400, `capabilities must be a list of: ${AGENT_CAPABILITIES.join(', ')}.`);
+  return AGENT_CAPABILITIES.filter((capability) => (value as string[]).includes(capability));
 }
 
 function gateModeField(value: unknown, dept: Department, fallback: GateMode): GateMode {
@@ -118,6 +127,7 @@ export async function prepareCustomAgent(env: Env, data: CustomAgentInput): Prom
   );
   const reads = readsField(data.reads, template?.reads ?? []);
   const week = data.week === undefined ? (template?.week ?? false) : boolean(data.week, 'week');
+  const capabilities = capabilitiesField(data.capabilities);
   if (data.instructions !== undefined && typeof data.instructions !== 'string')
     throw new ApiError(400, 'Instructions must be text.');
   const instructions =
@@ -153,6 +163,7 @@ export async function prepareCustomAgent(env: Env, data: CustomAgentInput): Prom
     gateMode,
     reads,
     week,
+    capabilities,
     instructions,
     template,
     sort: Number(sort?.n ?? 1),
@@ -169,8 +180,8 @@ export function insertCustomAgentStatement(
   return env.DB.prepare(
     `INSERT INTO agents (id, department_id, name, job, instructions, schedule_cron, schedule_tz, tools, enabled,
        sort_order, created_at, updated_at, added, by_hand, custom, role, never, gate_mode, reads, week,
-       template_id, template_version)
-     VALUES (?, ?, ?, ?, ?, ?, ?, '[]', 0, ?, ?, ?, 1, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
+       capabilities, template_id, template_version)
+     VALUES (?, ?, ?, ?, ?, ?, ?, '[]', 0, ?, ?, ?, 1, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).bind(
     agent.id,
     agent.department.id,
@@ -188,6 +199,7 @@ export function insertCustomAgentStatement(
     agent.gateMode,
     JSON.stringify(agent.reads),
     agent.week ? 1 : 0,
+    JSON.stringify(agent.capabilities),
     agent.template?.id ?? null,
     agent.template?.version ?? null,
   );

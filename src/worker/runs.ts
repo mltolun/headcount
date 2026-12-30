@@ -13,7 +13,14 @@ import {
   safeError,
 } from './lib';
 import { MAX_TOKENS, callLlm } from './llm';
-import { checkProposals, closeProductRun, decisionStatements, productContext, proposalStatements } from './products';
+import {
+  checkProposals,
+  closeProductRun,
+  decisionStatements,
+  lookupSubjectContext,
+  productContext,
+  proposalStatements,
+} from './products';
 import { getAgent, getApproval, getDepartment, getEvaluation, getRun } from './repo';
 import { evaluateGateway, isBlockedDecision, SecurityBlockedError } from './security/gateway';
 import { redactSecrets, redactSensitive } from './security/redact';
@@ -256,7 +263,11 @@ async function performRun(env: Env, run: Run, attempt: number, startedAt: number
   let security: SecurityMetadata | null = run.security ?? null;
   let readOutsideText = false;
   let warning = '';
-  const product = await productContext(env, run.trigger_ref, run.agent_id);
+  let product = await productContext(env, run.trigger_ref, run.agent_id);
+  if (live && product && !product.subjectContext) {
+    const looked = await lookupSubjectContext(env, product.sourceId, product.record, product.eventId);
+    if (looked) product = await productContext(env, run.trigger_ref, run.agent_id);
+  }
   // An event-triggered answer uses the event; a scheduled output reads the agent's normal recent signals.
   const readsSignals = product?.origin !== 'event';
   let proposed: { name: string; params: unknown }[];
@@ -500,7 +511,60 @@ async function performRun(env: Env, run: Run, attempt: number, startedAt: number
       run.id,
       `${dept.name} / ${agent.name}: ${result.summary}`.slice(0, 320),
     );
+    await dispatchHandoffs(env, run.id);
   }
+}
+
+/** Start the next agents configured to receive this run's result. Handoffs do not chain further. */
+async function dispatchHandoffs(env: Env, parentRunId: string): Promise<void> {
+  const parent = await env.DB.prepare(
+    `SELECT r.id, r.trigger_ref, r.summary, r.output, a.name AS agent_name, d.name AS department_name
+     FROM runs r JOIN agents a ON a.id = r.agent_id JOIN departments d ON d.id = r.department_id
+     WHERE r.id = ?`,
+  )
+    .bind(parentRunId)
+    .first<{
+      id: string;
+      trigger_ref: string | null;
+      summary: string | null;
+      output: string | null;
+      agent_name: string;
+      department_name: string;
+    }>();
+  if (!parent || parent.trigger_ref === TEST_RUN || parent.trigger_ref?.startsWith('handoff:')) return;
+  const { results: targets } = await env.DB.prepare(
+    `SELECT h.to_agent_id, a.name FROM agent_handoffs h JOIN agents a ON a.id = h.to_agent_id
+     WHERE h.from_agent_id = (SELECT agent_id FROM runs WHERE id = ?)
+       AND a.added = 1 AND a.enabled = 1 AND a.archived_at IS NULL`,
+  )
+    .bind(parentRunId)
+    .all<{ to_agent_id: string; name: string }>();
+  if (!targets.length) return;
+  const input =
+    `Handoff from ${parent.agent_name} (${parent.department_name}): ${parent.summary ?? ''}\n\n${(parent.output ?? '').slice(0, 5500)}`.trim();
+  const runIds: string[] = [];
+  for (const target of targets) {
+    try {
+      const child = await createRun(env, {
+        agentId: target.to_agent_id,
+        trigger: 'manual',
+        input,
+        triggerRef: `handoff:${parentRunId}`,
+      });
+      runIds.push(child.id);
+      await audit(env, 'system', 'handoff.queued', 'run', child.id, `${parent.agent_name} → ${target.name}`);
+    } catch (err) {
+      await audit(
+        env,
+        'system',
+        'handoff.failed',
+        'run',
+        parentRunId,
+        `${parent.agent_name} → ${target.name}: ${errorMessage(err).slice(0, 200)}`,
+      );
+    }
+  }
+  if (runIds.length) await dispatchRuns(env, runIds);
 }
 
 /** Stop a run that has not finished. A late result from an in-flight attempt is discarded. */
@@ -566,6 +630,7 @@ export async function decideApproval(
   decision: 'approved' | 'rejected',
   note?: string | null,
   edits: { id: string; params: unknown }[] = [],
+  artifactEdits: { id: string; body: string }[] = [],
 ): Promise<{ approvalId: string; runId: string; status: string }> {
   const approval = await getApproval(env, approvalId);
   if (!approval) throw new ApiError(404, 'Approval not found.');
@@ -574,14 +639,52 @@ export async function decideApproval(
   const now = nowIso();
   const cleanNote = note?.trim() ? note.trim().slice(0, 600) : null;
   const runStatus = decision === 'approved' ? 'completed' : 'rejected';
-  const verdict: Verdict = decision === 'approved' ? 'good' : 'needs_work';
   const product = await decisionStatements(env, approvalId, decision, edits);
   const undecided = "EXISTS (SELECT 1 FROM approvals WHERE id = ? AND status = 'pending')";
+  const cleanEdits: { artifactId: string; before: string; after: string }[] = [];
+  if (decision === 'approved' && artifactEdits.length) {
+    const { results } = await env.DB.prepare('SELECT id, body FROM artifacts WHERE run_id = ?')
+      .bind(approval.run_id)
+      .all<{ id: string; body: string }>();
+    const current = new Map(results.map((row) => [row.id, row.body]));
+    for (const edit of artifactEdits.slice(0, 10)) {
+      if (!current.has(edit.id)) throw new ApiError(400, 'That draft is not part of this approval.');
+      const after = redactSecrets(edit.body.trim().slice(0, 12_000));
+      if (after === current.get(edit.id)) continue;
+      cleanEdits.push({ artifactId: edit.id, before: current.get(edit.id)!, after });
+    }
+  }
+  const edited = cleanEdits.length > 0;
+  const verdict: Verdict = decision === 'approved' && !edited ? 'good' : 'needs_work';
+  const evalNote =
+    cleanNote ?? (edited ? `Owner edited ${editedCountLabel(cleanEdits.length)} before approving.` : null);
 
   // A decision is a lightweight evaluation. It never overwrites an owner's fuller evaluation.
   // The approval itself is updated last because the other writes depend on it still being pending.
   const saved = await env.DB.batch([
     ...product.statements,
+    ...cleanEdits.flatMap((edit) => [
+      env.DB.prepare('UPDATE artifacts SET body = ? WHERE id = ? AND run_id = ?').bind(
+        edit.after,
+        edit.artifactId,
+        approval.run_id,
+      ),
+      env.DB.prepare(
+        `INSERT INTO approval_edits (id, approval_id, run_id, agent_id, department_id, artifact_id, before_body, after_body, created_at)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${undecided}`,
+      ).bind(
+        newId('edit'),
+        approvalId,
+        approval.run_id,
+        approval.agent_id,
+        approval.department_id,
+        edit.artifactId,
+        edit.before,
+        edit.after,
+        now,
+        approvalId,
+      ),
+    ]),
     env.DB.prepare(
       `UPDATE runs SET status = ?, finished_at = ?, verdict = COALESCE(verdict, ?) WHERE id = ? AND ${undecided}`,
     ).bind(runStatus, now, verdict, approval.run_id, approvalId),
@@ -589,7 +692,21 @@ export async function decideApproval(
       `INSERT INTO evaluations (id, run_id, department_id, score, verdict, note, source, created_by, created_at, updated_at)
        SELECT ?, ?, ?, NULL, ?, ?, 'decision', 'owner', ?, ? WHERE ${undecided}
        ON CONFLICT(run_id) DO NOTHING`,
-    ).bind(newId('eval'), approval.run_id, approval.department_id, verdict, cleanNote, now, now, approvalId),
+    ).bind(newId('eval'), approval.run_id, approval.department_id, verdict, evalNote, now, now, approvalId),
+    env.DB.prepare(
+      `INSERT INTO run_outcomes (run_id, approval_id, status, edited, detail, created_at, updated_at)
+       SELECT ?, ?, ?, ?, NULL, ?, ? WHERE ${undecided}
+       ON CONFLICT(run_id) DO UPDATE SET approval_id = excluded.approval_id, status = excluded.status,
+         edited = excluded.edited, updated_at = excluded.updated_at`,
+    ).bind(
+      approval.run_id,
+      approvalId,
+      decision === 'approved' ? 'pending' : 'rejected',
+      edited ? 1 : 0,
+      now,
+      now,
+      approvalId,
+    ),
     env.DB.prepare(
       "UPDATE approvals SET status = ?, decision_note = ?, decided_by = 'owner', decided_at = ? WHERE id = ? AND status = 'pending'",
     ).bind(decision, cleanNote, now, approvalId),
@@ -602,9 +719,17 @@ export async function decideApproval(
     decision,
     'approval',
     approvalId,
-    `${approval.title}${cleanNote ? ` — ${cleanNote}` : ''}`.slice(0, 420),
+    `${approval.title}${edited ? ` (edited ${cleanEdits.length} draft${cleanEdits.length === 1 ? '' : 's'})` : ''}${cleanNote ? ` — ${cleanNote}` : ''}`.slice(
+      0,
+      420,
+    ),
   );
+  if (decision === 'approved') await dispatchHandoffs(env, approval.run_id);
   return { approvalId, runId: approval.run_id, status: runStatus };
+}
+
+function editedCountLabel(count: number): string {
+  return `${count} draft${count === 1 ? '' : 's'}`;
 }
 
 /** Upsert the owner's evaluation for a finished run and sync denormalized fields. */

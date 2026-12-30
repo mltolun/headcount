@@ -365,8 +365,8 @@ All `/api/*` routes require a valid `hc_session` cookie, except `/api/health`, `
 | `GET /api/overview?window=7\|30\|90` | KPIs, departments with metrics, pending approvals, recent runs, upcoming runs, activity, meta flags |
 | `GET /api/org` | Departments with their agents and totals |
 | `PATCH /api/departments/:id` | Body `{ autonomy: 0–100, notes }`, either or both |
-| `POST /api/agents` | Body `{ template_id?, department_id?, name?, job?, role?, never?, gate_mode?, reads?, week?, instructions?, feed?, source_id?, type?, operations?, schedule_cron?, schedule_tz? }`; `template_id` fills omitted fields and enforces its approval floor, allowed signals, and base limits; an optional feed is created in the same request, and the agent starts switched off |
-| `PATCH /api/agents/:id` | Body subset of `{ instructions, schedule_cron, schedule_tz, enabled }`; custom agents also accept `{ name, job, role, never, gate_mode, reads, week }` |
+| `POST /api/agents` | Body `{ template_id?, department_id?, name?, job?, role?, never?, gate_mode?, reads?, week?, capabilities?, instructions?, feed?, source_id?, type?, operations?, schedule_cron?, schedule_tz? }`; `template_id` fills omitted fields and enforces its approval floor, allowed signals, and base limits; an optional feed is created in the same request, and the agent starts switched off |
+| `PATCH /api/agents/:id` | Body subset of `{ instructions, schedule_cron, schedule_tz, enabled, capabilities }`; custom agents also accept `{ name, job, role, never, gate_mode, reads, week }` |
 | `POST /api/agents/:id/add` | Body `{ feed, … }`; adds an agent to the team or gives an existing agent more work |
 | `DELETE /api/agents/:id` | Takes a built-in agent off the team, or archives a custom agent; its work is kept |
 | `POST /api/agents/:id/run` | Body `{ input?, test? }`; creates and dispatches a manual run (`202`) |
@@ -380,7 +380,22 @@ All `/api/*` routes require a valid `hc_session` cookie, except `/api/health`, `
 | `POST /api/runs/:id/cancel` | Cancels a queued or running run (`409` if already finished) |
 | `POST /api/runs/:id/rerun` | Re-runs a finished run with the same input (`409` if still open) |
 | `GET /api/approvals?status=pending\|decided\|all&limit=&offset=` | Approval list; pending ones include their artifacts |
-| `POST /api/approvals/:id/decide` | Body `{ decision: approved\|rejected, note? }` |
+| `POST /api/approvals/:id/decide` | Body `{ decision: approved\|rejected, note?, operations?, artifact_edits? }`; `artifact_edits` is a list of `{ id, body }` edits saved before approving and fed to the feedback coach |
+| `GET /api/knowledge` | List knowledge documents |
+| `POST /api/knowledge` | Body `{ title, body, department_id? }`; stores a chunked company or department document (`201`) |
+| `DELETE /api/knowledge/:id` | Removes a knowledge document and its chunks |
+| `POST /api/knowledge/search` | Body `{ query, department_id? }`; returns ranked excerpts from accessible knowledge |
+| `GET /api/data/tables` | List imported read-only data tables |
+| `POST /api/data/tables` | Body `{ name, department_id?, csv? \| columns?, rows? }`; stores a table (`201`) |
+| `DELETE /api/data/tables/:id` | Removes an imported table |
+| `POST /api/data/query` | Body `{ table, filter?, limit? }`; filtered read-only query over an imported table |
+| `POST /api/web/search` | Body `{ query }`; read-only web search (Tavily, Brave, or DuckDuckGo fallback) |
+| `POST /api/web/fetch` | Body `{ url }`; reads one public HTTPS page as bounded text |
+| `GET /api/handoffs` | List configured agent handoffs |
+| `POST /api/handoffs` | Body `{ from_agent_id, to_agent_id }`; starts the next agent after a run completes or is approved (`201`) |
+| `DELETE /api/handoffs/:id` | Removes a handoff |
+| `GET /api/outcomes` | Run outcome summary and recent outcomes |
+| `POST /api/runs/:id/outcome` | Body `{ status: executed\|failed, detail? }`; records what happened after approval |
 | `DELETE /api/demo` | Removes the demo data and keeps your own work |
 | `PATCH /api/sources/{id}/operations/{name}` | Body `{ enabled }`; switches a product's operation on or off for the whole tool. Each agent also needs the operation assigned for a specific event |
 | `PATCH /api/sources/{id}/events/{type}/schedule` | Body `{ schedule_cron?, schedule_tz?, record_type? }`; sets, changes, or clears the schedule of a scheduled case (`schedule_cron: null` clears it) |

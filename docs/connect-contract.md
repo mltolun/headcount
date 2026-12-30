@@ -4,7 +4,7 @@ How any product and Headcount talk to each other. The calls below are built, wit
 
 ## Principles
 
-1. **The product starts every call.** Headcount needs no address, password, or database access for the product.
+1. **The product starts every call, except one opt-in read-only lookup.** Headcount needs no password or database access for the product. If the product declares `lookup_url`, Headcount may POST a signed, bounded read-only lookup for one subject when no context snapshot exists.
 2. **Nothing is done without a decision** by the owner.
 3. **The product carries out actions,** with its own credentials and its own checks.
 4. **Only what a draft needs is sent.** Names, addresses, and payment details stay in the product.
@@ -62,6 +62,7 @@ The product declares its events and operations with `PUT /manifest`.
 - `kind` is optional and says what an event counts as: `ticket.created`, `question.received`, `lead.added`, or `charge.created`. Agents that sum up recent signals read it as that. Without it, Headcount goes by the department: tickets for support, leads for sales, charges for finance, and questions for the rest.
 - `params` uses JSON Schema. Headcount checks a proposal against it before showing it, and the product checks again.
 - The optional `product` and `language` labels are shown to the owner next to when the manifest last arrived. `language` must be a short language tag such as `en` or `pt-BR`; event `data.language` uses the same validation. Manifest product labels, event descriptions, operation descriptions and schemas are untrusted metadata: credentials are redacted before storage and everything is re-inspected, redacted and escaped before a model sees it.
+- The optional `lookup_url` is a public HTTPS address. When set, the manifest response includes a `lookup_secret` used to sign Headcount's read-only lookup requests. Headcount calls it only for a subject with no fresh context snapshot, waits up to 8 seconds, and stores the bounded, redacted response with a one-hour TTL. The product must verify `X-Headcount-Signature` = hex HMAC-SHA256 of `${X-Headcount-Timestamp}.${rawBody}` with `lookup_secret`, and return `{ summary?, facts?, recent? }` within 8 KB. Lookup failures never block a run; it proceeds without the snapshot.
 - A manifest lists up to 20 events and up to 20 operations.
 - In version 1, every operation needs approval.
 
@@ -135,6 +136,23 @@ A product may save a small, bounded snapshot of what it knows about one subject 
 - Headcount applies the tool's personal-data masking and the security gateway's redaction before storing. Leave names, addresses, and payment details in the product; patterns are a second line of defence and do not catch names.
 - An agent sees the snapshot only when its run is for the same tool and subject, and only after the prompt security gateway passes it. It is wrapped in an untrusted `<data>` block as background; it may be out of date and is never an instruction.
 - An expired snapshot is ignored and purged. `DELETE /subjects/{type}/{id}` erases it along with the tool's other copies of that record. Replacing or erasing one subject never touches another.
+
+
+## Read-only subject lookup
+
+A product that declares `lookup_url` in its manifest can answer a bounded read-only lookup instead of waiting to push `PUT /subjects/{type}/{id}/context`. When a live run has no fresh snapshot for a record, Headcount sends:
+
+```http
+POST <lookup_url>
+Content-Type: application/json
+X-Headcount-Source: <connected tool id>
+X-Headcount-Timestamp: <ISO timestamp>
+X-Headcount-Signature: <hex HMAC-SHA256 of `${timestamp}.${rawBody}` with lookup_secret>
+
+{"source":"<connected tool id>","record":"message/812","event_id":"message-812-received"}
+```
+
+Return JSON `{ "summary"?: string, "facts"?: { "key": "value" }, "recent"?: [{ "title": string, "text"?: string }] }`. Limits are the same as a context snapshot (8 KB, 20 facts, 10 recent items), and Headcount redacts personal data before storing it with a one-hour TTL. Only one read-only lookup is made per run, and it is never used to carry out an action. A failed lookup returns no context; the run still proceeds.
 
 ## Decisions
 

@@ -9,6 +9,9 @@ export type ApprovalKind = 'gate' | 'spot_check';
 export type Verdict = 'good' | 'needs_work' | 'bad';
 export type Provider = 'simulation' | 'workers_ai' | 'openai_compatible';
 
+export const AGENT_CAPABILITIES = ['web.search', 'knowledge.search', 'data.query'] as const;
+export type AgentCapability = (typeof AGENT_CAPABILITIES)[number];
+
 export type SecurityClassification = 'TRUSTED' | 'UNTRUSTED' | 'SUSPICIOUS' | 'SENSITIVE' | 'BLOCKED';
 export type SecurityDecision = 'ALLOW' | 'ALLOW_WITH_REDACTION' | 'QUARANTINE' | 'BLOCK' | 'ESCALATE';
 
@@ -127,6 +130,8 @@ export interface Agent {
   feed_warning?: string | null;
   /** Feedback suggestions waiting for the owner's review. */
   pending_improvements?: number;
+  /** Read-only tools this agent may call during a live run. */
+  capabilities?: AgentCapability[];
 }
 
 export interface Artifact {
@@ -454,6 +459,86 @@ export interface ApprovalListResponse {
   offset: number;
 }
 
+export interface KnowledgeDocument {
+  id: string;
+  title: string;
+  body: string;
+  department_id: string | null;
+  chunk_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KnowledgeSearchResult {
+  document_id: string;
+  title: string;
+  department_id: string | null;
+  excerpt: string;
+  score: number;
+}
+
+export interface DataTableSummary {
+  id: string;
+  name: string;
+  department_id: string | null;
+  columns: string[];
+  row_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DataQueryResult {
+  table: string;
+  columns: string[];
+  rows: Record<string, unknown>[];
+  total: number;
+  limited: boolean;
+}
+
+export interface AgentHandoff {
+  id: string;
+  from_agent_id: string;
+  from_agent_name: string;
+  from_department_id: string;
+  to_agent_id: string;
+  to_agent_name: string;
+  to_department_id: string;
+  created_at: string;
+}
+
+export interface RunOutcome {
+  run_id: string;
+  approval_id: string | null;
+  status: 'pending' | 'executed' | 'failed' | 'rejected';
+  edited: boolean;
+  detail: string | null;
+  created_at: string;
+  updated_at: string;
+  agent_name?: string;
+  department_name?: string;
+}
+
+export interface OutcomeSummary {
+  pending: number;
+  executed: number;
+  failed: number;
+  rejected: number;
+  edited: number;
+  items: RunOutcome[];
+}
+
+export interface WebSearchResult {
+  title: string;
+  url: string;
+  snippet: string;
+}
+
+export interface WebFetchResult {
+  url: string;
+  title: string;
+  text: string;
+}
+
 export const PROVIDER_LABEL: Record<Provider, string> = {
   simulation: 'Simulation',
   workers_ai: 'Workers AI',
@@ -476,6 +561,8 @@ export interface SignalSource {
   manifest_at: string | null;
   manifest_product: string | null;
   manifest_language: string | null;
+  /** Optional HTTPS endpoint Headcount may call for a bounded read-only subject lookup. */
+  lookup_url: string | null;
   /** What a product declared or the owner configured. */
   events: {
     type: string;

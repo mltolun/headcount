@@ -12,3 +12,8 @@ APP_PASSWORD=
 
 # Set to "block" to refuse text that looks like a prompt injection instead of flagging it.
 INJECTION_FILTER=
+
+# Optional: read-only web research uses Tavily or Brave when a key is set.
+# With neither key, it falls back to DuckDuckGo HTML results.
+TAVILY_API_KEY=
+BRAVE_SEARCH_API_KEY=

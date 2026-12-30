@@ -21,7 +21,15 @@ import { validateCustomAgentDraft, type CustomAgentDraft } from '@shared/agent-c
 import { getAgentTemplate } from '@shared/agent-templates';
 import { profileOf, type GateMode } from '@shared/agents';
 import { CRON_PRESETS, SIGNAL_TYPES, TIMEZONES, type SignalType } from '@shared/catalog';
-import type { Agent, AgentImprovement, Department, ImprovementListResponse, ImprovementStatus } from '@shared/types';
+import {
+  AGENT_CAPABILITIES,
+  type Agent,
+  type AgentCapability,
+  type AgentImprovement,
+  type Department,
+  type ImprovementListResponse,
+  type ImprovementStatus,
+} from '@shared/types';
 import { api, patch, post } from '../api';
 import { eventTypeLabel } from '../labels';
 import { formatDateTime, formatRelative, friendlyError, scheduleHint } from '../utils';
@@ -68,6 +76,7 @@ export function AgentDrawer({
     (agent.reads ?? []).filter((t): t is SignalType => SIGNAL_TYPES.includes(t as SignalType)),
   );
   const [week, setWeek] = useState(Boolean(agent.week));
+  const [capabilities, setCapabilities] = useState<AgentCapability[]>(agent.capabilities ?? []);
   const [saving, setSaving] = useState(false);
   const [running, setRunning] = useState(false);
   const [runInput, setRunInput] = useState('');
@@ -144,6 +153,7 @@ export function AgentDrawer({
     cron !== agent.schedule_cron ||
     tz !== (agent.schedule_tz || 'UTC') ||
     enabled !== agent.enabled ||
+    [...capabilities].sort().join() !== [...(agent.capabilities ?? [])].sort().join() ||
     customDirty;
 
   async function save() {
@@ -166,6 +176,7 @@ export function AgentDrawer({
         schedule_cron: cron,
         schedule_tz: tz,
         enabled,
+        capabilities,
         ...config,
       });
       onSaved(res.agent);
@@ -572,8 +583,42 @@ export function AgentDrawer({
               <li>Your company name, and your company notes if you added any.</li>
             </ul>
             <p style={{ margin: '6px 0 0' }}>
-              It cannot open your other systems or the web. Simulation mode makes up example work instead.
+              It cannot open your other systems. Read-only capabilities are opt-in below; simulation mode makes up
+              example work instead.
             </p>
+          </div>
+          <div className="section-label" style={{ marginTop: 12 }}>
+            Read-only capabilities
+          </div>
+          <div className="field">
+            {AGENT_CAPABILITIES.map((capability) => {
+              const on = capabilities.includes(capability);
+              const labels: Record<AgentCapability, string> = {
+                'knowledge.search': 'Search company knowledge documents',
+                'web.search': 'Search and read public web pages',
+                'data.query': 'Query imported data tables',
+              };
+              return (
+                <label key={capability} className="check-label" style={{ display: 'flex', marginBottom: 6 }}>
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    onChange={() =>
+                      setCapabilities(
+                        on
+                          ? capabilities.filter((item) => item !== capability)
+                          : AGENT_CAPABILITIES.filter((item) => item === capability || capabilities.includes(item)),
+                      )
+                    }
+                  />
+                  {labels[capability]}
+                </label>
+              );
+            })}
+            <span className="field-hint">
+              Read-only tools only. Anything an agent drafts still waits for your approval, and live runs that used a
+              tool are spot-checked.
+            </span>
           </div>
         </details>
 
