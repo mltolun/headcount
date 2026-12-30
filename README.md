@@ -161,11 +161,12 @@ It is safe to run `npm run setup` again. The [configuration guide](docs/configur
 
 ## Connect your tools
 
-![The Connect section in Settings](docs/screenshots/connect.jpg)
+![A connected tool in Settings, with its case and the operations it may request](docs/screenshots/connect.jpg)
 
-The **Connect** section in **Settings** makes a token for each app, configures cases, imports CSV files, and shows what is left to set up. The [connect contract](docs/connect-contract.md) is the only integration path: your app sends a record event, you edit and approve the draft, the app fetches the decision by polling, carries it out with its own credentials, and reports the result back. Headcount sends no webhooks and holds no credentials for your app.
+The **Connect** section in **Settings** makes a token for each app, configures cases, imports CSV files, and shows what is left to set up. The [connect contract](docs/connect-contract.md) is the only integration path: your app sends a record event, you edit and approve the draft, the app fetches the decision by polling, carries it out with its own credentials, and reports the result back. A case can also run on a schedule, so agents draft a post or digest from recent signals without an incoming event. Headcount sends no webhooks and holds no credentials for your app.
 
 - [Connect an app or website](docs/connect-app.md): the full two-way loop
+- [Scheduled outputs](docs/connect-app.md#5-scheduled-outputs): proactive work, such as a weekly post, that the app polls for
 - [Connect SDK](sdk/headcount-connect/README.md): a dependency-free client for the Connect contract
 - [Connect your first app](docs/walkthrough.md): from a manual run on your computer to a live integration
 - [Contact form](docs/connect-contact-form.md): a scoped, signed connector template

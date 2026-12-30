@@ -89,14 +89,6 @@ try {
   await open('/settings');
   await page.locator('section.setting-card', { hasText: 'Model provider' }).scrollIntoViewIfNeeded();
   await shoot('provider');
-  // The Connect section in Settings quotes its own address; show a real-looking one instead of this test server.
-  await open('/settings#connect');
-  await page.evaluate((local) => {
-    for (const block of document.querySelectorAll('pre'))
-      block.textContent = block.textContent.replace(local, 'https://headcount.your-subdomain.workers.dev');
-  }, BASE);
-  await page.locator('#connect').scrollIntoViewIfNeeded();
-  await shoot('connect');
   // Last on Connect, so that the other pictures show the demo as it is.
   const { token } = await (await page.request.post(`${BASE}/api/sources`, { data: { name: 'Our website' } })).json();
   await page.request.put(`${BASE}/api/connect/v1/manifest`, {
@@ -111,6 +103,13 @@ try {
   // Load the page again: a same-page #hash visit would keep the list from before the manifest.
   await open('/');
   await open('/settings#connect');
+  // The Connect section quotes its own address; show a real-looking one instead of this test server.
+  await page.evaluate((local) => {
+    for (const block of document.querySelectorAll('pre'))
+      block.textContent = block.textContent.replace(local, 'https://headcount.your-subdomain.workers.dev');
+  }, BASE);
+  await page.locator('#connect').scrollIntoViewIfNeeded();
+  await shoot('connect');
   await page.getByRole('button', { name: /^Add an agent for/ }).click();
   await page
     .getByRole('dialog')
